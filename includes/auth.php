@@ -111,6 +111,15 @@ function requireLogin() {
         header('Location: /?superseded=1');
         exit;
     }
+
+    // An account signed in with a temporary password must choose its own before anything else. Only api/auth.php
+    // (which changes the password and signs out) defines ALLOW_TEMPORARY_PASSWORD.
+    if (!empty($_SESSION['must_change_password']) && !defined('ALLOW_TEMPORARY_PASSWORD')) {
+        http_response_code(403);
+        header('Content-Type: application/json');
+        echo json_encode(['success' => false, 'code' => 'PASSWORD_CHANGE_REQUIRED', 'message' => 'Choose your own password first: you signed in with a temporary one.']);
+        exit;
+    }
 }
 
 function requireRole(string $role) {

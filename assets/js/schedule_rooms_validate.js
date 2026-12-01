@@ -216,8 +216,8 @@ function evaluateResourceReadiness() {
   } else if (tourismSubjects.length > 0 && tourismRooms.length === 0) {
     checks.push({
       status: 'warning',
-      title: 'Missing Room Type: Tourism Mock Center',
-      desc: `BSTM, TEM and TOPER subjects need the tourism mock center for ${tourismSubjects.length} course(s), but none is registered.`
+      title: 'No Tourism Lab: Computer Labs Used',
+      desc: `No Tourism Lab is registered, so the lab hours of ${tourismSubjects.length} BSTM, TEM or TOPER course(s) are held in the computer labs.`
     });
   } else {
     checks.push({

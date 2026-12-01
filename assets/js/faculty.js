@@ -73,7 +73,7 @@ function renderFacultyCards() {
 
     const certsHtml = facultyCertificates(fac).map(c => {
       const removeBtn = isAdmin ? `<span onclick="removeFacultyCertificate(${jsArg(fac.email)}, ${c.id}, event)" style="margin-left:5px; cursor:pointer; font-weight:800; opacity:0.6;" title="Remove ${escapeHtml(c.name)}">&times;</span>` : '';
-      return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(c.areas.join(', '))})</span>${removeBtn}</span>`;
+      return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="${(c.subjects || []).length ? `Can teach only ${escapeHtml(c.subjects.join(', '))}` : `Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog`}">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(certificateScopeLabel(c))})</span>${removeBtn}</span>`;
     }).join('') || `<span style="font-size:0.857rem; color:var(--danger); font-style:italic;">None: cannot be assigned any classes</span>`;
 
     const facultyActionBtns = isAdmin
@@ -262,7 +262,7 @@ function renderCertificatePicker(containerId, selected = []) {
   const box = document.getElementById(containerId);
   if (!box) return;
   box.innerHTML = FCC_CERTIFICATES.map(c =>
-    `<label class="availability-option" title="Covers ${escapeHtml(c.areas.join(', '))}"><input type="checkbox" data-cert="${containerId}" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''} /> ${escapeHtml(c.name)}</label>`
+    `<label class="availability-option" title="Covers ${escapeHtml(certificateScopeLabel(c))}"><input type="checkbox" data-cert="${containerId}" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''} /> ${escapeHtml(c.name)}</label>`
   ).join('') || '<span style="font-size:0.857rem; color:var(--text-secondary);">No FCC certificates yet. Add them with the FCC Certificates button.</span>';
 }
 
@@ -287,8 +287,65 @@ window.closeCertModal = function() {
 
 function renderCertAreaPicker(selected = []) {
   document.getElementById('certAreaPicker').innerHTML = DEPARTMENTS.map(dept =>
-    `<label class="availability-option"><input type="checkbox" data-group="cert-area" value="${escapeHtml(dept)}" ${selected.includes(dept) ? 'checked' : ''} /> ${escapeHtml(dept)}</label>`
+    `<label class="availability-option"><input type="checkbox" data-group="cert-area" value="${escapeHtml(dept)}" ${selected.includes(dept) ? 'checked' : ''} onchange="renderCertSubjectPicker()" /> ${escapeHtml(dept)}</label>`
   ).join('');
+}
+
+// The subjects ticked in "Only selected subjects" (codes in capitals); kept while areas or the search change
+let certChosenSubjects = new Set();
+
+function certFormAreas() {
+  return [...document.querySelectorAll('input[data-group="cert-area"]:checked')].map(i => i.value);
+}
+
+// "Only selected subjects": a checklist of the catalog subjects in the ticked areas, grouped by area
+window.renderCertSubjectPicker = function() {
+  const chosenMode = document.querySelector('input[name="certScope"]:checked')?.value === 'chosen';
+  const wrap = document.getElementById('certSubjectPickerWrap');
+  wrap.style.display = chosenMode ? '' : 'none';
+  if (!chosenMode) return;
+  const areas = certFormAreas();
+  const query = document.getElementById('certSubjectSearch').value.trim().toLowerCase();
+  const list = document.getElementById('certSubjectPicker');
+  if (areas.length === 0) {
+    list.innerHTML = '<p class="cert-subject-empty">Tick a subject area above to list its subjects.</p>';
+  } else {
+    list.innerHTML = areas.map(area => {
+      const subjects = SUBJECTS.filter(s => s.dept === area)
+        .filter(s => !query || `${s.code} ${s.title || ''}`.toLowerCase().includes(query))
+        .sort((a, b) => a.code.localeCompare(b.code));
+      if (subjects.length === 0) return query ? '' : `<div class="cert-subject-group"><div class="cert-subject-area">${escapeHtml(area)}</div><p class="cert-subject-empty">No catalog subjects in this area yet.</p></div>`;
+      return `<div class="cert-subject-group"><div class="cert-subject-area">${escapeHtml(area)}</div>${subjects.map(s => {
+        const code = s.code.trim().toUpperCase();
+        return `<label class="cert-subject-item"><input type="checkbox" data-group="cert-subject" value="${escapeHtml(code)}" ${certChosenSubjects.has(code) ? 'checked' : ''}
+          onchange="toggleCertSubject(this.value, this.checked)" /> <strong>${escapeHtml(s.code)}</strong> <span>${escapeHtml(s.title || '')}</span></label>`;
+      }).join('')}</div>`;
+    }).join('') || '<p class="cert-subject-empty">No subjects match that search.</p>';
+  }
+  updateCertSubjectCount();
+};
+
+window.toggleCertSubject = function(code, checked) {
+  if (checked) certChosenSubjects.add(code); else certChosenSubjects.delete(code);
+  updateCertSubjectCount();
+};
+
+// Only subjects that are still in a ticked area count
+function certChosenInAreas() {
+  const areas = certFormAreas();
+  return [...certChosenSubjects].filter(code => areas.includes(subjectArea(code))).sort();
+}
+
+function updateCertSubjectCount() {
+  const count = certChosenInAreas().length;
+  document.getElementById('certSubjectCount').textContent = `${count} subject${count === 1 ? '' : 's'} selected`;
+}
+
+function setCertScope(subjects) {
+  certChosenSubjects = new Set(subjects || []);
+  document.querySelector(`input[name="certScope"][value="${certChosenSubjects.size ? 'chosen' : 'all'}"]`).checked = true;
+  document.getElementById('certSubjectSearch').value = '';
+  renderCertSubjectPicker();
 }
 
 function resetCertForm() {
@@ -298,6 +355,7 @@ function resetCertForm() {
   document.getElementById('certSubmitBtn').textContent = '+ Add Certificate';
   document.getElementById('certCancelEditBtn').style.display = 'none';
   renderCertAreaPicker();
+  setCertScope([]);
 }
 
 function renderCertList() {
@@ -305,11 +363,15 @@ function renderCertList() {
   if (!box) return;
   box.innerHTML = FCC_CERTIFICATES.map(c => {
     const holders = FACULTY.filter(f => (f.certificates || []).includes(c.id)).map(f => f.name);
-    const subjects = SUBJECTS.filter(s => c.areas.includes(s.dept)).length;
+    const covered = SUBJECTS.filter(s => certificateCovers(c, s.code, s.dept));
+    const chosen = (c.subjects || []).length > 0;
+    const coverText = chosen
+      ? `Covers only ${covered.length} chosen subject${covered.length === 1 ? '' : 's'} in ${c.areas.join(', ')}: ${covered.map(s => s.code).join(', ') || 'none in the catalog now'}`
+      : `Covers every subject in ${c.areas.join(', ')} · ${covered.length} catalog subject${covered.length === 1 ? '' : 's'}`;
     return `<div style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; background:#F8FAFD; border:1px solid var(--border-subtle); border-radius:8px; gap:8px;">
       <div style="flex:1; min-width:0;">
         <div style="font-weight:600; font-size:0.929rem; color:var(--text-primary);">${escapeHtml(c.name)}</div>
-        <div style="font-size:0.857rem; color:var(--text-secondary);">Covers ${escapeHtml(c.areas.join(', '))} · ${subjects} catalog subject${subjects === 1 ? '' : 's'}</div>
+        <div style="font-size:0.857rem; color:var(--text-secondary);">${escapeHtml(coverText)}</div>
         <div style="font-size:0.857rem; color:var(--text-secondary);">${holders.length ? `Held by ${escapeHtml(holders.join(', '))}` : 'No holders yet: give it to teachers in Edit Profile'}</div>
       </div>
       <div style="display:flex; gap:6px;">
@@ -329,6 +391,7 @@ window.editCertificate = function(id) {
   document.getElementById('certSubmitBtn').textContent = 'Save Certificate';
   document.getElementById('certCancelEditBtn').style.display = '';
   renderCertAreaPicker(cert.areas);
+  setCertScope(cert.subjects || []);
   document.getElementById('certNameInput').focus();
 };
 
@@ -363,12 +426,18 @@ window.submitCertificate = async function() {
     alert('Tick at least one subject area the certificate covers.');
     return;
   }
+  const chosenMode = document.querySelector('input[name="certScope"]:checked')?.value === 'chosen';
+  const subjects = chosenMode ? certChosenInAreas() : [];
+  if (chosenMode && subjects.length === 0) {
+    alert('Tick at least one subject, or choose "All subjects in these areas".');
+    return;
+  }
   if (FCC_CERTIFICATES.some(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) {
     alert('Another certificate already has that name.');
     return;
   }
   const newId = FCC_CERTIFICATES.reduce((max, c) => Math.max(max, c.id), 0) + 1;
-  const cert = { id: id || newId, name, areas };
+  const cert = { id: id || newId, name, areas, subjects };
   const updated = id ? FCC_CERTIFICATES.map(c => c.id === id ? cert : c) : [...FCC_CERTIFICATES, cert];
   const lost = id ? classesLosingQualification({ certs: updated }) : [];
   if (!(await askToUnscheduleBroken(lost, `Change ${name}?`, `${name} would no longer cover some subjects its holders teach this term.`))) return;
@@ -416,7 +485,7 @@ window.toggleAddCertDropdown = function(email, event) {
     ? '<div style="font-size:0.857rem; color:var(--text-secondary); padding:4px;">This teacher already holds every certificate. Make new ones with the FCC Certificates button.</div>'
     : `<div style="background:#F8FAFD; border:1px solid #DDD6FE; border-radius:6px; padding:6px 8px; margin-top:4px;">
         <div id="selectAddCert-${safeId}" class="availability-options" style="margin-bottom:6px;">
-          ${available.map(c => `<label class="availability-option" title="Covers ${escapeHtml(c.areas.join(', '))}"><input type="checkbox" value="${c.id}" /> ${escapeHtml(c.name)}</label>`).join('')}
+          ${available.map(c => `<label class="availability-option" title="Covers ${escapeHtml(certificateScopeLabel(c))}"><input type="checkbox" value="${c.id}" /> ${escapeHtml(c.name)}</label>`).join('')}
         </div>
         <div style="display:flex; gap:6px; justify-content:flex-end;">
           <button class="btn btn-outline btn-sm" onclick="toggleAddCertDropdown(${jsArg(fac.email)})">Cancel</button>
@@ -763,7 +832,7 @@ window.submitChangeFacultyDept = async function() {
   const firstName = nameParts[0];
   const lastName = nameParts.slice(1).join(' ') || nameParts[0];
 
-  fetch('/api/users.php', {
+  fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

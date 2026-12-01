@@ -1,4 +1,5 @@
-# Shared by setup.ps1, start.ps1, stop.ps1 and backup.ps1: finds the programs and reads the settings.
+# Shared by setup.ps1, xampp-setup.ps1 and backup.ps1: finds the programs and reads the settings.
+# The app runs on XAMPP's Apache and PHP; its database is PostgreSQL.
 $ErrorActionPreference = 'Stop'
 $AppDir = Split-Path -Parent $PSScriptRoot
 $RunDir = Join-Path $PSScriptRoot 'run'
@@ -10,28 +11,17 @@ function Stop-WithMessage([string]$Message) {
     exit 1
 }
 
-function Find-Php {
-    $cmd = Get-Command php.exe -ErrorAction SilentlyContinue
-    if (-not $cmd) { Stop-WithMessage "PHP was not found. Install it with:  winget install PHP.PHP.8.5   then open a new window and run this again." }
-    $dir = Split-Path -Parent $cmd.Source
-    if (-not (Test-Path (Join-Path $dir 'php8apache2_4.dll'))) {
-        Stop-WithMessage "This PHP ($dir) has no Apache module (php8apache2_4.dll). Install the thread-safe build with:  winget install PHP.PHP.8.5"
+# XAMPP for Windows (8.3 or newer): its folder, normally C:\xampp
+function Find-Xampp([string]$Root = 'C:\xampp') {
+    if (-not (Test-Path (Join-Path $Root 'apache\bin\httpd.exe')) -or -not (Test-Path (Join-Path $Root 'php\php.exe'))) {
+        Stop-WithMessage "XAMPP was not found at $Root. Install XAMPP for Windows (8.3 or newer) from apachefriends.org, or run this with -XamppRoot pointing to it."
     }
-    return $dir
+    return $Root
 }
 
-function Find-ApacheRoot {
-    $cmd = Get-Command httpd.exe -ErrorAction SilentlyContinue
-    $exe = if ($cmd) { $cmd.Source } else { $null }
-    if (-not $exe) {
-        $pkg = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Directory -Filter 'ApacheLounge.httpd*' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($pkg) { $exe = Get-ChildItem $pkg.FullName -Recurse -Filter httpd.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
-    }
-    if (-not $exe) { Stop-WithMessage "Apache was not found. Install it with:  winget install ApacheLounge.httpd   then run this again." }
-    # winget's command alias points elsewhere; the real install has bin\httpd.exe under the Apache folder
-    $real = (Get-Item $exe).Target
-    if ($real) { $exe = $real }
-    return Split-Path -Parent (Split-Path -Parent $exe)
+# XAMPP's PHP, the one that runs the app
+function Find-Php([string]$XamppRoot = 'C:\xampp') {
+    return Join-Path (Find-Xampp $XamppRoot) 'php'
 }
 
 function Find-PgBin([string]$Given) {
@@ -86,8 +76,10 @@ function Add-DotEnvSetting([string]$Key, [string]$Value) {
     return $true
 }
 
+# PHP run from a script ignores php.ini (-n) and loads just what the app's tools need, so it works the same before and
+# after xampp-setup.ps1 has changed XAMPP's php.ini, without "already loaded" warnings
 function Get-PhpExtensionArgs([string]$PhpDir) {
-    return @('-d', "extension_dir=$PhpDir\ext", '-d', 'extension=pdo_pgsql', '-d', 'extension=mbstring', '-d', 'extension=openssl', '-d', 'extension=curl')
+    return @('-n', '-d', "extension_dir=$PhpDir\ext", '-d', 'extension=pdo_pgsql', '-d', 'extension=mbstring', '-d', 'extension=openssl', '-d', 'extension=curl')
 }
 
 # The addresses other PCs on the school network use to open the app

@@ -3,6 +3,20 @@
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
 
+// Settings come from environment variables, such as Render's dashboard. Apache started from the XAMPP Control Panel
+// has none, so any setting missing from the environment is read from the project's .env file. A real environment
+// variable always wins, so the live site is unchanged.
+(function () {
+    $file = dirname(__DIR__) . '/.env';
+    if (!is_readable($file)) return;
+    foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        if (!preg_match('/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/', $line, $m)) continue;
+        $current = getenv($m[1]);
+        if ($current !== false && $current !== '') continue;
+        putenv($m[1] . '=' . trim($m[2], "\"'"));
+    }
+})();
+
 
 // ─────────────────────────────────────────────────────────
 // DATABASE CREDENTIALS
@@ -18,12 +32,25 @@ define('DB_PASS', getenv('DB_PASS') ?: '');
 
 // Aiven requires SSL. Set DB_SSL=true in Render's environment variables.
 // Raise this whenever a new database column or table is added
-define('SCHEMA_VERSION', '2026-11-23.pg1');
+define('SCHEMA_VERSION', '2026-11-30.pg1');
 define('DB_SSL', filter_var(getenv('DB_SSL') ?: 'false', FILTER_VALIDATE_BOOLEAN));
 
 // Gemini API
 define('GEMINI_API_KEY', getenv('GEMINI_API_KEY') ?: 'your_gemini_api_key_here');
 define('GEMINI_MODEL', getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest');
+
+// Email for new accounts' sign-in details (includes/mailer.php), through any SMTP account: a Gmail account with an
+// app password, the school's Microsoft 365 mail, or Brevo's SMTP relay. Blank MAIL_HOST turns emailing off.
+define('MAIL_HOST', getenv('MAIL_HOST') ?: '');
+define('MAIL_PORT', (int)(getenv('MAIL_PORT') ?: 587));
+// tls = STARTTLS (port 587), ssl = encrypted from the start (port 465). none is only allowed to this PC, for testing.
+define('MAIL_ENCRYPTION', strtolower(getenv('MAIL_ENCRYPTION') ?: 'tls'));
+define('MAIL_USERNAME', getenv('MAIL_USERNAME') ?: '');
+define('MAIL_PASSWORD', getenv('MAIL_PASSWORD') ?: '');
+define('MAIL_FROM', getenv('MAIL_FROM') ?: (getenv('MAIL_USERNAME') ?: ''));
+define('MAIL_FROM_NAME', getenv('MAIL_FROM_NAME') ?: 'STI Scheduling System');
+// The address people open the app at, for the link in the emails, such as http://desktop-av:8080
+define('APP_URL', rtrim(getenv('APP_URL') ?: '', '/'));
 
 // A sign-in lasts until the browser closes, or 8 hours without using the app
 define('SESSION_LIFETIME', 8 * 3600);

@@ -1,7 +1,9 @@
 # One-time setup of the scheduling system on a school PC: database, settings file (.env), tables and the admin account,
 # and the firewall opening other PCs need. Running it again is safe: existing settings, data and accounts are kept.
+# Afterwards xampp-setup.ps1 points XAMPP at the project, and XAMPP's Control Panel starts and stops the app.
 param(
     [int]$Port = 8080,
+    [string]$XamppRoot = 'C:\xampp',
     [string]$PgBin = '',
     [string]$PgHost = '127.0.0.1',
     [int]$PgPort = 5432,
@@ -29,12 +31,11 @@ function Invoke-Psql([string]$Database, [string]$Sql) {
 }
 
 Write-Host "STI Scheduling System - local setup" -ForegroundColor Cyan
-$phpDir = Find-Php
-$apacheRoot = Find-ApacheRoot
+$xampp = Find-Xampp $XamppRoot
+$phpDir = Find-Php $xampp
 $pgBin = Find-PgBin $PgBin
 $psql = Join-Path $pgBin 'psql.exe'
-Write-Host "PHP:        $phpDir"
-Write-Host "Apache:     $apacheRoot"
+Write-Host "XAMPP:      $xampp"
 Write-Host "PostgreSQL: $pgBin"
 if (-not (Test-Port $PgHost $PgPort)) {
     Stop-WithMessage "PostgreSQL isn't answering at ${PgHost}:$PgPort. Start the PostgreSQL service (Windows Services) and run this again."
@@ -226,4 +227,6 @@ if ($sleepAfterSeconds -eq 0) {
 }
 
 Write-Host ""
-Write-Host "Setup is done. Double-click start.cmd to start the app." -ForegroundColor Green
+Write-Host "Setup is done. Next:" -ForegroundColor Green
+Write-Host "  1. Right-click xampp-setup.ps1 and choose Run with PowerShell (once), so XAMPP serves the app on port $appPort."
+Write-Host "  2. In the XAMPP Control Panel, press Start next to Apache (MySQL stays stopped; the app uses PostgreSQL)."

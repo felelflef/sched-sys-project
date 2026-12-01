@@ -82,13 +82,18 @@ function renderGenerateSummary() {
   // Only teachers who teach this term's level (College or SHS) can be idle in it
   const level = termSchoolLevel(activeTerm.id);
   const idle = FACULTY.filter(f => facultyTeachesLevel(f, level) && !teaching.includes(f)).length;
-  const lectureRooms = ROOMS.filter(r => r.type === 'Lecture').map(r => r.code);
-  const lectureClasses = classes.filter(c => lectureRooms.includes(c.room));
-  const lectureMinutes = lectureClasses.reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0);
-  // Generate fills the rooms it uses before opening another, so how full the used rooms are is what it controls
-  const usedLectureRooms = new Set(lectureClasses.map(c => c.room)).size;
-  const freeLectureRooms = lectureRooms.length - usedLectureRooms;
-  const roomUse = usedLectureRooms ? Math.round(100 * lectureMinutes / (usedLectureRooms * 6 * 12 * 60)) : 0;
+  // Weekly class hours of each room in use, against the 48-60 hour target. Generate fills the rooms it uses before
+  // opening another, so how full the rooms in use are is what it controls; rooms with no class stay free all week.
+  const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
+  const roomHours = {};
+  classes.forEach(c => { roomHours[c.room] = (roomHours[c.room] || 0) + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)) / 60; });
+  const usedRooms = Object.keys(roomHours).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours && roomHours[r] <= maxRoomHours);
+  const roomsUnder = usedRooms.filter(r => roomHours[r] < minRoomHours);
+  const roomsOver = usedRooms.filter(r => roomHours[r] > maxRoomHours);
+  const freeRooms = ROOMS.length - usedRooms.length;
+  const roomList = list => list.map(r => `${escapeHtml(r)} (${formatUnits(roomHours[r])} hrs)`).join(', ');
+  const lateHours = classes.reduce((sum, c) => sum + Math.max(0, timeToMinutes(c.endTime) - Math.max(timeToMinutes(c.startTime), NORMAL_DAY_END_MINUTE)) / 60, 0);
   const names = list => list.slice(0, 3).map(f => escapeHtml(f.name)).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
   const line = (ok, text) => `<li class="${ok ? 'ok' : 'warn'}"><span aria-hidden="true">${ok ? '✓' : '!'}</span> ${text}</li>`;
   box.innerHTML = `
@@ -97,11 +102,17 @@ function renderGenerateSummary() {
     <ul class="generate-summary-list">
       ${line(true, `${classes.length} classes placed; ${sections.length - short.length} of ${sections.length} sections fully scheduled`)}
       ${line(short.length === 0, short.length === 0 ? 'Every required hour is on the timetable' : `${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours; the list below says why`)}
-      ${line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
+      ${level === 'tertiary'
+        ? line(true, `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes (Wed–Sat pair)`)
+        : line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
       ${line(over.length === 0, over.length === 0 ? 'No teacher is over their maximum load' : `Over their maximum load: ${names(over)}`)}
       ${line(under.length === 0, under.length === 0 ? 'Every teacher with classes reaches their minimum load' : `Under their minimum load: ${under.length} teacher${under.length === 1 ? '' : 's'} (${names(under)})`)}
       ${idle > 0 ? line(false, `${idle} ${level === 'shs' ? 'SHS' : 'College'} teacher${idle === 1 ? ' has' : 's have'} no classes this term`) : ''}
-      ${line(true, `${usedLectureRooms} of ${lectureRooms.length} lecture rooms are used, each ${roomUse}% full on average (Monday to Saturday, 7:00 AM to 7:00 PM)${freeLectureRooms > 0 ? `; ${freeLectureRooms} ${freeLectureRooms === 1 ? 'is' : 'are'} free all week` : ''}`)}
+      ${line(roomsUnder.length === 0 && roomsOver.length === 0, `${roomsInTarget.length} of ${usedRooms.length} rooms in use have ${minRoomHours}–${maxRoomHours} class hours a week${freeRooms > 0 ? `; ${freeRooms} ${freeRooms === 1 ? 'room is' : 'rooms are'} free all week` : ''}`)}
+      ${roomsUnder.length ? line(false, `Under ${minRoomHours} hours: ${roomList(roomsUnder)}`) : ''}
+      ${roomsUnder.length && level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? roomMergeLinesHtml() : ''}
+      ${roomsOver.length ? line(false, `Over ${maxRoomHours} hours (classes after 5:00 PM): ${roomList(roomsOver)}`) : ''}
+      ${level === 'tertiary' ? line(lateHours === 0, lateHours === 0 ? 'Every class ends by 5:00 PM' : `${formatUnits(lateHours)} class hours run after 5:00 PM (until 7:00 PM at the latest)`) : ''}
     </ul>
     <div class="generate-summary-actions">
       <button type="button" class="btn btn-outline" onclick="switchPage('reports')">Open Schedule Overview</button>
@@ -419,6 +430,27 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
   workItems.forEach(item => { item.roomChoices = roomsFor(item.sec, item.subj, item.part).length; });
   workItems.sort((a, b) => partTimeRank(a.subj) - partTimeRank(b.subj) || a.roomChoices - b.roomChoices || a.order - b.order);
 
+  // Room budget (College): each kind of room (lecture rooms, computer labs, culinary rooms) opens only as many rooms as
+  // its weekly hours need at up to 60 hours a room, the top of the 48-60 hour target, so every room in use is well
+  // filled. Rooms already holding kept classes count first. A class goes to another room only when no budget room fits.
+  const ROOM_FILL_MINUTES = ROOM_WEEK_TARGET_HOURS[1] * 60;
+  const roomGroupKey = rooms => rooms.map(r => r.code).sort().join('|');
+  const budgetRooms = {};
+  if (termSchoolLevel(activeTerm.id) === 'tertiary') {
+    const groupNeed = {};
+    workItems.forEach(item => {
+      const rooms = roomsFor(item.sec, item.subj, item.part);
+      const group = groupNeed[roomGroupKey(rooms)] = groupNeed[roomGroupKey(rooms)] || { rooms, minutes: 0 };
+      group.minutes += item.partMinutes;
+    });
+    Object.entries(groupNeed).forEach(([key, { rooms, minutes }]) => {
+      const count = Math.max(1, Math.ceil(minutes / ROOM_FILL_MINUTES));
+      const order = rooms.slice().sort((a, b) => (roomMinutes.get(b.code) || 0) - (roomMinutes.get(a.code) || 0)
+        || a.code.localeCompare(b.code, undefined, { numeric: true }));
+      budgetRooms[key] = new Set(order.slice(0, count).map(r => r.code));
+    });
+  }
+
   // Weekly minutes each section needs in lecture rooms and in labs, so a room is shared only while it has time
   const sectionNeed = {};
   workItems.forEach(({ sec, part, partMinutes }) => {
@@ -428,7 +460,9 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
 
   // Each section keeps one room per room type when it can: its Home Room if one is set, otherwise one picked here
   const autoHomeRooms = {};
-  function homeRoomFor(sec, candidateRooms, part) {
+  // balance: inside a College room budget every room is meant to be used, so the room with the most time left is
+  // picked, and the sections spread evenly over the budget rooms (each nearer 48-60 hours)
+  function homeRoomFor(sec, candidateRooms, part, balance = false) {
     const chosen = candidateRooms.find(r => r.code === sec.homeRoom);
     if (chosen) return chosen;
     const mine = autoHomeRooms[sec.code] = autoHomeRooms[sec.code] || {};
@@ -458,7 +492,9 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
     const spare = code => usableMinutes - neededByOthers(code) - myNeed;
     // The smallest room that seats the section comes first, so larger rooms stay free for larger sections.
     // Spread out instead: a room no other section calls home, then the least used.
-    const pick = candidateRooms.slice().sort(packRooms
+    const pick = candidateRooms.slice().sort(balance && packRooms
+      ? (a, b) => usedBySection(b.code) - usedBySection(a.code) || a.cap - b.cap || spare(b.code) - spare(a.code)
+      : packRooms
       ? (a, b) => usedBySection(b.code) - usedBySection(a.code)
         || (spare(b.code) >= 0) - (spare(a.code) >= 0) || a.cap - b.cap
         || (spare(a.code) >= 0 ? spare(a.code) - spare(b.code) : spare(b.code) - spare(a.code))
@@ -501,21 +537,16 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
       // In-shift times are tried on every day before any out-of-shift time is used
       const slotGroups = [shiftSlots, allMasterSlots.filter(ms => !shiftSlots.some(ss => ss.start === ms.start && ss.end === ms.end))];
 
-      // Standard collegiate academic day pairs for 1.5 units each meeting
-      const DAY_PAIRS = [
-        ['Mon', 'Thu'],
-        ['Tue', 'Fri']
-      ];
-      const orderedDayPairs = [
-        DAY_PAIRS[subjIdx % DAY_PAIRS.length],
-        DAY_PAIRS[(subjIdx + 1) % DAY_PAIRS.length],
-        ['Wed', 'Sat']
-      ];
+      // College day pairs: Mon-Thu, Tue-Fri and Wed-Sat, taken in turn by subject and section so no day fills up first
+      const isCollege = sectionLevel !== 'shs';
+      const DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
+      const pairTurn = subjIdx + sectionsToSchedule.indexOf(sec);
+      const orderedDayPairs = DAY_PAIRS.map((_, i) => DAY_PAIRS[(pairTurn + i) % DAY_PAIRS.length]);
 
-      // Meetings add up to this part's full weekly hours
+      // Meetings add up to this part's full weekly hours: College splits them over a day pair
       const weeklyMinutes = partMinutes;
       const subjectMinutes = subjectWeeklyMinutes(subj);
-      const meetingLengths = splitIntoMeetings(weeklyMinutes);
+      const meetingLengths = isCollege ? splitIntoPairMeetings(weeklyMinutes) : splitIntoMeetings(weeklyMinutes);
 
       // Three meetings rotate between day patterns, as pairs do, so no day fills up first. SHS keeps DepEd's
       // Monday-to-Friday week: its patterns use each weekday equally, and days with Saturday are tried last.
@@ -524,10 +555,14 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
         : [['Mon', 'Wed', 'Fri'], ['Tue', 'Thu', 'Sat']];
       const orderedTriples = DAY_TRIPLES.map((_, i) => DAY_TRIPLES[(subjIdx + i) % DAY_TRIPLES.length]);
 
-      // Day combinations to try, best first
-      const dayPlans = meetingLengths.length === 1
-        ? [['Wed'], ['Sat'], ['Fri'], ['Thu'], ['Tue'], ['Mon']]
-        : [...(meetingLengths.length === 2 ? orderedDayPairs : orderedTriples), ...dayCombinations(workDays, meetingLengths.length)];
+      // Day combinations to try, best first. College uses only the three day pairs for two meetings, and any day
+      // (in turn) for one; SHS keeps its Monday-to-Friday patterns and tries Saturday last.
+      const singleDays = workDays.map((_, i) => [workDays[(pairTurn + i) % workDays.length]]);
+      const dayPlans = isCollege
+        ? (meetingLengths.length === 1 ? singleDays : meetingLengths.length === 2 ? orderedDayPairs : dayCombinations(workDays, meetingLengths.length))
+        : meetingLengths.length === 1
+          ? [['Wed'], ['Sat'], ['Fri'], ['Thu'], ['Tue'], ['Mon']]
+          : [...(meetingLengths.length === 2 ? [DAY_PAIRS[subjIdx % 2], DAY_PAIRS[(subjIdx + 1) % 2], ['Wed', 'Sat']] : orderedTriples), ...dayCombinations(workDays, meetingLengths.length)];
       if (sectionLevel === 'shs') dayPlans.sort((a, b) => a.includes('Sat') - b.includes('Sat'));
 
       // In-shift times are tried on every day before any out-of-shift time is used
@@ -563,24 +598,35 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
           || loadBand(a) - loadBand(b) || (b.seasoned ? 1 : 0) - (a.seasoned ? 1 : 0) || usedUnits(a) - usedUnits(b));
 
       // The section's home room is tried at every in-shift time before another room is used; other rooms go
-      // smallest first (larger rooms stay free for larger sections), then busiest, so classes gather in rooms already in use
-      const homeRoom = homeRoomFor(sec, candidateRooms, part);
-      const busiestFirst = packRooms
-        ? candidateRooms.slice().sort((a, b) => a.cap - b.cap || (roomMinutes.get(b.code) || 0) - (roomMinutes.get(a.code) || 0))
-        : candidateRooms;
-      const passes = homeRoom
-        ? [[inShiftStarts, [homeRoom]], [inShiftStarts, busiestFirst], [otherStarts, [homeRoom]], [otherStarts, busiestFirst]]
-        : [[inShiftStarts, busiestFirst], [otherStarts, busiestFirst]];
+      // smallest first (larger rooms stay free for larger sections), then busiest, so classes gather in rooms already in use.
+      // College stays inside the room budget first; the other rooms of the right kind are tried only when nothing fits there.
+      const budget = budgetRooms[roomGroupKey(candidateRooms)];
+      const inBudget = budget ? candidateRooms.filter(r => budget.has(r.code)) : candidateRooms;
+      const homeRoom = homeRoomFor(sec, inBudget, part, !!budget);
+      const busiestFirst = rooms => packRooms
+        ? rooms.slice().sort((a, b) => a.cap - b.cap || (roomMinutes.get(b.code) || 0) - (roomMinutes.get(a.code) || 0))
+        : rooms;
+      // Inside the budget every room is meant to be used, so the least-used goes first and the hours even out
+      // across them (each nearer 48-60) instead of the last room getting only what is left
+      const leastUsedFirst = rooms => rooms.slice().sort((a, b) => a.cap - b.cap || (roomMinutes.get(a.code) || 0) - (roomMinutes.get(b.code) || 0));
+      const budgetOrder = budget && packRooms ? leastUsedFirst : busiestFirst;
+      const budgetPasses = homeRoom
+        ? [[inShiftStarts, [homeRoom]], [inShiftStarts, budgetOrder(inBudget)], [otherStarts, [homeRoom]], [otherStarts, budgetOrder(inBudget)]]
+        : [[inShiftStarts, budgetOrder(inBudget)], [otherStarts, budgetOrder(inBudget)]];
+      const extraRooms = candidateRooms.filter(r => !inBudget.includes(r));
+      const extraPasses = extraRooms.length ? [[inShiftStarts, busiestFirst(extraRooms)], [otherStarts, busiestFirst(extraRooms)]] : [];
+      // College ends by 5:00 PM unless nothing fits; 5:00-7:00 PM comes after every earlier time in the budget rooms
+      const dayEnds = isCollege ? [NORMAL_DAY_END_MINUTE, LAST_GENERATED_MINUTE] : [LAST_GENERATED_MINUTE];
 
       // Healthy teaching days first; any clash-free time only when no healthy one is left. The 6-hour break always holds.
       // On the first days that have room, the time and room that leave the smallest gap in the room's day are used.
       const tryPlace = () => {
-        for (const healthyOnly of [true, false]) for (const [starts, rooms] of passes) {
+        for (const passes of [budgetPasses, extraPasses]) for (const dayEnd of dayEnds) for (const healthyOnly of [true, false]) for (const [starts, rooms] of passes) {
           for (const days of dayPlans) {
             let best = null;
             for (const start of starts) {
               const meetings = days.map((day, i) => ({ day, start, end: minutesToTime(timeToMinutes(start) + meetingLengths[i]) }));
-              if (meetings.some(m => timeToMinutes(m.end) > LAST_GENERATED_MINUTE)) continue;
+              if (meetings.some(m => timeToMinutes(m.end) > dayEnd)) continue;
               for (const roomObj of rooms) {
                 // Spread out, the first time and room that fit are used
                 const gap = packRooms ? meetings.reduce((sum, m) => sum + roomGap(roomObj.code, m.day, timeToMinutes(m.start), timeToMinutes(m.end)), 0) : 0;

@@ -105,6 +105,37 @@ function isValidClassTime(string $start, string $end): bool {
         && $start >= SCHOOL_DAY_START && $end <= SCHOOL_DAY_END;
 }
 
+/** An availability entry is a time range such as "13:00-17:00", or a shift name (AM, MIDSHIFT, PM) saved before
+ *  ranges existed. Returns [start, end] as HH:MM:SS, or null when the entry is neither. */
+function availabilityWindow($entry): ?array {
+    if (!is_string($entry)) {
+        return null;
+    }
+    if (isset(SHIFT_WINDOWS[$entry])) {
+        return SHIFT_WINDOWS[$entry];
+    }
+    if (preg_match('/^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/', $entry, $m)) {
+        return ["{$m[1]}:{$m[2]}:00", "{$m[3]}:{$m[4]}:00"];
+    }
+    return null;
+}
+
+/** The school's default loads in units (Faculty Profiles > Default Loads), or the built-in ones */
+function loadDefaultLoads(PDO $db): array {
+    $loads = ['Full-time' => ['min' => 24, 'max' => 30], 'Part-time' => ['min' => 15, 'max' => 24]];
+    try {
+        $find = $db->prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'default_loads'");
+        $find->execute();
+        $saved = json_decode((string)$find->fetchColumn(), true);
+        foreach (['Full-time', 'Part-time'] as $status) {
+            if (isset($saved[$status]['min'], $saved[$status]['max'])) $loads[$status] = ['min' => (int)$saved[$status]['min'], 'max' => (int)$saved[$status]['max']];
+        }
+    } catch (\Throwable $e) {
+        // Before the settings table exists the built-in defaults apply
+    }
+    return $loads;
+}
+
 /** An empty department list means the shared data isn't set up yet, so there is nothing to check against. */
 function requireKnownDepartment(PDO $db, string $department, array $alsoAllowed = []): void {
     if (in_array($department, $alsoAllowed, true)) {
@@ -190,23 +221,39 @@ function jsonResponse(array $data, int $code = 200): never {
     exit;
 }
 
+/** The FCC certificates with their areas and chosen subjects (works before the subjects_json column is added). */
+function loadCertificateRows(PDO $db): array {
+    try {
+        return $db->query("SELECT cert_id, cert_name, areas_json, subjects_json FROM fcc_certificates ORDER BY cert_name")->fetchAll();
+    } catch (\Throwable $e) {
+        // A database not yet upgraded has no subjects_json: every certificate covers its whole areas
+        return array_map(fn($r) => $r + ['subjects_json' => '[]'], $db->query("SELECT cert_id, cert_name, areas_json FROM fcc_certificates ORDER BY cert_name")->fetchAll());
+    }
+}
+
 /**
- * [user_id][SUBJECT CODE] => true for what each teacher may teach: every catalog subject in an area (department)
- * covered by one of their FCC certificates.
+ * [user_id][SUBJECT CODE] => true for what each teacher may teach: the catalog subjects in the areas (departments)
+ * of their FCC certificates; a certificate with chosen subjects covers only those of them that are in its areas.
  * $override tests a change before it is saved:
  *   'userCerts' => [user_id => cert ids], 'certAreas' => [cert_id => areas, or null when deleted],
+ *   'certSubjects' => [cert_id => subject codes, empty for every subject in its areas],
  *   'catalogArea' => [code => area, or null when removed]
  */
 function loadQualifications(PDO $db, array $override = []): array {
     $map = [];
     try {
         $certAreas = [];
-        foreach ($db->query("SELECT cert_id, areas_json FROM fcc_certificates")->fetchAll() as $cert) {
+        $certSubjects = [];
+        foreach (loadCertificateRows($db) as $cert) {
             $certAreas[(int)$cert['cert_id']] = json_decode((string)$cert['areas_json'], true) ?: [];
+            $certSubjects[(int)$cert['cert_id']] = array_map('strtoupper', json_decode((string)$cert['subjects_json'], true) ?: []);
         }
         foreach ($override['certAreas'] ?? [] as $certId => $areas) {
             if ($areas === null) unset($certAreas[(int)$certId]);
             else $certAreas[(int)$certId] = $areas;
+        }
+        foreach ($override['certSubjects'] ?? [] as $certId => $codes) {
+            $certSubjects[(int)$certId] = array_map('strtoupper', (array)$codes);
         }
         $userCerts = [];
         foreach ($db->query("SELECT user_id, cert_id FROM faculty_certificates")->fetchAll() as $row) {
@@ -229,9 +276,10 @@ function loadQualifications(PDO $db, array $override = []): array {
         }
         foreach ($userCerts as $userId => $ids) {
             foreach ($ids as $certId) {
+                $chosen = $certSubjects[$certId] ?? [];
                 foreach ($certAreas[$certId] ?? [] as $area) {
                     foreach ($codesByArea[$area] ?? [] as $code) {
-                        $map[$userId][$code] = true;
+                        if (!$chosen || in_array($code, $chosen, true)) $map[$userId][$code] = true;
                     }
                 }
             }
@@ -240,6 +288,83 @@ function loadQualifications(PDO $db, array $override = []): array {
         // Before the certificate tables exist, no one is qualified yet
     }
     return $map;
+}
+
+/** The active term and the terms running alongside it (their dates overlap), such as College 1st Sem and SHS 1st Term. */
+const CURRENT_TERMS_SQL = "(t.is_active = 1 OR EXISTS (SELECT 1 FROM school_terms a WHERE a.is_active = 1 AND t.start_date <= a.end_date AND t.end_date >= a.start_date))";
+
+/** Current classes (active term and terms running alongside it) whose teacher would no longer be qualified after the change. */
+function classesLosingQualification(PDO $db, array $override): array {
+    $before = loadQualifications($db);
+    $after = loadQualifications($db, $override);
+    $rows = $db->query("SELECT s.schedule_id, s.term_id, s.faculty_id, UPPER(s.subject_code) AS code FROM schedules s JOIN school_terms t ON s.term_id = t.term_id WHERE " . CURRENT_TERMS_SQL)->fetchAll();
+    return array_values(array_filter($rows, fn($r) => !empty($before[(int)$r['faculty_id']][$r['code']]) && empty($after[(int)$r['faculty_id']][$r['code']])));
+}
+
+function lostClassCodes(array $rows): string {
+    return implode(', ', array_unique(array_column($rows, 'code')));
+}
+
+/** Times are HH:MM:SS. Available hours that touch or overlap count as one continuous window. */
+function isWithinAvailability(array $availability, string $day, string $start, string $end): bool {
+    if (!in_array($day, $availability['days'], true)) {
+        return false;
+    }
+    $windows = array_values(array_filter(array_map('availabilityWindow', $availability['shifts'])));
+    usort($windows, fn($a, $b) => strcmp($a[0], $b[0]));
+    $from = null;
+    $to = null;
+    foreach ($windows as [$windowStart, $windowEnd]) {
+        if ($from !== null && $windowStart > $to) {
+            if ($start >= $from && $end <= $to) {
+                return true;
+            }
+            $from = null;
+        }
+        if ($from === null) {
+            $from = $windowStart;
+            $to = $windowEnd;
+        } else {
+            $to = max($to, $windowEnd);
+        }
+    }
+    return $from !== null && $start >= $from && $end <= $to;
+}
+
+/**
+ * A teacher's units now, the way the schedule counts them: each class carries its share of the subject's units
+ * (SHS: 1 unit per teaching hour), and of the current terms the busiest one of each level counts.
+ */
+function teacherUnitsNow(PDO $db, int $userId): float {
+    try {
+        $find = $db->prepare("SELECT s.term_id, s.start_time, s.end_time, t.level, ts.units, ts.lecture_hours, ts.lab_hours
+            FROM schedules s JOIN school_terms t ON s.term_id = t.term_id
+            LEFT JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
+            LEFT JOIN term_subjects ts ON ts.term_id = s.term_id AND ts.program = a.program AND ts.year_level = a.year_level AND UPPER(ts.subject_code) = UPPER(s.subject_code)
+            WHERE s.faculty_id = ? AND " . CURRENT_TERMS_SQL);
+        $find->execute([$userId]);
+        $byTerm = [];
+        $levelOf = [];
+        foreach ($find->fetchAll() as $r) {
+            $minutes = (strtotime($r['end_time']) - strtotime($r['start_time'])) / 60;
+            $weeklyHours = (float)$r['lecture_hours'] + (float)$r['lab_hours'];
+            $isShs = ($r['level'] ?? '') === 'shs';
+            $total = $r['units'] === null ? null : ($isShs && $weeklyHours > 0 ? $weeklyHours : (float)$r['units']);
+            $totalMinutes = ($weeklyHours > 0 ? $weeklyHours : (float)$r['units']) * 60;
+            $share = $total !== null && $totalMinutes > 0 ? $total * $minutes / $totalMinutes : $minutes / 60;
+            $term = (int)$r['term_id'];
+            $byTerm[$term] = ($byTerm[$term] ?? 0) + $share;
+            $levelOf[$term] = $isShs ? 'shs' : 'tertiary';
+        }
+        $busiest = [];
+        foreach ($byTerm as $term => $units) {
+            $busiest[$levelOf[$term]] = max($busiest[$levelOf[$term]] ?? 0, $units);
+        }
+        return array_sum($busiest);
+    } catch (\Throwable $e) {
+        error_log('teacherUnitsNow: ' . $e->getMessage());
+        return 0.0;
+    }
 }
 
 /** 'shs' or 'tertiary', from the term itself. Terms saved before levels existed are college terms. */

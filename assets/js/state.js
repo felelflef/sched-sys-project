@@ -147,8 +147,22 @@ let FACULTY = [
   { name: 'Coach PE Instructor', email: 'pe@sti.edu', dept: 'PE & NSTP', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [7], bg: '#4B5563' }
 ];
 
-// FCC certificates: each covers one or more subject areas. A holder may teach every catalog subject in those areas.
-let FCC_CERTIFICATES = DEPARTMENTS.map((dept, i) => ({ id: i + 1, name: `FCC - ${dept}`, areas: [dept] }));
+// FCC certificates: each covers one or more subject areas. A holder may teach every catalog subject in those areas,
+// or, when the certificate lists chosen subjects (codes in capitals), only those of them.
+let FCC_CERTIFICATES = DEPARTMENTS.map((dept, i) => ({ id: i + 1, name: `FCC - ${dept}`, areas: [dept], subjects: [] }));
+
+// Whether a certificate covers a subject that is in the given area (the same rule as loadQualifications on the server)
+function certificateCovers(cert, subjectCode, area) {
+  if (!area || !(cert.areas || []).includes(area)) return false;
+  const chosen = cert.subjects || [];
+  return chosen.length === 0 || chosen.includes((subjectCode || '').trim().toUpperCase());
+}
+
+// "IT / Computing" or "IT / Computing · 3 subjects"
+function certificateScopeLabel(cert) {
+  const chosen = cert.subjects || [];
+  return (cert.areas || []).join(', ') + (chosen.length ? ` · ${chosen.length} subject${chosen.length === 1 ? '' : 's'}` : '');
+}
 
 // The subject area (department) of a subject, from the Subject Catalog
 function subjectArea(subjectCode) {
@@ -165,10 +179,10 @@ function facultyCertificates(fac, certs = FCC_CERTIFICATES) {
 // The certificate that lets this teacher teach the subject, if any
 function coveringCertificate(fac, subjectCode, certs = FCC_CERTIFICATES) {
   const area = subjectArea(subjectCode);
-  return area ? facultyCertificates(fac, certs).find(c => c.areas.includes(area)) || null : null;
+  return area ? facultyCertificates(fac, certs).find(c => certificateCovers(c, subjectCode, area)) || null : null;
 }
 
-// A teacher may teach a subject when one of their FCC certificates covers its subject area
+// A teacher may teach a subject when one of their FCC certificates covers it
 function isFacultyQualified(fac, subjectCode, certs = FCC_CERTIFICATES) {
   return !!coveringCertificate(fac, subjectCode, certs);
 }
@@ -253,12 +267,13 @@ function subjectParts(subj) {
   const minutes = subjectPartMinutes(subj);
   return ['lec', 'lab'].filter(part => minutes[part] > 0).map(part => ({ part, minutes: minutes[part] }));
 }
-// Computer labs, except HRS and CUART use the Kitchen Lab and BSTM, TEM and TOPER the Tourism Lab
+// Computer labs, except HRS and CUART use the culinary rooms (Kitchen, Bar) and BSTM, TEM and TOPER the Tourism Lab;
+// a school without a Tourism Lab holds tourism labs in its computer labs
 function isLabRoomFor(room, program) {
   if (!room) return false;
   // A specialized room counts for its own kind of lab only, so the Tourism Lab never hosts cookery and the reverse
   if (KITCHEN_PROGRAMS.includes(program)) return /kitchen/i.test(room.code) || (room.type === 'Special' && !/tourism/i.test(room.code));
-  if (TOURISM_LAB_PROGRAMS.includes(program)) return /tourism/i.test(room.code) || (room.type === 'Special' && !/kitchen/i.test(room.code));
+  if (TOURISM_LAB_PROGRAMS.includes(program)) return /tourism/i.test(room.code) || (room.type === 'CompLab' && !ROOMS.some(r => /tourism/i.test(r.code)));
   return room.type === 'CompLab';
 }
 // A class in a lab counts toward the lab hours, any other class toward the lecture hours

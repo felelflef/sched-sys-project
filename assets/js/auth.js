@@ -18,8 +18,17 @@ async function refreshCsrfToken() {
     const res = await nativeFetch('api/auth.php?check=1', { headers: { 'Accept': 'application/json' } });
     const data = await res.json();
     if (data.csrf_token) csrfToken = data.csrf_token;
+    askForOwnPasswordIfTemporary(data);
   } catch (e) {
     // The heartbeat retries while the user stays signed in
+  }
+}
+
+// A signed-in account still on its temporary password (emailed or from a file) is asked for its own, including after
+// a page reload: the server refuses everything else until then
+function askForOwnPasswordIfTemporary(check) {
+  if (check && check.logged_in && check.user && check.user.must_change_password && CURRENT_USER && typeof requirePasswordChange === 'function') {
+    requirePasswordChange();
   }
 }
 
@@ -194,6 +203,8 @@ async function checkSessionStillValid() {
       if (data.csrf_token) csrfToken = data.csrf_token;
       if (data.logged_in === false) {
         handleSessionTerminated(data.message || 'Your session has expired. Please log in again.');
+      } else {
+        askForOwnPasswordIfTemporary(data);
       }
     } else if (res.status === 401) {
       const data = await res.json().catch(() => ({}));
@@ -436,6 +447,12 @@ async function handleLogin() {
       btn.classList.remove('loading');
       csrfToken = data.csrf_token || null;
       completeLoginTransition(data.user, normalizedEmail, data.session_token);
+      // A temporary password is replaced first; the data loads once the new password is saved
+      if (data.user.must_change_password && typeof requirePasswordChange === 'function') {
+        document.getElementById('loginPassword').value = '';
+        requirePasswordChange(password);
+        return;
+      }
       syncUsersFromDB();
       loadServerState();
       return;

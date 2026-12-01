@@ -171,6 +171,10 @@ CREATE TABLE IF NOT EXISTS fcc_certificates (
     cert_name VARCHAR(60) NOT NULL UNIQUE,
     areas_json TEXT NOT NULL
 );
+-- A certificate can cover only chosen subjects of its areas; an empty list means every subject in them
+ALTER TABLE fcc_certificates ADD COLUMN IF NOT EXISTS subjects_json TEXT NOT NULL DEFAULT '[]';
+-- An account given a temporary password (emailed or from a file) must choose its own at its next sign-in
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- The subjects each teacher is allowed to teach
 CREATE TABLE IF NOT EXISTS faculty_qualifications (
