@@ -16,6 +16,11 @@
  *                                              sections, and a fixed sample faculty of 8 General Education, 7 Tourism and
  *                                              10 IT teachers, plus only the Hospitality and PE & NSTP teachers still needed
  *                                              (replaces earlier sample teaching records; not with --add-only)
+ *   add --school-set                           The school's real College setup: 2nd Sem active, its 31 BSTM, BSIT, BSCS
+ *                                              and HRS sections with their codes and shifts, 15 lecture rooms, 4 computer
+ *                                              labs, a Kitchen and a Bar, and 40 teaching records (no login) matching its
+ *                                              faculty, each certified only for their own subjects. No SHS.
+ *                                              (replaces earlier sample teaching records; not with --add-only or --test-set)
  *
  * Connection: the same variables the live site uses (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, DB_SSL,
  * optional DB_SSL_CA), read from the environment or from a .env file in the project folder.
@@ -36,21 +41,26 @@ $apply = in_array('--apply', $args, true);
 $addTeachers = in_array('--add-teachers', $args, true);
 $addOnly = in_array('--add-only', $args, true);
 $testSet = in_array('--test-set', $args, true);
-// The test set brings its own sample teachers
-$addTeachers = $addTeachers || $testSet;
+$schoolSet = in_array('--school-set', $args, true);
+// The test set and the school set bring their own sample teachers
+$addTeachers = $addTeachers || $testSet || $schoolSet;
 $yearArg = null;
 foreach ($args as $a) {
     if (preg_match('/^--year=(\d{4})-(\d{4})$/', $a, $m) && (int)$m[2] === (int)$m[1] + 1) {
         $yearArg = [(int)$m[1], (int)$m[2]];
         continue;
     }
-    if (!in_array($a, ['--apply', '--add-teachers', '--add-only', '--test-set'], true)) {
+    if (!in_array($a, ['--apply', '--add-teachers', '--add-only', '--test-set', '--school-set'], true)) {
         fwrite(STDERR, str_starts_with($a, '--year') ? "Write the school year like --year=2027-2028.\n" : "Unknown option: {$a}\n");
         exit(2);
     }
 }
-if ($testSet && $addOnly) {
-    fwrite(STDERR, "--test-set replaces the scheduling data, so it can't be used with --add-only.\n");
+if (($testSet || $schoolSet) && $addOnly) {
+    fwrite(STDERR, ($schoolSet ? '--school-set' : '--test-set') . " replaces the scheduling data, so it can't be used with --add-only.\n");
+    exit(2);
+}
+if ($testSet && $schoolSet) {
+    fwrite(STDERR, "Choose either --test-set or --school-set.\n");
     exit(2);
 }
 [$FIRST_YEAR, $SECOND_YEAR] = $yearArg ?? [2026, 2027];
@@ -304,6 +314,12 @@ if ($testSet) {
     // Only the test programs get subjects
     $CURRICULUM = array_intersect_key($CURRICULUM, $SECTION_COUNTS);
 }
+// --school-set: College only (the school's SHS has its own faculty and rooms), with 2nd Sem as the active term
+$ACTIVE_COLLEGE_TERM = $schoolSet ? '2nd Sem' : '1st Sem';
+if ($schoolSet) {
+    $CURRICULUM = array_intersect_key($CURRICULUM, array_flip(['BSTM', 'BSIT', 'BSCS', 'HRS']));
+    $TERMS['shs'] = [];
+}
 const SECTION_STUDENTS = 30;
 $ROOMS = [];
 // Floors 1-3: the app's room form and server accept floors 1 to 3 only
@@ -313,6 +329,14 @@ $ROOMS[] = ['Kitchen Lab 1', 'Special', 35, 1];
 $ROOMS[] = ['Kitchen Lab 2', 'Special', 35, 1];
 $ROOMS[] = ['Tourism Lab 1', 'Special', 40, 2];
 $ROOMS[] = ['Tourism Lab 2', 'Special', 40, 2];
+// --school-set: the school's rooms. The Kitchen and the Bar are for culinary labs; with no Tourism Lab, tourism labs use the computer labs
+if ($schoolSet) {
+    $ROOMS = [];
+    foreach ([1, 2, 3] as $floor) for ($n = 1; $n <= 5; $n++) $ROOMS[] = [sprintf('LR-%d%02d', $floor, $n), 'Lecture', 45, $floor];
+    for ($n = 1; $n <= 4; $n++) $ROOMS[] = [sprintf('CL-1%02d', $n), 'CompLab', 40, 1];
+    $ROOMS[] = ['Kitchen', 'Special', 35, 1];
+    $ROOMS[] = ['Bar', 'Special', 35, 1];
+}
 
 function sectionCode(string $program, int $year, int $i): string {
     $prefix = str_starts_with($program, 'BS') ? substr($program, 2) : preg_replace('/[^A-Za-z0-9-]/', '', $program);
@@ -326,6 +350,26 @@ foreach ($SECTION_COUNTS as $program => $years) {
             $shift = $year >= 11 ? ($year === 12 || $i === 1 ? 'PM' : 'AM') : ['AM', 'PM', 'MIDSHIFT'][$i % 3];
             $label = $year >= 11 ? "{$program} {$year}" . chr(65 + $i) : "{$program} {$year}" . chr(65 + $i);
             $sections[] = [$program, $year, sectionCode($program, $year, $i), $label, $students, $shift];
+        }
+    }
+}
+// --school-set: the school's required sections. 201, 401, 601 and 801 are the 1st to 4th year's 2nd Sem sections;
+// the letter is the shift (A = AM, M = Mid-shift, P = PM)
+if ($schoolSet) {
+    $SCHOOL_SECTIONS = [
+        'BSTM' => ['TM',  [1 => 'APM', 2 => 'AMP', 3 => 'AMP', 4 => 'MP']],
+        'BSIT' => ['IT',  [1 => 'APM', 2 => 'AMP', 3 => 'AMP', 4 => 'AMP']],
+        'BSCS' => ['CS',  [1 => 'A', 2 => 'A', 3 => 'A', 4 => 'P']],
+        'HRS'  => ['HRS', [1 => 'AP', 2 => 'AP']],
+    ];
+    $SHIFT_OF_LETTER = ['A' => 'AM', 'M' => 'MIDSHIFT', 'P' => 'PM'];
+    $sections = [];
+    foreach ($SCHOOL_SECTIONS as $program => [$prefix, $years]) {
+        foreach ($years as $year => $letters) {
+            foreach (str_split($letters) as $letter) {
+                $code = "{$prefix}" . ($year * 2) . "01{$letter}";
+                $sections[] = [$program, $year, $code, "{$program} " . ($year * 2) . "01{$letter}", SECTION_STUDENTS, $SHIFT_OF_LETTER[$letter]];
+            }
         }
     }
 }
@@ -413,13 +457,77 @@ $addSamples = function (string $area, string $level, int $wanted) use (&$sampleT
         $wanted--;
     }
 };
-$asTeacherRows = fn(array $samples) => array_map(fn($t) => ['max_load' => SAMPLE_MAX_LOAD, 'teaching_level' => $t['level'], 'areas' => json_encode([$t['area']])], $samples);
+$asTeacherRows = fn(array $samples) => array_map(fn($t) => ['max_load' => $t['max'] ?? SAMPLE_MAX_LOAD, 'teaching_level' => $t['level'], 'areas' => json_encode($t['areas'] ?? [$t['area']])], $samples);
 // --test-set: a fixed sample faculty; General Education and IT teach College and SHS (IT-MAWD) classes, Tourism College only
 $FIXED_TEACHERS = $testSet ? ['General Education' => [8, 'mixed'], 'Tourism' => [7, 'tertiary'], 'IT / Computing' => [10, 'mixed']] : [];
 foreach ($FIXED_TEACHERS as $area => [$count, $level]) $addSamples($area, $level, $count);
+
+// --school-set: the school's College faculty. Each certificate covers only its subjects ([area, subject codes]);
+// the area certificates ("FCC - IT / Computing" and the like) cover every subject of their area.
+$SCHOOL_CERTS = [
+    'FCC - PE (PATHFIT)' => ['PE & NSTP', ['PATHFIT 1', 'PATHFIT 2', 'PATHFIT 3', 'PATHFIT 4']],
+    'FCC - NSTP' => ['PE & NSTP', ['NSTP 1', 'NSTP 2']],
+    'FCC - Social Sciences' => ['General Education', ['GE 1', 'GE 2', 'GE 3', 'GE 6', 'GE 8', 'GE 9']],
+    'FCC - English' => ['General Education', ['GE 5']],
+    'FCC - Filipino' => ['General Education', ['GE 9']],
+    'FCC - Mathematics' => ['General Education', ['GE 4']],
+    'FCC - Science' => ['General Education', ['GE 7']],
+    'FCC - Foreign Language' => ['General Education', ['GE 6']],
+    'FCC - Business Management' => ['Tourism', ['THC 109']],
+];
+// [what they teach, how many, employment status, certificates]
+$SCHOOL_FACULTY = [
+    ['PE', 2, 'Full-time', ['FCC - PE (PATHFIT)']],
+    ['Social Sciences', 4, 'Full-time', ['FCC - Social Sciences', 'FCC - NSTP']],
+    ['English', 2, 'Full-time', ['FCC - English']],
+    ['English', 5, 'Part-time', ['FCC - English']],
+    ['Filipino', 1, 'Full-time', ['FCC - Filipino']],
+    ['Mathematics', 1, 'Full-time', ['FCC - Mathematics']],
+    ['Culinary', 2, 'Full-time', ['FCC - Hospitality & Culinary']],
+    ['Tourism', 2, 'Full-time', ['FCC - Tourism']],
+    ['Tourism', 3, 'Part-time', ['FCC - Tourism']],
+    ['Foreign Language', 1, 'Full-time', ['FCC - Foreign Language']],
+    ['Business Management', 1, 'Full-time', ['FCC - Business Management']],
+    ['Science', 1, 'Full-time', ['FCC - Science']],
+    ['IT', 5, 'Full-time', ['FCC - IT / Computing']],
+    ['IT', 10, 'Part-time', ['FCC - IT / Computing']],
+];
+// Realistic names (letters and spaces only, as the app's name rule allows)
+$SCHOOL_NAMES = [
+    ['Ramon', 'Villanueva'], ['Liza', 'Domingo'], ['Antonio', 'Bautista'], ['Grace', 'Mendoza'], ['Rafael', 'Castillo'],
+    ['Teresa', 'Navarro'], ['Carmela', 'Aquino'], ['Jerome', 'Salazar'], ['Patricia', 'Lim'], ['Dennis', 'Ocampo'],
+    ['Angela', 'Rivera'], ['Mark', 'Gonzales'], ['Christine', 'Tan'], ['Rowena', 'Flores'], ['Eduardo', 'Santiago'],
+    ['Melissa', 'Cruz'], ['Victor', 'Reyes'], ['Kristine', 'Dela Pena'], ['Paolo', 'Marquez'], ['Joanna', 'Ramos'],
+    ['Leonardo', 'Garcia'], ['Sofia', 'Torres'], ['Daniel', 'Robles'], ['Irene', 'Pascual'], ['Kevin', 'Manalo'],
+    ['Andrea', 'Valdez'], ['Joshua', 'Morales'], ['Nicole', 'Fernandez'], ['Adrian', 'Mercado'], ['Hannah', 'Soriano'],
+    ['Christian', 'Aguilar'], ['Bianca', 'Santos'], ['Miguel', 'Dizon'], ['Camille', 'Javier'], ['Gabriel', 'Lopez'],
+    ['Erica', 'Velasco'], ['Nathaniel', 'Perez'], ['Isabel', 'Sison'], ['Francis', 'Gutierrez'], ['Joyce', 'Padilla'],
+];
+// Part-time teachers come on four days that hold whole day pairs (Mon-Thu or Tue-Fri, plus Wed-Sat), mornings or afternoons
+$PART_TIME_WINDOWS = [['Mon,Wed,Thu,Sat', '07:00-17:00'], ['Tue,Wed,Fri,Sat', '10:00-19:00']];
+if ($schoolSet) {
+    $areaOfCert = fn(string $cert) => $SCHOOL_CERTS[$cert][0] ?? substr($cert, strlen('FCC - '));
+    $n = 0;
+    $partTime = 0;
+    foreach ($SCHOOL_FACULTY as [$teaches, $count, $status, $certs]) {
+        for ($i = 0; $i < $count; $i++, $n++) {
+            [$first, $last] = $SCHOOL_NAMES[$n];
+            $window = $status === 'Part-time' ? $PART_TIME_WINDOWS[$partTime++ % 2] : ['', ''];
+            $sampleTeachers[] = [
+                'first' => $first, 'last' => $last, 'teaches' => $teaches,
+                'email' => 'sample.school.' . ($n + 1) . '@sti.edu',
+                'area' => $areaOfCert($certs[0]), 'areas' => array_values(array_unique(array_map($areaOfCert, $certs))),
+                'level' => 'tertiary', 'status' => $status, 'certs' => $certs,
+                'max' => $status === 'Part-time' ? 24 : SAMPLE_MAX_LOAD, 'min' => $status === 'Part-time' ? 15 : 24,
+                'days' => $window[0], 'hours' => $window[1],
+            ];
+        }
+    }
+}
 $left = shortages(array_merge($teachers, $asTeacherRows($sampleTeachers)), $demand, $teacherAreas);
 // As few new teachers as cover the shortfall: Mixed (College and SHS) wherever the area has both levels' classes
-foreach ($AREAS as $area) {
+// (the school set keeps its real faculty, even where an area falls short)
+foreach ($schoolSet ? [] : $AREAS as $area) {
     // The test set keeps its fixed counts, even where they fall short
     if (isset($FIXED_TEACHERS[$area])) continue;
     $shortCollege = max(0, $left[$area]['tertiary'] ?? 0);
@@ -432,7 +540,7 @@ foreach ($AREAS as $area) {
     $addSamples($area, $level, (int)ceil($short / (LOAD_PACKING * SAMPLE_MAX_LOAD)));
 }
 // The test set's report shows what is still short with every sample teacher counted
-if ($testSet) $left = shortages(array_merge($teachers, $asTeacherRows($sampleTeachers)), $demand, $teacherAreas);
+if ($testSet || $schoolSet) $left = shortages(array_merge($teachers, $asTeacherRows($sampleTeachers)), $demand, $teacherAreas);
 
 /* ───────────── Report ───────────── */
 $tables = ['schedules', 'schedule_snapshots', 'academic_sections', 'term_subjects', 'school_terms', 'school_years', 'subject_sets', 'subject_catalog', 'classrooms', 'faculty_qualifications', 'activity_log'];
@@ -445,22 +553,34 @@ $subjectRows = 0;
 foreach ($CURRICULUM as $years) foreach ($years as $terms) foreach ($terms as $codes) $subjectRows += count($codes);
 $collegeSecs = count(array_filter($sections, fn($s) => $PROGRAM_LEVEL[$s[0]] === 'tertiary'));
 $shsSecs = count($sections) - $collegeSecs;
-echo "\nWILL ADD: {$YEAR_CODE} (active) with {$termCount} terms (College 1st Sem, 2nd Sem, Summer; SHS 1st, 2nd, 3rd Term, Summer),\n"
+echo "\nWILL ADD: {$YEAR_CODE} (active) with {$termCount} terms (" . ($schoolSet ? 'College 1st Sem, 2nd Sem, Summer; no SHS' : 'College 1st Sem, 2nd Sem, Summer; SHS 1st, 2nd, 3rd Term, Summer') . "),\n"
     . "  {$collegeSecs} College and {$shsSecs} SHS sections in each regular term, {$subjectRows} curriculum entries, " . count($CATALOG) . " catalog subjects, "
     . count($ROOMS) . ' rooms (' . implode(', ', array_map(fn($type, $n) => "{$n} {$type}", array_keys(array_count_values(array_column($ROOMS, 1))), array_count_values(array_column($ROOMS, 1)))) . ").\n"
-    . "  Active term: College 1st Sem (SHS 1st Term runs alongside it). Timetables are empty, ready to generate in Step 7.\n";
-echo "\nTEACHERS: weekly load (units, or hours where labs make it more) needed at the busiest time against what the current faculty " . ($testSet ? 'and the test set\'s sample teachers can teach' : 'can teach') . "\n";
-printf("  %-30s %-9s %8s %10s\n", 'Subject area', 'Level', 'Needed', 'Short by');
+    . ($schoolSet ? "  Active term: College 2nd Sem. Timetables are empty, ready to generate in Step 7.\n"
+        : "  Active term: College 1st Sem (SHS 1st Term runs alongside it). Timetables are empty, ready to generate in Step 7.\n");
+echo "\nTEACHERS: weekly load (units, or hours where labs make it more) needed at the busiest time against what the current faculty " . ($testSet ? 'and the test set\'s sample teachers can teach' : ($schoolSet ? 'and the school set\'s teachers can teach (by subject area)' : 'can teach')) . "\n";
+// The school set also shows what its own faculty covers, without the accounts already in the database
+$leftSchoolOnly = $schoolSet ? shortages($asTeacherRows($sampleTeachers), $demand, $teacherAreas) : [];
+printf("  %-30s %-9s %8s %10s%s\n", 'Subject area', 'Level', 'Needed', 'Short by', $schoolSet ? sprintf(' %22s', 'Short (school faculty)') : '');
 $anyShort = false;
 foreach ($AREAS as $area) {
     foreach (['tertiary' => 'College', 'shs' => 'SHS'] as $level => $label) {
         if (($demand[$area][$level] ?? 0) <= 0) continue;
         $short = max(0, $left[$area][$level] ?? 0);
         $anyShort = $anyShort || $short > 0.001;
-        printf("  %-30s %-9s %8d %10s\n", $area, $label, $demand[$area][$level], $short > 0.001 ? (string)round($short) : '-');
+        $schoolShort = max(0, $leftSchoolOnly[$area][$level] ?? 0);
+        printf("  %-30s %-9s %8d %10s%s\n", $area, $label, $demand[$area][$level], $short > 0.001 ? (string)round($short) : '-',
+            $schoolSet ? sprintf(' %22s', $schoolShort > 0.001 ? (string)round($schoolShort) : '-') : '');
     }
 }
-if ($testSet) {
+if ($schoolSet) {
+    $byTeaches = [];
+    foreach ($sampleTeachers as $t) $byTeaches["{$t['teaches']} ({$t['status']})"] = ($byTeaches["{$t['teaches']} ({$t['status']})"] ?? 0) + 1;
+    echo "\n  --school-set: will " . ($oldSamples ? "replace the {$oldSamples} sample teaching records from an earlier run with " : 'add ') . count($sampleTeachers)
+        . " teaching records (no login): " . implode(', ', array_map(fn($k, $v) => "{$v} {$k}", array_keys($byTeaches), $byTeaches)) . ".\n"
+        . "  Each holds only the certificates for their own subjects. Accounts already in the database keep teaching too.\n"
+        . ($anyShort ? "  Areas still short above keep the real faculty count, so some of their classes may stay unplaced.\n" : '');
+} elseif ($testSet) {
     $byArea = array_count_values(array_column($sampleTeachers, 'area'));
     echo "\n  --test-set: will " . ($oldSamples ? "replace the {$oldSamples} sample teaching records from an earlier run with " : 'add ') . count($sampleTeachers)
         . ' teaching records (no login, max ' . SAMPLE_MAX_LOAD . ' units): ' . implode(', ', array_map(fn($a, $n) => "{$n} {$a}", array_keys($byArea), $byArea)) . ".\n"
@@ -524,6 +644,17 @@ try {
         $insCert->execute(["FCC - {$area}", json_encode([$area])]);
         $findCert->execute(["FCC - {$area}"]);
         $certOf[$area] = (int)$findCert->fetchColumn();
+        $certOf["FCC - {$area}"] = $certOf[$area];
+    }
+    // The school set's certificates that cover only some subjects of an area
+    if ($schoolSet) {
+        $insSubjectCert = $db->prepare("INSERT INTO fcc_certificates (cert_name, areas_json, subjects_json) VALUES (?, ?, ?)
+            ON CONFLICT (cert_name) DO UPDATE SET areas_json = EXCLUDED.areas_json, subjects_json = EXCLUDED.subjects_json");
+        foreach ($SCHOOL_CERTS as $certName => [$area, $codes]) {
+            $insSubjectCert->execute([$certName, json_encode([$area]), json_encode($codes)]);
+            $findCert->execute([$certName]);
+            $certOf[$certName] = (int)$findCert->fetchColumn();
+        }
     }
     $insCat = $db->prepare("INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT DO NOTHING");
     foreach ($CATALOG as [$code, $title, $area, $units]) $insCat->execute([$code, $title, $area, $units, $catalogLevel($code)]);
@@ -553,11 +684,11 @@ try {
     $insSet = $db->prepare("INSERT INTO subject_sets (set_name, items_json) VALUES (?, ?)");
     foreach ($TERMS as $level => $list) {
         foreach ($list as [$termName, $start, $end]) {
-            $first = $termName === '1st Sem' || $termName === '1st Term';
+            $first = $termName === '1st Sem' || $termName === '1st Term' || ($level === 'tertiary' && $termName === $ACTIVE_COLLEGE_TERM);
             $findTerm->execute([$yearId, $termName, $level]);
             $termId = $addOnly ? (int)$findTerm->fetchColumn() : 0;
             if (!$termId) {
-                $insTerm->execute([$yearId, $termName, $level, $start, $end, $first ? 'active' : 'draft', $termName === '1st Sem' && !$addOnly ? 1 : 0]);
+                $insTerm->execute([$yearId, $termName, $level, $start, $end, $first ? 'active' : 'draft', $level === 'tertiary' && $termName === $ACTIVE_COLLEGE_TERM && !$addOnly ? 1 : 0]);
                 $termId = (int)$db->lastInsertId();
                 $added['terms']++;
             }
@@ -595,21 +726,23 @@ try {
         $db->exec("DELETE FROM users u WHERE {$SAMPLE_RECORD}");
     }
     if ($addTeachers && $sampleTeachers) {
-        $insUser = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, employment_status, max_load, min_load, teaching_level)
-            VALUES (?, ?, ?, '!', 'faculty', ?, 'Full-time', ?, 24, ?) ON CONFLICT DO NOTHING");
+        $insUser = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, employment_status, max_load, min_load, teaching_level, available_days, available_shifts)
+            VALUES (?, ?, ?, '!', 'faculty', ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING");
         $findUser = $db->prepare("SELECT user_id FROM users WHERE email = ?");
         $giveCert = $db->prepare("INSERT INTO faculty_certificates (user_id, cert_id) VALUES (?, ?) ON CONFLICT DO NOTHING");
         foreach ($sampleTeachers as $t) {
-            $insUser->execute([$t['first'], mb_substr($t['last'], 0, 50), $t['email'], $t['area'], SAMPLE_MAX_LOAD, $t['level']]);
+            $insUser->execute([$t['first'], mb_substr($t['last'], 0, 50), $t['email'], $t['area'], $t['status'] ?? 'Full-time', $t['max'] ?? SAMPLE_MAX_LOAD, $t['min'] ?? 24,
+                $t['level'], $t['days'] ?? '', $t['hours'] ?? '']);
             $findUser->execute([$t['email']]);
-            $giveCert->execute([(int)$findUser->fetchColumn(), $certOf[$t['area']]]);
+            $userId = (int)$findUser->fetchColumn();
+            foreach ($t['certs'] ?? [$t['area']] as $cert) $giveCert->execute([$userId, $certOf[$cert]]);
         }
     }
 
     // Keeps a browser's old local copy from being published over this data
     $db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('state_published', '1') ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value");
     $db->prepare("INSERT INTO activity_log (user_email, user_name, user_role, category, summary) VALUES ('system', 'Database reset', 'admin', 'Schedule', ?)")
-        ->execute([($addOnly ? "Added the missing {$YEAR_CODE} scheduling data for College and SHS" : "Reset the scheduling data to a fresh {$YEAR_CODE} for College and SHS") . ($addTeachers && $sampleTeachers ? ' (added ' . count($sampleTeachers) . ' teaching records)' : '')]);
+        ->execute([($addOnly ? "Added the missing {$YEAR_CODE} scheduling data for College and SHS" : "Reset the scheduling data to a fresh {$YEAR_CODE} for " . ($schoolSet ? "the school's College setup" : 'College and SHS')) . ($addTeachers && $sampleTeachers ? ' (added ' . count($sampleTeachers) . ' teaching records)' : '')]);
     $db->commit();
 } catch (Throwable $e) {
     $db->rollBack();
@@ -622,4 +755,4 @@ if ($addOnly) {
 }
 echo "\nDONE: the database now holds " . ($addOnly ? "a complete {$YEAR_CODE}" : "a fresh {$YEAR_CODE}") . ". Everyone should reload the app.\n"
     . "Next, in Master Schedule: check Step 5 (Rooms & Instructors), Step 6 (Validate Resources), then Generate in Step 7\n"
-    . "for College 1st Sem and for SHS 1st Term.\n";
+    . ($schoolSet ? "for College 2nd Sem.\n" : "for College 1st Sem and for SHS 1st Term.\n");

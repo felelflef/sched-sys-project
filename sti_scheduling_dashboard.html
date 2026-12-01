@@ -692,6 +692,7 @@
                   </div>
                 </div>
 
+                <button class="btn btn-outline" id="btnTeacherChanges" onclick="openTeacherChangesModal()" title="A teacher is leaving, or a new teacher joins: change who teaches without generating again">Teacher Changes</button>
                 <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo Last Change</button>
                 <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo Last Generate</button>
                 <button class="btn btn-outline" id="btnGenerateAi" onclick="openAiDraftModal()">Generate with AI</button>
@@ -1062,6 +1063,7 @@
                 <p id="subjectSummaryText"></p>
               </div>
               <div class="card-header-tools">
+                <button class="btn btn-outline" id="btnImportSubjects" onclick="openCatalogImportModal()">Import Subjects</button>
                 <button class="btn btn-primary" id="btnAddSubject" onclick="openAddSubjectModal()">+ Add Subject</button>
               </div>
             </div>
@@ -1223,7 +1225,10 @@
           <div class="card" style="margin-bottom:20px;">
             <div class="card-header">
               <div><h3>System Users & Faculty Accounts</h3><p>Admin-controlled account provisioning and access management for teachers and staff</p></div>
-              <button class="btn btn-primary" id="btnAddAccount" onclick="openAddUserModal()">+ Add Account</button>
+              <div style="display:flex; gap:8px;">
+                <button class="btn btn-outline" id="btnImportFaculty" onclick="openFacultyImportModal()" title="Create or update faculty accounts from an Excel or CSV file">Import / Update from File</button>
+                <button class="btn btn-primary" id="btnAddAccount" onclick="openAddUserModal()">+ Add Account</button>
+              </div>
             </div>
             <div class="card-body" style="padding:0;">
               <div class="data-table-wrapper">
@@ -1360,7 +1365,7 @@
         <button class="btn-close" onclick="closeCertModal()" aria-label="Close">&times;</button>
       </div>
       <div style="padding:20px 24px; overflow-y:auto;">
-        <p style="font-size:0.893rem; color:var(--text-secondary); margin:0 0 14px;">A certificate covers one or more subject areas. Teachers holding it may teach every catalog subject in those areas, and certificates are the only way a teacher qualifies. Give them to teachers with + Add on their card or in Edit Profile.</p>
+        <p style="font-size:0.893rem; color:var(--text-secondary); margin:0 0 14px;">A certificate covers one or more subject areas: either every catalog subject in them, or only the subjects you choose. Certificates are the only way a teacher qualifies. Give them to teachers with + Add on their card or in Edit Profile.</p>
         <input type="hidden" id="certEditId" value="" />
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:12px 14px; margin-bottom:18px;">
           <div id="certFormTitle" style="font-size:0.857rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.5px;">New certificate</div>
@@ -1368,6 +1373,18 @@
           <input type="text" id="certNameInput" class="form-input" maxlength="60" placeholder="e.g. FCC - IT / CS" style="margin-bottom:10px;" />
           <div class="form-label">Subject areas covered</div>
           <div id="certAreaPicker" class="availability-options" style="margin-bottom:10px;"></div>
+          <div class="form-label">What it covers</div>
+          <div class="availability-options" role="radiogroup" aria-label="What it covers" style="margin-bottom:10px;">
+            <label class="availability-option"><input type="radio" name="certScope" value="all" checked onchange="renderCertSubjectPicker()" /> All subjects in these areas</label>
+            <label class="availability-option"><input type="radio" name="certScope" value="chosen" onchange="renderCertSubjectPicker()" /> Only selected subjects</label>
+          </div>
+          <div id="certSubjectPickerWrap" class="cert-subject-wrap" style="display:none;">
+            <div class="cert-subject-tools">
+              <input type="search" id="certSubjectSearch" class="form-input" placeholder="Find a subject…" oninput="renderCertSubjectPicker()" aria-label="Find a subject" />
+              <span id="certSubjectCount" class="cert-subject-count"></span>
+            </div>
+            <div id="certSubjectPicker" class="cert-subject-list"></div>
+          </div>
           <div style="display:flex; gap:8px; justify-content:flex-end;">
             <button class="btn btn-outline" id="certCancelEditBtn" onclick="resetCertForm()" style="display:none;">Cancel Edit</button>
             <button class="btn btn-primary" id="certSubmitBtn" onclick="submitCertificate()">+ Add Certificate</button>
@@ -1490,6 +1507,119 @@
   </div>
 
   <!-- ═══ ADD USER ACCOUNT MODAL ═══ -->
+  <!-- Import Subjects: upload course codes, titles and units to the Subject Catalog, review the checked rows, then save -->
+  <div class="modal-overlay" id="catalogImportModal" style="display:none; z-index:1000;">
+    <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:920px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+      <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
+        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Import Subjects into the Catalog</h3>
+        <button class="btn-close" onclick="closeCatalogImportModal()" aria-label="Close">&times;</button>
+      </div>
+      <div style="padding:20px 24px; overflow:auto;">
+        <div id="catalogImportError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+
+        <div id="catalogImportStepFile">
+          <p style="font-size:0.929rem; margin:0 0 10px;">Add many subjects at once from an Excel (.xlsx, .xls) or CSV file. Every row is checked before anything is saved. Once a subject is in the catalog, typing or picking its code when loading a term fills in its title, units and subject area.</p>
+          <ul style="font-size:0.857rem; color:var(--text-secondary); margin:0 0 14px 18px; padding:0; line-height:1.6;">
+            <li><strong>Required:</strong> Course Code, Subject Title, Subject Area and Units (1 to 6).</li>
+            <li><strong>Optional:</strong> Level (College, SHS or Both; blank means Both).</li>
+            <li>Codes already in the catalog, or repeated in the file, are skipped; existing subjects are never changed.</li>
+          </ul>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="downloadCatalogImportTemplate()">Download Template</button>
+            <label class="btn btn-primary" style="cursor:pointer; margin:0;">Choose File
+              <input type="file" id="catalogImportFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleCatalogImportFile(this)" />
+            </label>
+            <span id="catalogImportFileLabel" style="font-size:0.857rem; color:var(--text-secondary);"></span>
+          </div>
+        </div>
+
+        <div id="catalogImportStepCheck" style="display:none;">
+          <p id="catalogImportSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+          <div class="data-table-wrapper" style="max-height:48vh; overflow:auto;">
+            <table class="data-table">
+              <thead><tr><th>Row</th><th>Course Code</th><th>Subject Title</th><th>Units</th><th>Status</th><th>Notes</th></tr></thead>
+              <tbody id="catalogImportTableBody"></tbody>
+            </table>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button class="btn btn-outline" onclick="backToCatalogImportFile()">Choose Another File</button>
+            <button class="btn btn-primary" id="btnCatalogImportSave" onclick="saveCatalogImport()">Import Ready Rows</button>
+          </div>
+        </div>
+
+        <div id="catalogImportStepDone" style="display:none;">
+          <p id="catalogImportDoneSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button class="btn btn-primary" onclick="closeCatalogImportModal()">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Faculty: upload an Excel or CSV file, review the checked rows, then save the ready ones -->
+  <div class="modal-overlay" id="facultyImportModal" style="display:none; z-index:1000;">
+    <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:920px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+      <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
+        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Create or Update Faculty from a File</h3>
+        <button class="btn-close" onclick="closeFacultyImportModal()" aria-label="Close">&times;</button>
+      </div>
+      <div style="padding:20px 24px; overflow:auto;">
+        <div id="facultyImportError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+
+        <div id="facultyImportStepFile">
+          <p style="font-size:0.929rem; margin:0 0 10px;">Add or update one or many faculty at once from an Excel (.xlsx, .xls) or CSV file, such as a list exported from another system. Every row is checked before anything is saved.</p>
+          <ul style="font-size:0.857rem; color:var(--text-secondary); margin:0 0 14px 18px; padding:0; line-height:1.6;">
+            <li><strong>New accounts need:</strong> First Name, Last Name, Email (@sti.edu) and Department.</li>
+            <li><strong>Optional:</strong> Role (Faculty or Program Head), Employment Status (Full-time or Part-time), Available Days, Available From and To (part-time only), Min Load and Max Load (units), Teaches (College, SHS or Both) and FCC Certificates (separate several with semicolons).</li>
+            <li><strong>Updating:</strong> a row whose email already has a Faculty or Program Head account updates it. Only the filled cells change; blank cells keep what the account has. Certificates listed replace the teacher's certificates. Passwords and System Administrator accounts are never changed.</li>
+            <li>A change that would break a teacher's current classes (outside new available hours, over a lower max load, or subjects no longer covered) is not saved; reassign those classes first.</li>
+            <li>Rows that repeat an email in the file are skipped. Each new account gets a temporary password, which you download after the import.</li>
+          </ul>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="downloadFacultyImportTemplate()">Download Template</button>
+            <label class="btn btn-primary" style="cursor:pointer; margin:0;">Choose File
+              <input type="file" id="facultyImportFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleFacultyImportFile(this)" />
+            </label>
+            <span id="facultyImportFileLabel" style="font-size:0.857rem; color:var(--text-secondary);"></span>
+          </div>
+        </div>
+
+        <div id="facultyImportStepCheck" style="display:none;">
+          <p id="facultyImportSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+          <div class="data-table-wrapper" style="max-height:48vh; overflow:auto;">
+            <table class="data-table">
+              <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Status</th><th>Notes</th></tr></thead>
+              <tbody id="facultyImportTableBody"></tbody>
+            </table>
+          </div>
+          <label id="facultyImportEmailRow" style="display:flex; gap:8px; align-items:flex-start; font-size:0.893rem; margin-top:12px; cursor:pointer;">
+            <input type="checkbox" id="facultyImportSendEmail" style="margin-top:3px;" />
+            <span>Email each new teacher their sign-in details <small id="facultyImportEmailNote" style="color:var(--text-secondary);"></small></span>
+          </label>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button class="btn btn-outline" onclick="backToFacultyImportFile()">Choose Another File</button>
+            <button class="btn btn-primary" id="btnFacultyImportSave" onclick="saveFacultyImport()">Save Rows</button>
+          </div>
+        </div>
+
+        <div id="facultyImportStepDone" style="display:none;">
+          <p id="facultyImportDoneSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+          <div class="data-table-wrapper" style="max-height:48vh; overflow:auto;">
+            <table class="data-table">
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Temporary Password or Changes</th></tr></thead>
+              <tbody id="facultyImportDoneBody"></tbody>
+            </table>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+            <button class="btn btn-primary" id="btnFacultyImportPasswords" onclick="downloadFacultyImportPasswords()">Download Passwords (CSV)</button>
+            <button class="btn btn-outline" onclick="closeFacultyImportModal()">Done</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="addUserModal" style="display:none; z-index:1000;">
     <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:460px; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
       <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
@@ -1508,6 +1638,12 @@
           <input type="email" id="newUserEmail" class="form-input" placeholder="e.g. maria.santos@sti.edu" />
         </div>
         <div class="form-group" style="margin-bottom:14px;">
+          <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.929rem; cursor:pointer;">
+            <input type="checkbox" id="newUserSendEmail" onchange="updateNewUserPasswordField()" style="margin-top:3px;" />
+            <span>Email the sign-in details to this person<br><small id="newUserSendEmailNote" style="color:var(--text-secondary);"></small></span>
+          </label>
+        </div>
+        <div class="form-group" style="margin-bottom:14px;" id="newUserPasswordGroup">
           <label class="form-label">Account Password <span style="font-size:0.857rem; color:var(--text-secondary); font-weight:normal;">(at least 8 characters)</span></label>
           <input type="password" id="newUserPassword" class="form-input" placeholder="Enter a password for this account" />
         </div>
@@ -1571,6 +1707,44 @@
   </div>
 
   <!-- ═══ EDIT USER ACCOUNT MODAL ═══ -->
+  <!-- Teacher Changes: a teacher leaving or joining an existing schedule (teacher_changes.js) -->
+  <div class="modal-overlay" id="teacherChangesModal" style="display:none; z-index:1000;">
+    <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:900px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+      <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
+        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Teacher Changes</h3>
+        <button class="btn-close" onclick="closeTeacherChangesModal()" aria-label="Close">&times;</button>
+      </div>
+      <div style="padding:16px 24px 20px; overflow:auto;">
+        <div class="report-tabs" role="tablist" aria-label="Kind of teacher change">
+          <button type="button" class="report-tab is-active" role="tab" data-mode="leaving" aria-selected="true" onclick="setTeacherChangeMode('leaving')">A teacher is leaving</button>
+          <button type="button" class="report-tab" role="tab" data-mode="new" aria-selected="false" onclick="setTeacherChangeMode('new')">A new teacher joins</button>
+        </div>
+        <div id="tcPanelLeaving">
+          <p class="tc-intro">Each of their classes goes to a qualified teacher who is free at the same days, time and room. When nobody is, it moves to the best other time and room; when nothing fits, it comes off the schedule and shows with the missing hours.</p>
+          <div class="tc-controls">
+            <label class="tc-field"><span class="form-label">Teacher who is leaving</span>
+              <select id="tcLeavingTeacher" class="form-input" onchange="fillTeacherChangeReplacements()"></select></label>
+            <label class="tc-field"><span class="form-label">Replacement</span>
+              <select id="tcReplacement" class="form-input" onchange="clearTeacherChangePreview()"></select></label>
+          </div>
+        </div>
+        <div id="tcPanelNew" hidden>
+          <p class="tc-intro">They first get subject hours still missing from the schedule that they can teach. Then they take over classes, at the same times and rooms, from the busiest qualified teachers (nobody goes below their own minimum load) until they reach their minimum load. Add a new teacher first in User Management, and their FCC certificates in Faculty Profiles.</p>
+          <div class="tc-controls">
+            <label class="tc-field"><span class="form-label">New teacher</span>
+              <select id="tcNewTeacher" class="form-input" onchange="clearTeacherChangePreview()"></select></label>
+          </div>
+        </div>
+        <div style="margin-top:12px;"><button type="button" class="btn btn-outline" onclick="previewTeacherChanges()">Find Changes</button></div>
+        <div id="tcPreview" class="tc-preview" aria-live="polite"></div>
+      </div>
+      <div style="padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; gap:8px; background:#F8FAFD;">
+        <button class="btn btn-outline" onclick="closeTeacherChangesModal()">Cancel</button>
+        <button class="btn btn-primary" id="btnTeacherChangesApply" onclick="applyTeacherChanges()" disabled>Apply Changes</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-overlay" id="passwordModal" style="display:none; z-index:1000;">
     <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:400px; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
       <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
@@ -1582,7 +1756,7 @@
         <div id="passwordModalNote" style="font-size:0.893rem; color:var(--text-secondary); margin-bottom:14px;"></div>
         <div id="passwordError" style="display:none; background:#FFF5F5; border:1px solid #FEB2B2; color:#C53030; border-radius:6px; padding:8px 12px; font-size:0.893rem; margin-bottom:12px;"></div>
         <div class="form-group" id="currentPasswordGroup" style="margin-bottom:14px;">
-          <label class="form-label" for="currentPasswordInput" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Current Password</label>
+          <label class="form-label" for="currentPasswordInput" id="currentPasswordLabel" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Current Password</label>
           <input type="password" id="currentPasswordInput" class="form-input" autocomplete="current-password" style="width:100%;" />
         </div>
         <div class="form-group" style="margin-bottom:14px;">
@@ -1595,7 +1769,7 @@
         </div>
       </div>
       <div style="padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; gap:8px; background:#F8FAFD;">
-        <button class="btn btn-outline" onclick="closePasswordModal()">Cancel</button>
+        <button class="btn btn-outline" id="passwordCancelBtn" onclick="closePasswordModal()">Cancel</button>
         <button class="btn btn-primary" id="passwordSubmitBtn" onclick="submitPasswordModal()">Save Password</button>
       </div>
     </div>
@@ -1604,7 +1778,7 @@
   <div class="modal-overlay" id="editUserModal" style="display:none; z-index:1000;">
     <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:440px; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
       <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
-        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Edit User Account</h3>
+        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Edit Account</h3>
         <button class="btn-close" onclick="closeEditUserModal()" aria-label="Close">&times;</button>
       </div>
       <div style="padding:20px 24px;">
@@ -1617,18 +1791,7 @@
           <label class="form-label" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Full Name</label>
           <input type="text" id="editUserNameInput" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;" />
         </div>
-        <div class="form-group" style="margin-bottom:14px;">
-          <label class="form-label" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Employment Status</label>
-          <select id="editUserStatusSelect" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;">
-            <option value="Full-time">Full-time</option>
-            <option value="Part-time">Part-time</option>
-          </select>
-        </div>
-        <div class="form-group" style="margin-bottom:14px;">
-          <label class="form-label" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Academic Department</label>
-          <select id="editUserDeptSelect" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;">
-          </select>
-        </div>
+        <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Faculty and Program Heads are edited in Faculty Profiles, where their name, status, department and teaching details are kept.</p>
       </div>
       <div style="padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; gap:8px; background:#F8FAFD;">
         <button class="btn btn-outline" onclick="closeEditUserModal()">Cancel</button>
@@ -1859,9 +2022,9 @@
 
         <div class="form-group" style="margin-bottom:14px;">
           <label class="form-label">Course / Subject Code</label>
-          <input type="text" id="slotSubjectInput" list="subjectDatalist" class="form-input" placeholder="e.g. ITE 101, CC 103" />
+          <input type="text" id="slotSubjectInput" list="subjectDatalist" class="form-input" placeholder="Course code or subject title, e.g. GE 2 or Rizal" oninput="handleSlotSubjectInput()" />
           <datalist id="subjectDatalist"></datalist>
-          <span id="slotSubjectHint" style="font-size:0.857rem; color:var(--text-secondary); margin-top:3px; display:block;">Select or enter a registered course from the curriculum catalog.</span>
+          <span id="slotSubjectHint" class="slot-subject-hint" aria-live="polite">Type a course code, or part of a subject title to find its code.</span>
         </div>
 
         <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:0;">
@@ -1876,9 +2039,11 @@
           </div>
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label">Section Name</label>
-            <input type="text" id="slotSectionInput" class="form-input" placeholder="e.g. BSIT 1A" />
+            <input type="text" id="slotSectionInput" class="form-input" placeholder="e.g. BSIT 1A" oninput="handleSlotSubjectInput()" />
           </div>
         </div>
+        <!-- Rule-based recommendations: the best day pair, time, room and teacher (schedule_recommend.js) -->
+        <div id="slotRecommendations" class="rec-box" style="margin-top:14px;"></div>
       </div>
       <div style="padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; gap:8px; background:#F8FAFD;">
         <button class="btn btn-outline" onclick="closeSlotModal()">Cancel</button>
@@ -2096,7 +2261,8 @@
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px;">
           <div>
             <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Code</label>
-            <input type="text" id="curricSubjCode" placeholder="e.g. ITE 101" style="width:100%;" />
+            <input type="text" id="curricSubjCode" list="curricSubjCodeList" oninput="handleCurriculumCodeInput()" autocomplete="off" placeholder="e.g. ITE 101" style="width:100%;" />
+            <datalist id="curricSubjCodeList"></datalist>
           </div>
           <div>
             <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Type</label>
@@ -2130,6 +2296,7 @@
             <label class="form-label" for="curricSubjUnits" style="font-weight:700; font-size:0.857rem;">Total Units</label>
             <input type="number" id="curricSubjUnits" value="3" readonly tabindex="-1" style="width:100%;" />
           </div>
+          <span id="curricSubjUnitsHint" style="grid-column:1 / -1; font-size:0.857rem; color:var(--text-secondary);"></span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:4px;">
           <div>
@@ -2420,6 +2587,7 @@
 
   <!-- Scripts -->
   <script src="assets/js/ui_helpers.js"></script>
+  <script src="assets/js/table_pager.js"></script>
   <script src="assets/js/state.js"></script>
   <script src="assets/js/auth.js"></script>
   <script src="assets/js/navigation.js"></script>
@@ -2434,10 +2602,14 @@
   <script src="assets/js/schedule_init.js"></script>
   <script src="assets/js/schedule_viewer.js"></script>
   <script src="assets/js/schedule_reports.js"></script>
+  <script src="assets/js/schedule_recommend.js"></script>
+  <script src="assets/js/teacher_changes.js"></script>
   <script src="assets/js/rooms.js"></script>
   <script src="assets/js/faculty.js"></script>
   <script src="assets/js/subjects.js"></script>
   <script src="assets/js/users.js"></script>
+  <script src="assets/js/faculty_import.js"></script>
+  <script src="assets/js/catalog_import.js"></script>
   <script src="assets/js/activity.js"></script>
   <script src="assets/js/ai.js"></script>
   <script src="assets/js/sync.js"></script>

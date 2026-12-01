@@ -38,6 +38,10 @@ function renderSubjectTable() {
   if (btnAdd) {
     btnAdd.style.display = isAdmin ? 'inline-flex' : 'none';
   }
+  const btnImport = document.getElementById('btnImportSubjects');
+  if (btnImport) {
+    btnImport.style.display = isAdmin ? 'inline-flex' : 'none';
+  }
 
   renderSubjectSetTable();
   showCatalogTab(catalogTab);
@@ -99,7 +103,7 @@ function renderSubjectTable() {
       </td>
       <td><span class="badge" style="${catalogLevel(subj) === 'shs' ? 'background:#F3E8FF; color:#6B21A8;' : catalogLevel(subj) === 'both' ? 'background:#FEF3C7; color:#92400E;' : 'background:#DBEAFE; color:#1E40AF;'} font-size:0.857rem;">${CATALOG_LEVEL_NAMES[catalogLevel(subj)]}</span></td>
       <td><span class="badge" style="background:#F8FAFC; border:1px solid var(--border-subtle); color:var(--text-primary);">${escapeHtml(subj.dept)}</span></td>
-      <td>${subjectCertificatesHtml(subj.dept)}</td>
+      <td>${subjectCertificatesHtml(subj.code, subj.dept)}</td>
       <td style="text-align:center; font-weight:600;">${subj.units || 3}</td>
       <td style="text-align:right;">${actionButtons}</td>
     `;
@@ -107,16 +111,17 @@ function renderSubjectTable() {
   });
 }
 
-// A subject is linked to the FCC certificates that cover its subject area; their holders may teach it
-function certificatesCoveringArea(area) {
-  return FCC_CERTIFICATES.filter(c => (c.areas || []).includes(area));
+// A subject is linked to the FCC certificates that cover it (its whole area, or the subject itself when chosen);
+// their holders may teach it
+function certificatesCoveringSubject(code, area) {
+  return FCC_CERTIFICATES.filter(c => certificateCovers(c, code, area));
 }
 function certificateHolderCount(cert) {
   return FACULTY.filter(f => (f.certificates || []).includes(cert.id)).length;
 }
-function subjectCertificatesHtml(area) {
-  const certs = certificatesCoveringArea(area);
-  if (certs.length === 0) return '<span style="font-size:0.857rem; color:var(--danger); font-weight:600;">No certificate covers this area</span>';
+function subjectCertificatesHtml(code, area) {
+  const certs = certificatesCoveringSubject(code, area);
+  if (certs.length === 0) return '<span style="font-size:0.857rem; color:var(--danger); font-weight:600;">No certificate covers this subject</span>';
   return `<div class="qual-tags">${certs.map(c => {
     const holders = certificateHolderCount(c);
     return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600;" title="${holders} teacher${holders === 1 ? '' : 's'} hold this certificate">${escapeHtml(c.name)}</span>`;
@@ -126,10 +131,11 @@ function subjectCertificatesHtml(area) {
 function renderSubjectCertLink() {
   const box = document.getElementById('subjectCertLink');
   const area = document.getElementById('subjectDeptSelect')?.value || '';
+  const code = document.getElementById('subjectCodeInput')?.value || '';
   if (!box) return;
-  const certs = certificatesCoveringArea(area);
+  const certs = certificatesCoveringSubject(code, area);
   box.innerHTML = certs.length === 0
-    ? `<span style="color:var(--danger); font-weight:600;">No FCC certificate covers ${escapeHtml(area)} yet, so no one can teach this subject. Create one with the FCC Certificates button in Faculty Profiles.</span>`
+    ? `<span style="color:var(--danger); font-weight:600;">No FCC certificate covers this subject in ${escapeHtml(area)} yet, so no one can teach it. Create or edit one with the FCC Certificates button in Faculty Profiles.</span>`
     : `<span style="color:#6D28D9;">Covered by: ${certs.map(c => {
         const holders = certificateHolderCount(c);
         return `<strong>${escapeHtml(c.name)}</strong> · ${holders} teacher${holders === 1 ? '' : 's'} hold${holders === 1 ? 's' : ''} it`;

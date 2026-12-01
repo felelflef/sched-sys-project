@@ -14,6 +14,10 @@ function renderUserTable() {
   if (addAccBtn) {
     addAccBtn.style.display = isAdmin ? 'inline-flex' : 'none';
   }
+  const importBtn = document.getElementById('btnImportFaculty');
+  if (importBtn) {
+    importBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+  }
 
   USERS.forEach(u => {
     const tr = document.createElement('tr');
@@ -29,9 +33,10 @@ function renderUserTable() {
     if (isSelf) {
       actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
     } else if (isAdmin) {
+      // Faculty and Program Heads are edited in Faculty Profiles; Edit here is only for accounts without a teaching profile
       actionCellHtml = `
         <div style="display:inline-flex; gap:4px; align-items:center;">
-          <button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>
+          ${matchingFac ? '' : `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>`}
           <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
           <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
         </div>
@@ -90,7 +95,43 @@ window.openAddUserModal = function() {
   document.getElementById('newUserRole').value = 'faculty';
   document.getElementById('newUserLevel').value = 'tertiary';
   updateNewUserRoleFields();
+  // Emailing is offered once the server says it is set up; until then the admin types a password as before
+  const sendBox = document.getElementById('newUserSendEmail');
+  const sendNote = document.getElementById('newUserSendEmailNote');
+  sendBox.checked = false;
+  sendBox.disabled = true;
+  sendNote.textContent = IS_STANDALONE ? 'Not available in demo mode.' : 'Checking whether email is set up…';
+  updateNewUserPasswordField();
+  checkMailReady().then(ready => {
+    sendBox.disabled = !ready;
+    sendBox.checked = ready;
+    sendNote.textContent = ready
+      ? 'A temporary password is made and emailed; they choose their own when they first sign in.'
+      : (IS_STANDALONE ? 'Not available in demo mode.' : 'Email is not set up on this server yet (MAIL_ settings in .env), so type a password instead.');
+    updateNewUserPasswordField();
+  });
   document.getElementById('addUserModal').style.display = 'flex';
+};
+
+// Whether the server can email new accounts their sign-in details (MAIL_* in .env). Asked once per page load.
+let mailReady = null;
+async function checkMailReady() {
+  if (IS_STANDALONE) return false;
+  if (mailReady !== null) return mailReady;
+  try {
+    const res = await fetch('api/users.php?action=mail_status', { headers: { 'Accept': 'application/json' } });
+    const data = await res.json();
+    mailReady = !!(data.success && data.data && data.data.configured);
+  } catch (e) {
+    return false; // not remembered, so the next dialog asks again
+  }
+  return mailReady;
+}
+
+// A typed password is only needed when the sign-in details aren't emailed
+window.updateNewUserPasswordField = function() {
+  const emailing = document.getElementById('newUserSendEmail').checked;
+  document.getElementById('newUserPasswordGroup').style.display = emailing ? 'none' : '';
 };
 
 // Employment status and department only apply to Faculty / Teacher accounts
@@ -152,8 +193,11 @@ window.submitAddUser = async function() {
     return;
   }
 
-  // The blank-password default only applies to the local demo mode
-  if (!password && IS_STANDALONE) {
+  // Emailed accounts get a temporary password from the server. The blank-password default only applies to the local demo mode.
+  const sendEmail = !IS_STANDALONE && document.getElementById('newUserSendEmail').checked;
+  if (sendEmail) {
+    password = '';
+  } else if (!password && IS_STANDALONE) {
     password = 'password';
   } else if (INPUT_RULES.password(password)) {
     showAddUserError(INPUT_RULES.password(password));
@@ -182,7 +226,7 @@ window.submitAddUser = async function() {
     addUserSaving = true;
     let data;
     try {
-      const res = await fetch('/api/users.php', {
+      const res = await fetch('api/users.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         quietFailure: true,
@@ -192,6 +236,7 @@ window.submitAddUser = async function() {
           last_name: lastName,
           email: email,
           password: password,
+          send_email: sendEmail,
           role: role,
           subject_role: dept,
           teaching_level: document.getElementById('newUserLevel').value
@@ -207,6 +252,13 @@ window.submitAddUser = async function() {
     if (!data.success) {
       showAddUserError(data.message || 'The account could not be created.');
       return;
+    }
+    // Told once the dialog has closed: the email went out, or the temporary password to pass on another way
+    if (sendEmail) {
+      addUserEmailNotice = data.email_sent
+        ? `Account created. The sign-in details were emailed to ${email}. ${name} chooses their own password at the first sign-in.`
+        : `Account created, but the sign-in email could not be sent:\n${data.email_error || 'no reason given'}\n\n`
+          + `Give ${name} this temporary password another way. It is shown only once:\n\n${data.temporary_password}\n\nThey choose their own password at the first sign-in.`;
     }
   }
 
@@ -248,7 +300,13 @@ window.submitAddUser = async function() {
 
   closeAddUserModal();
   renderUserTable();
+  if (addUserEmailNotice) {
+    const notice = addUserEmailNotice;
+    addUserEmailNotice = null;
+    alert(notice);
+  }
 };
+let addUserEmailNotice = null;
 
 window.openEditUserModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
@@ -258,6 +316,7 @@ window.openEditUserModal = function(email) {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
+  // Only accounts without a teaching profile come here (Faculty and Program Heads are edited in Faculty Profiles), so a name is all there is to change
   const targetEmailInput = document.getElementById('editUserTargetEmail');
   if (targetEmailInput) targetEmailInput.value = user.email;
 
@@ -266,25 +325,6 @@ window.openEditUserModal = function(email) {
 
   const nameInput = document.getElementById('editUserNameInput');
   if (nameInput) nameInput.value = user.name;
-
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === user.email.toLowerCase());
-  const statusSelect = document.getElementById('editUserStatusSelect');
-  if (statusSelect) {
-    statusSelect.value = user.employmentType || (fac ? fac.status : 'Full-time');
-  }
-
-  const deptSelect = document.getElementById('editUserDeptSelect');
-  if (deptSelect) {
-    deptSelect.innerHTML = '';
-    const currentDept = fac ? fac.dept : DEPARTMENTS[0];
-    DEPARTMENTS.forEach(dept => {
-      const opt = document.createElement('option');
-      opt.value = dept;
-      opt.textContent = dept;
-      if (dept === currentDept) opt.selected = true;
-      deptSelect.appendChild(opt);
-    });
-  }
 
   const modal = document.getElementById('editUserModal');
   if (modal) modal.style.display = 'flex';
@@ -302,8 +342,6 @@ window.submitEditUser = function() {
   }
   const email = document.getElementById('editUserTargetEmail')?.value;
   const newName = document.getElementById('editUserNameInput')?.value.trim();
-  const newStatus = document.getElementById('editUserStatusSelect')?.value || 'Full-time';
-  const newDept = document.getElementById('editUserDeptSelect')?.value || DEPARTMENTS[0];
 
   if (!email || !newName) {
     alert('Please enter a valid user name.');
@@ -322,7 +360,6 @@ window.submitEditUser = function() {
 
   // 1. Update user in USERS
   user.name = newName;
-  user.employmentType = newStatus;
 
   // 2. Update VALID_USERS cache
   if (VALID_USERS[email.toLowerCase()]) {
@@ -330,32 +367,14 @@ window.submitEditUser = function() {
     VALID_USERS[email.toLowerCase()].initials = newName.split(' ').filter(w => w.length > 0).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
   }
 
-  // 3. Update or sync corresponding FACULTY profile
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
-  if (fac) {
-    fac.name = newName;
-    const previousStatus = fac.status;
-    fac.status = newStatus;
-    if (newStatus === 'Full-time') {
-      fac.availableDays = [];
-      fac.availableShifts = [];
-    }
-    if (newDept) fac.dept = newDept;
-    // A new status starts from that status's usual load range
-    if (fac.status !== undefined && previousStatus !== newStatus) {
-      fac.maxLoad = defaultLoadUnits(newStatus).max;
-      fac.minLoad = defaultLoadUnits(newStatus).min;
-    }
-  }
-
-  // 4. Update MASTER_SCHEDULE_DATA if name changed
+  // 3. Update MASTER_SCHEDULE_DATA if name changed
   if (oldName !== newName && typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
     MASTER_SCHEDULE_DATA.forEach(c => {
       if (c.instructor === oldName) c.instructor = newName;
     });
   }
 
-  // 5. Update CURRENT_USER if admin edited their own account
+  // 4. Update CURRENT_USER if admin edited their own account
   if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === email.toLowerCase()) {
     CURRENT_USER.name = newName;
     const sidebarName = document.querySelector('.sidebar-footer .user-name');
@@ -366,18 +385,16 @@ window.submitEditUser = function() {
   const nameParts = newName.split(' ');
   const firstName = nameParts[0];
   const lastName = nameParts.slice(1).join(' ') || nameParts[0];
-  fetch('/api/users.php', {
+  fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action: 'edit_user',
       email: email,
       first_name: firstName,
-      last_name: lastName,
-      subject_role: newDept
+      last_name: lastName
     })
   }).catch(() => {});
-  if (fac) saveFacultyAvailability(fac);
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeEditUserModal();
@@ -386,17 +403,34 @@ window.submitEditUser = function() {
   if (typeof renderGrid === 'function') renderGrid();
 };
 
-function showPasswordModal({ title, note, email, askCurrent }) {
+// required: the account signed in with a temporary password and must choose its own; closing the dialog signs out.
+// knownCurrent: the temporary password just typed at sign-in, so it isn't asked for twice (kept only in the field).
+let passwordChangeRequired = false;
+function showPasswordModal({ title, note, email, askCurrent, required = false, knownCurrent = '' }) {
+  passwordChangeRequired = required;
   document.getElementById('passwordModalTitle').textContent = title;
   document.getElementById('passwordModalNote').textContent = note;
   document.getElementById('passwordTargetEmail').value = email;
-  document.getElementById('currentPasswordGroup').style.display = askCurrent ? 'block' : 'none';
   ['currentPasswordInput', 'newPasswordInput', 'confirmPasswordInput'].forEach(id => {
     document.getElementById(id).value = '';
   });
+  document.getElementById('currentPasswordInput').value = knownCurrent;
+  document.getElementById('currentPasswordGroup').style.display = askCurrent && !knownCurrent ? 'block' : 'none';
+  document.getElementById('currentPasswordLabel').textContent = required ? 'Temporary Password' : 'Current Password';
+  document.getElementById('passwordCancelBtn').textContent = required ? 'Sign Out' : 'Cancel';
   document.getElementById('passwordError').style.display = 'none';
   document.getElementById('passwordModal').style.display = 'flex';
 }
+
+// After signing in with a temporary password nothing else can be done (the server refuses it) until a new one is saved
+window.requirePasswordChange = function(knownCurrent = '') {
+  if (passwordChangeRequired && document.getElementById('passwordModal').style.display === 'flex') return;
+  showPasswordModal({
+    title: 'Choose Your Own Password',
+    note: 'You signed in with a temporary password. Choose your own to continue; the temporary one then stops working.',
+    email: '', askCurrent: true, required: true, knownCurrent
+  });
+};
 
 window.openChangePasswordModal = function() {
   const menu = document.getElementById('userDropdownMenu');
@@ -422,6 +456,12 @@ window.openResetPasswordModal = function(email) {
 
 window.closePasswordModal = function() {
   document.getElementById('passwordModal').style.display = 'none';
+  document.getElementById('currentPasswordInput').value = '';
+  // Leaving the required change signs out: the account can't be used with its temporary password
+  if (passwordChangeRequired) {
+    passwordChangeRequired = false;
+    logoutUser();
+  }
 };
 
 window.submitPasswordModal = async function() {
@@ -459,8 +499,16 @@ window.submitPasswordModal = async function() {
       showError(data.message || 'Could not save the password. Please try again.');
       return;
     }
+    const wasRequired = passwordChangeRequired;
+    passwordChangeRequired = false;
     closePasswordModal();
     alert(data.message);
+    // The account can now be used: load what the sign-in held back
+    if (wasRequired) {
+      refreshCsrfToken();
+      syncUsersFromDB();
+      loadServerState();
+    }
   } catch (e) {
     showError('Could not reach the server. Please try again.');
   } finally {
@@ -483,7 +531,7 @@ window.promptDeleteUser = function(email) {
   // Deleting an account also deletes its classes, so they must be reassigned first
   const classCount = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name).length;
   if (!IS_STANDALONE && classCount > 0) {
-    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account.`);
+    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > Teacher Changes > A teacher is leaving.`);
     return;
   }
 
@@ -510,7 +558,7 @@ window.confirmDeleteUser = function() {
   const userName = user ? user.name : null;
 
   // Delete from MySQL database via API
-  fetch('/api/users.php', {
+  fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

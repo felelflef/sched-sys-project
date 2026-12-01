@@ -5,6 +5,8 @@ require_once __DIR__ . '/../includes/functions.php';
 
 header('Content-Type: application/json');
 
+// A user with a temporary password may still change it and sign out here (includes/auth.php blocks everything else)
+const ALLOW_TEMPORARY_PASSWORD = true;
 const LOGIN_ATTEMPTS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS login_attempts (attempt_key CHAR(64) PRIMARY KEY, attempts INT NOT NULL, window_start INT NOT NULL)";
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -34,7 +36,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'name' => trim($user['first_name'] . ' ' . $user['last_name']),
                 'email' => $user['email'],
                 'role' => $user['role'],
-                'initials' => $initials
+                'initials' => $initials,
+                'must_change_password' => !empty($_SESSION['must_change_password'])
             ],
             'csrf_token' => generateCSRF()
         ]);
@@ -97,19 +100,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $stmt = $db->prepare("SELECT password_hash FROM users WHERE user_id = ?");
             $stmt->execute([$_SESSION['user_id']]);
-            if (!password_verify(trim($input['current_password'] ?? ''), (string)$stmt->fetchColumn())) {
+            $currentHash = (string)$stmt->fetchColumn();
+            if (!password_verify(trim($input['current_password'] ?? ''), $currentHash)) {
                 recordFailedAttempt($db, $attemptKey);
                 jsonResponse(['success' => false, 'message' => 'Your current password is incorrect.'], 400);
             }
             if ($problem) {
                 jsonResponse(['success' => false, 'message' => $problem], 400);
             }
+            if (!empty($_SESSION['must_change_password']) && password_verify($newPassword, $currentHash)) {
+                jsonResponse(['success' => false, 'message' => 'Choose a password different from the temporary one.'], 400);
+            }
 
+            // The new password replaces any temporary one, so the account is no longer asked to change it
             $sessionToken = bin2hex(random_bytes(32));
-            $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ? WHERE user_id = ?");
+            $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ?, must_change_password = FALSE WHERE user_id = ?");
             $update->execute([password_hash($newPassword, PASSWORD_BCRYPT), $sessionToken, $_SESSION['user_id']]);
             session_regenerate_id(true);
             $_SESSION['session_token'] = $sessionToken;
+            unset($_SESSION['must_change_password']);
             clearFailedAttempts($db, $attemptKey);
             expectActivity($db, 'auth', 'change_password');
             jsonResponse(['success' => true, 'message' => 'Your password has been changed.']);
@@ -156,7 +165,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonResponse(['success' => false, 'message' => 'Too many failed attempts. Try again in ' . ceil($lockSeconds / 60) . ' minute(s).'], 429);
         }
 
-        $stmt = $db->prepare("SELECT user_id, first_name, last_name, email, password_hash, role, subject_role FROM users WHERE email = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, first_name, last_name, email, password_hash, role, subject_role, must_change_password FROM users WHERE email = ? LIMIT 1");
         $stmt->execute([$email]);
         $user = $stmt->fetch();
 
@@ -181,6 +190,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['last_name'] = $user['last_name'];
             $_SESSION['email'] = $user['email'];
             $_SESSION['subject_role'] = $user['subject_role'];
+            $_SESSION['must_change_password'] = !empty($user['must_change_password']);
             expectActivity($db, 'auth', 'login');
 
             $initials = strtoupper(substr($user['first_name'], 0, 1) . substr($user['last_name'], 0, 1));
@@ -198,7 +208,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'email' => $user['email'],
                     'role' => $user['role'],
                     'initials' => $initials,
-                    'subject_role' => $user['subject_role']
+                    'subject_role' => $user['subject_role'],
+                    'must_change_password' => $_SESSION['must_change_password']
                 ],
                 'csrf_token' => generateCSRF()
             ]);

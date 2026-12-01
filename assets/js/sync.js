@@ -136,8 +136,10 @@ function applyServerState(data) {
   if (Array.isArray(data.certificates)) {
     FCC_CERTIFICATES = data.certificates.map(c => {
       let areas = [];
+      let subjects = [];
       try { areas = JSON.parse(c.areas_json) || []; } catch (e) {}
-      return { id: Number(c.cert_id), name: c.cert_name, areas };
+      try { subjects = (JSON.parse(c.subjects_json || '[]') || []).map(code => String(code).toUpperCase()); } catch (e) {}
+      return { id: Number(c.cert_id), name: c.cert_name, areas, subjects };
     });
   }
   if (data.defaultLoads) setDefaultLoadUnits(data.defaultLoads);
@@ -441,7 +443,7 @@ function saveFacultyQualifications(fac, removeClasses = false) {
 }
 
 function saveCertificateToServer(cert, isNew, removeClasses = false) {
-  postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, remove_classes: removeClasses });
+  postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, subjects: cert.subjects || [], remove_classes: removeClasses });
 }
 
 function deleteCertificateFromServer(certId, removeClasses = false) {

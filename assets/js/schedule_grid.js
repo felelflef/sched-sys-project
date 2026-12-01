@@ -37,6 +37,10 @@ const SHIFT_WINDOWS = { AM: [420, 780], MIDSHIFT: [600, 960], PM: [780, 1230] };
 
 // Generated classes finish by 7:00 PM
 const LAST_GENERATED_MINUTE = 19 * 60;
+// College classes keep to 7:00 AM-5:00 PM; Generate uses 5:00-7:00 PM only when nothing fits earlier
+const NORMAL_DAY_END_MINUTE = 17 * 60;
+// Each room in use should hold 48 to 60 class hours a week (Monday to Saturday, 7:00 AM-5:00 PM is 60 hours)
+const ROOM_WEEK_TARGET_HOURS = [48, 60];
 
 function subjectWeeklyMinutes(subj) {
   const minutes = subjectPartMinutes(subj);
@@ -63,6 +67,16 @@ function splitIntoMeetings(totalMinutes) {
     left -= length;
   }
   return lengths;
+}
+
+// College subjects meet on a day pair (Mon-Thu, Tue-Fri or Wed-Sat): a part under 2 hours is one meeting, others split
+// into two meetings of about half each (the first one longer when they can't be equal). A part over 8 hours needs
+// more meetings of at most 4 hours.
+function splitIntoPairMeetings(totalMinutes) {
+  if (totalMinutes < 120) return [totalMinutes];
+  if (totalMinutes > 480) return splitIntoMeetings(totalMinutes);
+  const first = Math.ceil(totalMinutes / 2 / 30) * 30;
+  return [first, totalMinutes - first];
 }
 
 function dayCombinations(days, size) {
@@ -260,7 +274,7 @@ function roomFitProblem(room, subj, sec) {
   if (lab > 0 && isLabRoomFor(room, sec.program)) return null;
   const isSpecial = room.type === 'Special' || /kitchen|tourism/i.test(room.code);
   if (lec === 0) {
-    const needed = KITCHEN_PROGRAMS.includes(sec.program) ? 'the Kitchen Lab' : TOURISM_LAB_PROGRAMS.includes(sec.program) ? 'the Tourism Lab' : 'a computer lab';
+    const needed = KITCHEN_PROGRAMS.includes(sec.program) ? 'the Kitchen Lab' : TOURISM_LAB_PROGRAMS.includes(sec.program) ? (ROOMS.some(r => /tourism/i.test(r.code)) ? 'the Tourism Lab' : 'a computer lab') : 'a computer lab';
     return `${subj.code} only has lab hours, so it needs ${needed}. ${room.code} is a ${room.type} room.`;
   }
   if (isSpecial) return `${room.code} is a specialized lab, so it can't be used for ${subj.code}'s lecture hours.`;
@@ -797,8 +811,8 @@ function openEditClassScheduleModal(classId) {
     </div>
 
     <div class="form-group" style="margin-bottom:12px;">
-      <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Title / Name</label>
-      <input type="text" id="editScheduleSubjTitle" class="form-input" value="${escapeHtml(item.subjectTitle || '')}" style="width:100%;" />
+      <label class="form-label" for="editScheduleSubjTitle" style="font-weight:700; font-size:0.857rem;">Subject Title <span style="font-weight:500; color:var(--text-secondary);">(follows the course code)</span></label>
+      <input type="text" id="editScheduleSubjTitle" class="form-input" value="${escapeHtml(subjectTitleForCode(item.subjectCode, item.section)?.title || item.subjectTitle || '')}" style="width:100%;" readonly tabindex="-1" />
     </div>
 
     <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
@@ -844,6 +858,7 @@ function openEditClassScheduleModal(classId) {
       <label class="form-label" style="font-weight:700; font-size:0.857rem;">Section</label>
       <input type="text" id="editScheduleSection" class="form-input" value="${escapeHtml(item.section)}" style="width:100%; font-weight:700;" />
     </div>
+    ${typeof editRecommendationsHtml === 'function' ? editRecommendationsHtml(item) : ''}
   `;
 
   if (footer) {
@@ -864,9 +879,11 @@ function openEditClassScheduleModal(classId) {
 }
 
 function handleEditSubjectChange(code) {
-  const subj = CURRICULUM_SUBJECTS.find(s => s.code.toUpperCase() === (code || '').toUpperCase());
+  // The title always follows the course code (the section's curriculum entry, else the Subject Catalog)
+  const section = document.getElementById('editScheduleSection')?.value || '';
+  const match = subjectTitleForCode(code, section);
   const titleInput = document.getElementById('editScheduleSubjTitle');
-  if (subj && titleInput) titleInput.value = subj.name;
+  if (titleInput) titleInput.value = match ? match.title : '';
   const instSelect = document.getElementById('editScheduleInstructor');
   if (instSelect) {
     const curVal = instSelect.value;
@@ -885,7 +902,8 @@ function submitEditClassSchedule() {
   if (!item) return;
 
   const subjCode = document.getElementById('editScheduleSubject')?.value.trim();
-  const subjTitle = document.getElementById('editScheduleSubjTitle')?.value.trim();
+  // The saved title comes from the course code, never from free text, so code and title can't disagree
+  const subjTitle = subjectTitleForCode(subjCode, document.getElementById('editScheduleSection')?.value || '')?.title || '';
   const day = document.getElementById('editScheduleDay')?.value;
   const startTime = document.getElementById('editScheduleStartTime')?.value;
   const endTime = document.getElementById('editScheduleEndTime')?.value;
@@ -1161,6 +1179,64 @@ function handleSlotDrop(event, targetDay, targetSlotMin) {
 }
 
 /* ─── Manual Slot Scheduling via Modal ─── */
+/* ─── Course code ↔ subject title ─── */
+// The title and units of a course code: the section's curriculum entry first, then this term's curriculum, then the
+// Subject Catalog. Null when the code is in none of them.
+function subjectTitleForCode(code, sectionCode = '') {
+  const target = (code || '').trim().toUpperCase();
+  if (!target) return null;
+  const { activeTerm } = getActiveAcademicContext();
+  const sec = ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === (sectionCode || '').trim().toUpperCase() && s.termId === activeTerm.id);
+  const entry = (sec && curriculumSubjectFor(sec, target, activeTerm.id))
+    || CURRICULUM_SUBJECTS.find(s => s.termId === activeTerm.id && (s.code || '').toUpperCase() === target);
+  if (entry) return { code: entry.code, title: entry.name, units: entry.units };
+  const catalog = SUBJECTS.find(s => (s.code || '').toUpperCase() === target);
+  return catalog ? { code: catalog.code, title: catalog.title, units: catalog.units } : null;
+}
+
+// Subjects whose title contains the text (this term's curriculum, then the catalog), one per code, for finding a code by its title
+function subjectsMatchingTitle(text) {
+  const needle = (text || '').trim().toLowerCase();
+  if (needle.length < 3) return [];
+  const { activeTerm } = getActiveAcademicContext();
+  const found = new Map();
+  CURRICULUM_SUBJECTS.filter(s => s.termId === activeTerm.id).forEach(s => {
+    if ((s.name || '').toLowerCase().includes(needle) && !found.has(s.code.toUpperCase())) found.set(s.code.toUpperCase(), { code: s.code, title: s.name, units: s.units });
+  });
+  SUBJECTS.forEach(s => {
+    if ((s.title || '').toLowerCase().includes(needle) && !found.has((s.code || '').toUpperCase())) found.set(s.code.toUpperCase(), { code: s.code, title: s.title, units: s.units });
+  });
+  return [...found.values()].slice(0, 5);
+}
+
+// Add Class: the subject's title shows under its code as it is typed; typing part of a title offers the matching codes
+function handleSlotSubjectInput() {
+  const input = document.getElementById('slotSubjectInput');
+  const hint = document.getElementById('slotSubjectHint');
+  if (!input || !hint) return;
+  const typed = input.value.trim();
+  const section = document.getElementById('slotSectionInput')?.value || '';
+  const match = subjectTitleForCode(typed, section);
+  if (!typed) {
+    hint.textContent = 'Type a course code, or part of a subject title to find its code.';
+  } else if (match) {
+    hint.innerHTML = `<strong>${escapeHtml(match.code)}</strong> — ${escapeHtml(match.title)} · ${formatUnits(Number(match.units) || 0)} units`;
+  } else {
+    const byTitle = subjectsMatchingTitle(typed);
+    hint.innerHTML = byTitle.length
+      ? `Matching subjects: ${byTitle.map(s => `<button type="button" class="subject-pick" data-code="${escapeHtml(s.code)}" onclick="pickSlotSubject(this.dataset.code)">${escapeHtml(s.code)} — ${escapeHtml(s.title)}</button>`).join(' ')}`
+      : 'No subject with that code or title in this term\'s curriculum or the Subject Catalog.';
+  }
+  if (typeof renderSlotRecommendations === 'function') renderSlotRecommendations();
+}
+
+function pickSlotSubject(code) {
+  const input = document.getElementById('slotSubjectInput');
+  if (!input) return;
+  input.value = code;
+  handleSlotSubjectInput();
+}
+
 function openManualSlotModal(day, timeStr) {
   const modal = document.getElementById('slotModal');
   if (!modal) return;
@@ -1225,6 +1301,7 @@ function openManualSlotModal(day, timeStr) {
 
   if (gridMode === 'teacher' && facSel && gridSelection.teacher) facSel.value = gridSelection.teacher;
   if (subInput) subInput.value = '';
+  handleSlotSubjectInput();
 
   modal.style.display = 'flex';
 }
