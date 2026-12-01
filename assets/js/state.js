@@ -276,6 +276,19 @@ function isLabRoomFor(room, program) {
   if (TOURISM_LAB_PROGRAMS.includes(program)) return /tourism/i.test(room.code) || (room.type === 'CompLab' && !ROOMS.some(r => /tourism/i.test(r.code)));
   return room.type === 'CompLab';
 }
+// The kind of room a class meets in, which sets its timetable colour and the type named on it: a lecture room, a
+// computer lab, or a specialized lab (the Kitchen, Bar, Tourism Lab and other Special rooms). A room not in the list
+// counts as a lecture room.
+const ROOM_KIND_LABELS = { lecture: 'Lecture room', lab: 'Computer lab', special: 'Specialized lab' };
+// The short form a timetable block has room for, beside the course code
+const ROOM_KIND_SHORT = { lecture: 'Lecture', lab: 'Lab', special: 'Special lab' };
+function roomKindOf(roomCode) {
+  const room = ROOMS.find(r => r.code === roomCode);
+  if (!room) return 'lecture';
+  if (room.type === 'CompLab') return 'lab';
+  if (room.type === 'Special' || /kitchen|tourism|\bbar\b/i.test(room.code)) return 'special';
+  return 'lecture';
+}
 // A class in a lab counts toward the lab hours, any other class toward the lecture hours
 function classPart(cls, subj, program) {
   const room = ROOMS.find(r => r.code === cls.room);

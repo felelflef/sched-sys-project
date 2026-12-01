@@ -84,11 +84,11 @@ function addSheetToPdf(pdf, canvas, isFirstPage) {
 /* ─── Real (text) PDF timetables ───
    Each page is drawn with text and lines, so it can be searched, copied and printed sharply.
    The title and stats come from the sheet on screen; the classes come from the schedule data. */
-const PDF_TYPE_COLORS = {
-  lecture: [[235, 243, 252], [37, 99, 235]],
-  lab: [[236, 253, 245], [5, 150, 105]],
-  pe: [[254, 243, 199], [217, 119, 6]],
-  special: [[254, 243, 199], [217, 119, 6]]
+// [fill, border] by the room a class meets in, the same colours as the timetable on screen (schedule.css)
+const PDF_ROOM_COLORS = {
+  lecture: [[239, 246, 255], [29, 78, 216]],
+  lab: [[236, 253, 245], [4, 120, 87]],
+  special: [[255, 247, 237], [194, 65, 12]]
 };
 const PDF_NAVY = [28, 54, 100];
 const PDF_GREY = [92, 99, 117];
@@ -112,9 +112,11 @@ function sheetHeaderFor(card) {
 
 // The second line of a class box names what the page's title doesn't
 function pdfClassDetail(c, mode) {
-  if (mode === 'teacher') return `${c.section} \u00B7 ${c.room}`;
+  // The room type is named in words too, so a black-and-white print still tells labs from lecture rooms
+  const room = `${c.room} (${ROOM_KIND_LABELS[roomKindOf(c.room)]})`;
+  if (mode === 'teacher') return `${c.section} \u00B7 ${room}`;
   if (mode === 'room') return `${c.section} \u00B7 ${c.instructor}`;
-  return `${c.room} \u00B7 ${c.instructor}`;
+  return `${room} \u00B7 ${c.instructor}`;
 }
 
 // Draws one landscape A4 timetable page: title and stats, the Mon-Sat grid, hours per day, and a legend
@@ -202,9 +204,12 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     const y1 = gridTop + ((timeToMinutes(c.startTime) - dayStart) / 30) * rowH;
     const y2 = gridTop + ((timeToMinutes(c.endTime) - dayStart) / 30) * rowH;
     const x1 = margin + timeW + colW * col;
-    const [fill, stripe] = PDF_TYPE_COLORS[c.type] || PDF_TYPE_COLORS.lecture;
+    // Coloured by room, with a thin border all round and a thick stripe on the left, as on screen
+    const [fill, stripe] = PDF_ROOM_COLORS[roomKindOf(c.room)];
     pdf.setFillColor(...fill);
-    pdf.rect(x1 + 0.4, y1 + 0.4, colW - 0.8, y2 - y1 - 0.8, 'F');
+    pdf.setDrawColor(...stripe);
+    pdf.setLineWidth(0.25);
+    pdf.rect(x1 + 0.4, y1 + 0.4, colW - 0.8, y2 - y1 - 0.8, 'FD');
     pdf.setFillColor(...stripe);
     pdf.rect(x1 + 0.4, y1 + 0.4, 1.1, y2 - y1 - 0.8, 'F');
 
@@ -233,6 +238,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   pdf.setFillColor(241, 243, 247);
   pdf.rect(margin, gridBottom, gridW, footH, 'F');
   pdf.setDrawColor(214, 221, 232);
+  pdf.setLineWidth(0.2);
   for (let i = 0; i <= DAYS.length; i++) pdf.line(margin + timeW + colW * i, gridBottom, margin + timeW + colW * i, gridBottom + footH);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.5);
@@ -254,9 +260,11 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   let legendX = margin;
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.5);
-  [['Lecture', PDF_TYPE_COLORS.lecture], ['Laboratory', PDF_TYPE_COLORS.lab], ['PE / Special / NSTP', PDF_TYPE_COLORS.pe]].forEach(([name, [fill, stripe]]) => {
+  [['Lecture room', PDF_ROOM_COLORS.lecture], ['Computer lab', PDF_ROOM_COLORS.lab], ['Specialized lab (Kitchen, Bar, Tourism)', PDF_ROOM_COLORS.special]].forEach(([name, [fill, stripe]]) => {
     pdf.setFillColor(...fill);
-    pdf.rect(legendX, legendY - 3, 4, 4, 'F');
+    pdf.setDrawColor(...stripe);
+    pdf.setLineWidth(0.25);
+    pdf.rect(legendX, legendY - 3, 4, 4, 'FD');
     pdf.setFillColor(...stripe);
     pdf.rect(legendX, legendY - 3, 1, 4, 'F');
     pdf.setTextColor(...PDF_GREY);
