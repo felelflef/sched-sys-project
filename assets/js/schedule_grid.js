@@ -401,6 +401,14 @@ window.setGridSelection = function(value) {
   renderGrid();
 };
 
+// The line above the timetable's title. The term and school year stay off it on screen (the page subtitle and the
+// school-year picker show them); PDFs add them back from data-term (sheetHeaderFor in schedule_export.js).
+function setSheetSubtitle(text, activeTerm, activeSy) {
+  const el = document.getElementById('sheetProgramYear');
+  el.textContent = text;
+  el.dataset.term = `${activeTerm.termName} ${activeSy.yearCode}`;
+}
+
 function renderRoomOrTeacherGrid(tbody) {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const options = gridMode === 'room'
@@ -418,13 +426,13 @@ function renderRoomOrTeacherGrid(tbody) {
   document.getElementById('sheetSectionTitle').textContent = selected || `No ${GRID_MODE_LABELS[gridMode]}`;
   if (gridMode === 'room') {
     const room = ROOMS.find(r => r.code === selected);
-    document.getElementById('sheetProgramYear').textContent = `Room timetable • ${activeTerm.termName} ${activeSy.yearCode}`;
+    setSheetSubtitle('Room timetable', activeTerm, activeSy);
     [['Room Type', room ? room.type : '—'], ['Capacity', room ? `${room.cap} seats` : '—'], ['Weekly Hours', `${weeklyHours.toFixed(1)} hrs`]]
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   } else {
     const fac = FACULTY.find(f => f.name === selected);
     const load = fac ? facultyLoadUnits(fac.name) + concurrentLoadUnits(fac.name, activeTerm.id) : 0;
-    document.getElementById('sheetProgramYear').textContent = `Teacher timetable • ${activeTerm.termName} ${activeSy.yearCode}`;
+    setSheetSubtitle('Teacher timetable', activeTerm, activeSy);
     [['Teaching Load', fac ? `${formatUnits(load)} of ${facultyMinUnits(fac)}–${facultyMaxUnits(fac)} units` : '—'], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   }
@@ -456,7 +464,7 @@ function renderGrid() {
   // Section View
   {
     if (!currentSelectedSection) {
-      document.getElementById('sheetProgramYear').textContent = `${activeTerm.termName} ${activeSy.yearCode}`;
+      setSheetSubtitle('', activeTerm, activeSy);
       document.getElementById('sheetSectionTitle').textContent = 'No Section Selected';
       document.getElementById('sheetStatLabel1').textContent = 'Total Units';
       document.getElementById('sheetTotalUnits').textContent = '0';
@@ -481,7 +489,7 @@ function renderGrid() {
     const totalUnits = totalSubjectUnits(filteredClasses);
 
     document.getElementById('sheetSectionTitle').textContent = secMeta.code;
-    document.getElementById('sheetProgramYear').textContent = `${secMeta.program} \u2022 ${yearLevelLabel(secMeta.year)} (${secMeta.name}) \u2022 ${secMeta.shift || 'AM'} shift \u2022 ${activeTerm.termName} ${activeSy.yearCode}`;
+    setSheetSubtitle(`${secMeta.program} \u2022 ${yearLevelLabel(secMeta.year)} (${secMeta.name}) \u2022 ${secMeta.shift || 'AM'} shift`, activeTerm, activeSy);
     document.getElementById('sheetStatLabel1').textContent = 'Total Units';
     document.getElementById('sheetTotalUnits').textContent = String(totalUnits);
     document.getElementById('sheetStatLabel2').textContent = '# of Students';
@@ -503,8 +511,8 @@ function classPartTag(item) {
   return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
 }
 
-// view ('section', 'room' or 'teacher') leaves out the line the whole sheet already shows, such as the section's
-// name on a section's own timetable; without it, every line shows.
+// view ('room' or 'teacher') leaves out what the whole sheet already shows: the room on a room's own timetable, the
+// teacher on a teacher's. The section always shows. Without it, every line shows.
 function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   // Auto-trim used range: Calculate earliest start & latest end
@@ -619,8 +627,9 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
         const endLabel = formatTime12(item.endTime);
         // "7:00 – 8:30 AM" when both ends share AM/PM, otherwise "11:30 AM – 1:00 PM"
         const timeRange = startLabel.slice(-2) === endLabel.slice(-2) ? `${startLabel.slice(0, -3)} – ${endLabel}` : `${startLabel} – ${endLabel}`;
-        // Room and section on one line, the teacher on the next; whichever the sheet is about is left out
-        const placeLine = [view !== 'room' ? `Room ${escapeHtml(item.room)}` : '', view !== 'section' ? `<span class="class-sec-badge">${escapeHtml(item.section)}</span>` : '']
+        // Room and section on one line ("CL-101 · CS201A", short enough to fit a narrow box), the teacher on the next;
+        // a room's sheet leaves out the room, a teacher's the teacher
+        const placeLine = [view !== 'room' ? escapeHtml(item.room) : '', `<span class="class-sec-badge">${escapeHtml(item.section)}</span>`]
           .filter(Boolean).join(' · ');
 
         rowsHtml += `
