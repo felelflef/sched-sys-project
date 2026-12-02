@@ -108,9 +108,11 @@ function pdfText(value) {
 
 function sheetHeaderFor(card) {
   const read = selector => pdfText(card.querySelector(selector)?.textContent);
+  // The Master Schedule leaves the term and school year off the screen; the PDF still names them
+  const sub = card.querySelector('.section-badge-program');
   return {
     title: read('.section-title-large'),
-    subtitle: read('.section-badge-program'),
+    subtitle: pdfText([sub?.textContent, sub?.dataset.term].map(s => String(s ?? '').trim()).filter(Boolean).join(' • ')),
     stats: [...card.querySelectorAll('.sheet-stat-pill')]
       .map(pill => [pdfText(pill.querySelector('.sheet-stat-label')?.textContent), pdfText(pill.querySelector('.sheet-stat-value')?.textContent)])
       .filter(([label, value]) => label || value)
