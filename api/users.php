@@ -43,7 +43,7 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
     $target = $db->prepare("SELECT role FROM users WHERE email = ?");
     $target->execute([trim((string)($input['email'] ?? ''))]);
     if ($action !== 'edit_user' || !in_array($target->fetchColumn(), ['faculty', 'program-head'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Only the System Administrator can manage user accounts.'], 403);
+        jsonResponse(['success' => false, 'message' => 'Only the Head/Admin can manage user accounts.'], 403);
     }
 }
 expectActivity($db, 'users', (string)$action, $input);
@@ -81,10 +81,10 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     $roleIn = strtolower($text('role'));
     $role = $keep('role') ? $current['role'] : match (true) {
         $roleIn === '' || in_array($roleIn, ['faculty', 'professor', 'faculty / professor', 'teacher'], true) => 'faculty',
-        in_array($roleIn, ['program head', 'program-head', 'programhead'], true) => 'program-head',
+        in_array($roleIn, ['program head', 'program-head', 'programhead', 'program head/assistant principal', 'program head / assistant principal', 'assistant principal'], true) => 'program-head',
         default => null,
     };
-    if ($role === null) $errors[] = 'Role must be Faculty or Program Head';
+    if ($role === null) $errors[] = 'Role must be Faculty or Program Head/Assistant Principal';
 
     $statusIn = strtolower(str_replace(['-', '_'], ' ', $text('employment_status')));
     $status = $keep('employment_status') ? $current['employment_status'] : match (true) {
@@ -219,7 +219,7 @@ function clockLabel(string $time): string {
 
 /** What an import row changes on an existing account, as "Max load: 30 → 24" lines (none when it changes nothing). */
 function importChanges(array $current, array $v, array $certNames): array {
-    $roleName = fn($role) => $role === 'program-head' ? 'Program Head' : 'Faculty';
+    $roleName = fn($role) => roleName($role === 'program-head' ? 'program-head' : 'faculty');
     $levelName = fn($level) => ['tertiary' => 'College', 'shs' => 'SHS', 'mixed' => 'Both'][$level] ?? (string)$level;
     $hours = function (string $days, string $shifts): string {
         if ($days === '' || $shifts === '') return 'all week';
@@ -253,7 +253,7 @@ function importChanges(array $current, array $v, array $certNames): array {
  */
 function importUpdateProblem(PDO $db, array $current, array $v): ?string {
     $userId = (int)$current['user_id'];
-    $then = 'Reassign those classes first (Master Schedule > Teacher Changes), or leave this change out of the file.';
+    $then = 'Reassign those classes first (Master Schedule > More > Reassign Faculty), or leave this change out of the file.';
     $find = $db->prepare("SELECT s.subject_code, s.day_of_week, s.start_time, s.end_time, t.level FROM schedules s JOIN school_terms t ON s.term_id = t.term_id WHERE s.faculty_id = ? AND " . CURRENT_TERMS_SQL);
     $find->execute([$userId]);
     $classes = $find->fetchAll();
@@ -336,7 +336,7 @@ if ($action === 'import_faculty') {
             $notes = ["Same email as row {$seenEmails[$v['email']]}, so it will be skipped"];
         } elseif ($current !== null && !$updatable) {
             $status = 'duplicate';
-            $notes = ["This is a System Administrator account, which a file can't change, so it will be skipped"];
+            $notes = ["This is a Head/Admin account, which a file can't change, so it will be skipped"];
         } elseif ($status === 'update') {
             $changes = importChanges($current, $v, $certNames);
             if (!$changes) {
@@ -468,9 +468,9 @@ if ($action === 'add') {
     requireValidName('First name', $firstName);
     requireValidName('Last name', $lastName);
 
-    // The roles: System Administrator, Program Head and Faculty / Professor
+    // The roles: Head/Admin, Program Head/Assistant Principal and Faculty
     if (!in_array($role, ['admin', 'program-head', 'faculty'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Choose Faculty / Professor, Program Head or System Administrator.'], 400);
+        jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Head/Admin.'], 400);
     }
 
     // Program Heads and faculty belong to a department; the System Administrator doesn't
@@ -528,7 +528,7 @@ if ($action === 'add') {
                 $response['email_error'] = $mailError;
                 $response['temporary_password'] = $password;
             }
-            setActivitySummary("Created a " . ['admin' => 'System Administrator', 'program-head' => 'Program Head', 'faculty' => 'Faculty / Professor'][$role]
+            setActivitySummary("Created a " . roleName($role)
                 . " account for {$firstName} {$lastName} ({$email})" . ($mailError === null ? ' and emailed the sign-in details' : '; the sign-in email could not be sent'));
         }
         jsonResponse($response);
@@ -594,7 +594,7 @@ if ($action === 'add') {
     $classCheck->execute([$email]);
     $classCount = (int)$classCheck->fetchColumn();
     if ($classCount > 0) {
-        jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > Teacher Changes)."], 409);
+        jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign Faculty)."], 409);
     }
 
     try {

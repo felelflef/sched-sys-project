@@ -273,7 +273,7 @@ function readCertificatePicker(containerId) {
 // ─── FCC certificate manager ───
 window.openCertModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can manage FCC certificates.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   resetCertForm();
@@ -407,7 +407,7 @@ function refreshAfterCertificateChange() {
 
 window.submitCertificate = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can manage FCC certificates.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   const id = parseInt(document.getElementById('certEditId').value, 10) || 0;
@@ -449,7 +449,7 @@ window.submitCertificate = async function() {
 
 window.deleteCertificate = async function(id) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can manage FCC certificates.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   const cert = FCC_CERTIFICATES.find(c => c.id === id);
@@ -534,7 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Department Management functions
 window.openDeptModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can manage departments.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage departments.');
     return;
   }
   renderDeptList();
@@ -569,7 +569,7 @@ function renderDeptList() {
 
 window.addDepartment = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can add departments.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add departments.');
     return;
   }
   const input = document.getElementById('newDeptInput');
@@ -599,7 +599,7 @@ window.addDepartment = function() {
 
 window.deleteDepartment = function(idx) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can remove departments.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove departments.');
     return;
   }
   if (idx < 0 || idx >= DEPARTMENTS.length) return;
@@ -678,7 +678,7 @@ function availabilityFormProblem(name, status, picked) {
 
 window.openChangeFacultyDeptModal = function(identifier) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can edit faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
     return;
   }
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
@@ -720,7 +720,7 @@ window.closeChangeFacultyDeptModal = function() {
 
 window.submitChangeFacultyDept = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can edit faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
     return;
   }
   const email = document.getElementById('changeFacultyDeptTargetEmail').value;
@@ -855,7 +855,7 @@ window.submitChangeFacultyDept = async function() {
 // Add Faculty Modal Functions
 window.openAddFacultyModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can add faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add faculty profiles.');
     return;
   }
   const userSelect = document.getElementById('newFacUserSelect');
@@ -934,7 +934,7 @@ window.handleFacultyUserDropdownChange = function(email) {
 
 window.submitAddFaculty = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can save faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can save faculty profiles.');
     closeAddFacultyModal();
     return;
   }
@@ -1041,7 +1041,7 @@ window.submitAddFaculty = async function() {
 
 window.promptDeleteFaculty = function(identifier) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can remove faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
     return;
   }
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
@@ -1069,7 +1069,7 @@ function classesByTermText(classes) {
 
 window.confirmDeleteFacultyProfile = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can remove faculty profiles.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
     return;
   }
   const email = document.getElementById('deleteFacultyTargetEmail').value;

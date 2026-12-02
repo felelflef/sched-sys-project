@@ -428,7 +428,7 @@ function renderRoomOrTeacherGrid(tbody) {
     [['Teaching Load', fac ? `${formatUnits(load)} of ${facultyMinUnits(fac)}–${facultyMaxUnits(fac)} units` : '—'], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   }
-  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule());
+  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule(), gridMode);
   renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours');
 }
 // The three numbers under the timetable title
@@ -489,7 +489,7 @@ function renderGrid() {
     document.getElementById('sheetStatLabel3').textContent = 'Adviser';
     document.getElementById('sheetAdviser').textContent = sectionAdviserName(secMeta) || '—';
   }
-  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule());
+  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule(), 'section');
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
 }
 
@@ -503,7 +503,9 @@ function classPartTag(item) {
   return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
 }
 
-function timetableRowsHtml(filteredClasses, readOnly = false) {
+// view ('section', 'room' or 'teacher') leaves out the line the whole sheet already shows, such as the section's
+// name on a section's own timetable; without it, every line shows.
+function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   // Auto-trim used range: Calculate earliest start & latest end
   let minMinutes = 7 * 60; // 07:00
@@ -582,9 +584,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
     return facultyAvailabilityProblem(classItem.instructor, classItem.day, classItem.startTime, classItem.endTime);
   }
 
-  // Subjects take turns between two block colors (in course-code order) so neighbouring subjects stand apart
-  const subjectCodes = [...new Set(filteredClasses.map(c => c.subjectCode))].sort();
-  const toneOf = code => (subjectCodes.indexOf(code) % 2 === 0 ? 'tone-a' : 'tone-b');
+  // Each block takes the colour of the room it meets in (lecture room, computer lab or specialized lab, see
+  // roomKindOf), and names that room type in words, so the colour is never the only cue
   const typeLabels = { lecture: 'Lecture', lab: 'Lab', pe: 'PE', special: 'Special' };
 
   // Render HTML rows: hour rows get a solid line and a full label, half-hour rows a lighter line
@@ -610,14 +611,20 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
         const conflictReason = cellReadOnly ? null : checkClassConflict(item);
         const conflictClass = conflictReason ? 'has-conflict' : '';
         const itemType = (item.type || 'lecture').toLowerCase();
-        const typeTag = classPartTag(item) || ` · ${typeLabels[itemType] || 'Lecture'}`;
+        const roomKind = roomKindOf(item.room);
+        const roomKindLabel = ROOM_KIND_LABELS[roomKind];
+        // Beside the course code: the room type in words (Lecture, Lab, Special lab); PE and NSTP keep their own tag
+        const kindTag = ['pe', 'special'].includes(itemType) ? typeLabels[itemType] : ROOM_KIND_SHORT[roomKind];
         const startLabel = formatTime12(item.startTime);
         const endLabel = formatTime12(item.endTime);
         // "7:00 – 8:30 AM" when both ends share AM/PM, otherwise "11:30 AM – 1:00 PM"
         const timeRange = startLabel.slice(-2) === endLabel.slice(-2) ? `${startLabel.slice(0, -3)} – ${endLabel}` : `${startLabel} – ${endLabel}`;
+        // Room and section on one line, the teacher on the next; whichever the sheet is about is left out
+        const placeLine = [view !== 'room' ? `Room ${escapeHtml(item.room)}` : '', view !== 'section' ? `<span class="class-sec-badge">${escapeHtml(item.section)}</span>` : '']
+          .filter(Boolean).join(' · ');
 
         rowsHtml += `
-          <td class="class-block-cell type-${itemType} ${toneOf(item.subjectCode)} ${conflictClass}"
+          <td class="class-block-cell type-${itemType} room-${roomKind} ${conflictClass}"
               rowspan="${cell.rowspan}"
               ${cellReadOnly ? '' : `draggable="true" data-class-id="${escapeHtml(item.id)}"
               ondragstart="handleClassDragStart(event, '${item.id}')"
@@ -627,8 +634,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
               ondrop="handleClassDrop(event, '${item.id}')"
               onclick="showClassDetails('${item.id}')"
               tabindex="0" role="button"
-              aria-label="${escapeHtml(item.subjectCode)} for ${escapeHtml(item.section)}, ${escapeHtml(item.day)} ${formatTime12(item.startTime)} to ${formatTime12(item.endTime)}, ${escapeHtml(item.room)}, ${escapeHtml(item.instructor)}. Press Enter for details."`}
-              title="${escapeHtml(item.subjectCode)}: ${escapeHtml(item.subjectTitle || '')} (${formatTime12(item.startTime)} – ${formatTime12(item.endTime)})">
+              aria-label="${escapeHtml(item.subjectCode)} for ${escapeHtml(item.section)}, ${escapeHtml(item.day)} ${formatTime12(item.startTime)} to ${formatTime12(item.endTime)}, ${escapeHtml(item.room)} (${roomKindLabel.toLowerCase()}), ${escapeHtml(item.instructor)}. Press Enter for details."`}
+              title="${escapeHtml(item.subjectCode)}: ${escapeHtml(item.subjectTitle || '')} (${formatTime12(item.startTime)} – ${formatTime12(item.endTime)}) · ${escapeHtml(item.room)}, ${roomKindLabel}">
             <div class="class-cell-inner">
               <div class="class-time-row">
                 <span class="class-time-range">${timeRange}</span>
@@ -636,11 +643,11 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
                 ${item.locked ? '<span class="class-lock-badge" title="Locked: Generate keeps this class where it is">Locked</span>' : ''}
                 ${cellReadOnly ? '' : `<button class="cell-quick-edit-btn" onclick="event.stopPropagation(); openEditClassScheduleModal('${item.id}')" title="Edit subject or time" aria-label="Edit ${escapeHtml(item.subjectCode)}">Edit</button>`}
               </div>
-              <span class="class-subj-title">${escapeHtml(item.subjectCode)}<span class="class-type-tag">${typeTag}</span></span>
+              <span class="class-subj-title">${escapeHtml(item.subjectCode)}<span class="class-type-tag"> · <span class="class-room-kind">${kindTag}</span></span></span>
               ${conflictReason ? `<span class="class-conflict-badge" title="${escapeHtml(conflictReason)}">Clash: ${escapeHtml(conflictReason)}</span>` : ''}
               ${item.subjectTitle && item.subjectTitle !== item.subjectCode ? `<span class="class-subj-name">${escapeHtml(item.subjectTitle)}</span>` : ''}
-              <span class="class-meta-line">Room ${escapeHtml(item.room)} · <span class="class-sec-badge">${escapeHtml(item.section)}</span></span>
-              <span class="class-meta-line">${escapeHtml(item.instructor)}</span>
+              ${placeLine ? `<span class="class-meta-line">${placeLine}</span>` : ''}
+              ${view !== 'teacher' ? `<span class="class-meta-line">${escapeHtml(item.instructor)}</span>` : ''}
             </div>
           </td>
         `;

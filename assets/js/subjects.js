@@ -160,7 +160,7 @@ function areaChangeProblem(code, newArea) {
 
 window.openAddSubjectModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can add subjects.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add subjects.');
     return;
   }
   document.getElementById('subjectModalTitle').textContent = 'Add Subject to Catalog';
@@ -188,7 +188,7 @@ window.openAddSubjectModal = function() {
 
 window.openEditSubjectModal = function(code) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can edit subjects.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit subjects.');
     return;
   }
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
@@ -223,7 +223,7 @@ window.closeSubjectModal = function() {
 
 window.submitSubjectForm = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can save subjects.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can save subjects.');
     closeSubjectModal();
     return;
   }
@@ -289,7 +289,7 @@ window.submitSubjectForm = async function() {
 
 window.promptDeleteSubject = function(code) {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can remove subjects.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove subjects.');
     return;
   }
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
@@ -307,7 +307,7 @@ window.closeDeleteSubjectModal = function() {
 
 window.confirmDeleteSubject = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the System Administrator or a Program Head can remove subjects.');
+    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove subjects.');
     return;
   }
   const code = document.getElementById('deleteSubjectTargetCode').value;
@@ -424,7 +424,7 @@ function showSubjectSetError(message) {
 // Opens the set editor for a new set, an existing set, or a ready-made list (preset)
 function openSubjectSetModal(id, preset) {
   if (!canManageSubjectSets()) {
-    alert('Only the System Administrator or a Program Head can make or edit subject sets.');
+    alert('Only the Head/Admin or a Program Head/Assistant Principal can make or edit subject sets.');
     return;
   }
   const set = id ? SUBJECT_SETS.find(s => s.id === id) : null;
@@ -644,7 +644,7 @@ function renderLoadSubjectSetPreview() {
   const preview = document.getElementById('loadSubjectSetPreview');
   const set = selectedLoadSubjectSet();
   if (!set) {
-    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The System Administrator or a Program Head can make one in Subject Catalog.'}</div>`;
+    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}</div>`;
     updateLoadSubjectSetSummary();
     return;
   }

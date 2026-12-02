@@ -271,7 +271,7 @@ function loadAvailability(PDO $db): array {
 // Managing scheduling data is for the System Administrator and Program Heads
 function requireAdminRole(): void {
     if (!in_array($_SESSION['role'] ?? '', ['admin', 'program-head'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Only the System Administrator or a Program Head can do this.'], 403);
+        jsonResponse(['success' => false, 'message' => 'Only the Head/Admin or a Program Head/Assistant Principal can do this.'], 403);
     }
 }
 

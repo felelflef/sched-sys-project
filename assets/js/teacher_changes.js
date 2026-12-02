@@ -1,10 +1,10 @@
 /* ═══════════════════════════════════════════════════
-   TEACHER CHANGES (MASTER SCHEDULE, rule-based)
+   REASSIGN FACULTY (MASTER SCHEDULE, rule-based)
    Changes who teaches on a schedule that is already made, without generating it again.
-   - A teacher is leaving: each of their classes goes to a qualified teacher who is free at the same days, time and
+   - Replace a Teacher (one who is leaving): each of their classes goes to a qualified teacher who is free at the same days, time and
      room (the replacement chosen, if any, is tried first). When nobody is, the class moves to the best other time
      and room with any qualified teacher; when nothing fits, it comes off the schedule and shows with the missing hours.
-   - A new teacher joins: they first get subject hours still missing from the schedule that they can teach, then take
+   - Add a New Teacher: they first get subject hours still missing from the schedule that they can teach, then take
      over classes, at the same times and rooms, from the busiest qualified teachers (never taking anyone below their
      own minimum load) until they reach their minimum load.
    Nothing changes until Apply. Apply is one change: the server checks it like any other save (clashes, loads), and
@@ -100,7 +100,7 @@ function teacherChangeNewClasses(o, sec, subj, termId) {
   }));
 }
 
-/* ─── A teacher is leaving ─── */
+/* ─── Replace a Teacher (one who is leaving) ─── */
 function planTeacherLeaving(leaving, replacementName) {
   const work = activeTermClasses().map(c => ({ ...c }));
   const ctx = teacherChangeContext(work);
@@ -169,7 +169,7 @@ function planTeacherLeaving(leaving, replacementName) {
   return { mode: 'leaving', teacher: leaving.name, work, rows, summary, changed: rows.some(r => r.kind !== 'kept') };
 }
 
-/* ─── A new teacher joins ─── */
+/* ─── Add a New Teacher ─── */
 function planNewTeacher(fac) {
   const work = activeTermClasses().map(c => ({ ...c }));
   const ctx = teacherChangeContext(work);
@@ -329,5 +329,5 @@ window.applyTeacherChanges = function() {
   updateScheduleStats();
   if (typeof queueUnassignedBannerRefresh === 'function') queueUnassignedBannerRefresh();
   closeTeacherChangesModal();
-  alert(`Teacher changes applied. ${plan.summary}\n\nUndo Last Change takes them back.`);
+  alert(`Faculty reassigned. ${plan.summary}\n\nUndo Last Change takes it back.`);
 };

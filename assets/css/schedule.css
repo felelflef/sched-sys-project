@@ -478,11 +478,11 @@ select:focus, input:focus {
 
 /* ─── Class Block (merged cell holding a rounded card) ─── */
 .section-spreadsheet-table td.class-block-cell {
-  --block-bg: #E8F0FE;
-  --block-accent: #2563EB;
+  --block-bg: #EFF6FF;
+  --block-accent: #1D4ED8;
   --block-text: #1E3A8A;
   --block-time: #1D4ED8;
-  --block-edge: rgba(37, 99, 235, 0.22);
+  --block-edge: #1D4ED8;
   padding: 0 !important;
   vertical-align: top;
   cursor: grab;
@@ -495,28 +495,37 @@ select:focus, input:focus {
   cursor: grabbing;
 }
 
-/* The two alternating block colors: STI blue and gold */
-.section-spreadsheet-table td.class-block-cell.tone-a {
-  --block-bg: #E8F0FE;
-  --block-accent: #2563EB;
+/* Block colours by the room the class meets in (roomKindOf in state.js). Checked against WCAG 2.1 AA: each border is
+   at least 3:1 against white and against its fill (1.4.11), the words at least 4.5:1 against the fill (1.4.3), and
+   every block also names its room type in words, so the colour is not the only cue (1.4.1). */
+.section-spreadsheet-table td.class-block-cell.room-lecture {
+  --block-bg: #EFF6FF;      /* border 6.7:1 on white, words 9.5:1 */
+  --block-accent: #1D4ED8;
   --block-text: #1E3A8A;
   --block-time: #1D4ED8;
-  --block-edge: rgba(37, 99, 235, 0.22);
+  --block-edge: #1D4ED8;
 }
-.section-spreadsheet-table td.class-block-cell.tone-b {
-  --block-bg: #FFF6D6;
-  --block-accent: #D4A106;
-  --block-text: #5C4300;
-  --block-time: #8A6400;
-  --block-edge: rgba(212, 161, 6, 0.35);
+.section-spreadsheet-table td.class-block-cell.room-lab {
+  --block-bg: #ECFDF5;      /* border 5.5:1 on white, words 9.2:1 */
+  --block-accent: #047857;
+  --block-text: #064E3B;
+  --block-time: #047857;
+  --block-edge: #047857;
 }
-/* Clashes always show in red */
+.section-spreadsheet-table td.class-block-cell.room-special {
+  --block-bg: #FFF7ED;      /* border 5.2:1 on white, words 8.8:1 */
+  --block-accent: #C2410C;
+  --block-text: #7C2D12;
+  --block-time: #C2410C;
+  --block-edge: #C2410C;
+}
+/* Clashes always show in red, whatever the room */
 .section-spreadsheet-table td.class-block-cell.has-conflict {
-  --block-bg: #FEE2E2;
-  --block-accent: #DC2626;
-  --block-text: #991B1B;
+  --block-bg: #FEF2F2;      /* border 6.5:1 on white, words 9.2:1 */
+  --block-accent: #B91C1C;
+  --block-text: #7F1D1D;
   --block-time: #B91C1C;
-  --block-edge: rgba(220, 38, 38, 0.5);
+  --block-edge: #B91C1C;
 }
 
 .class-cell-inner {
@@ -581,17 +590,21 @@ select:focus, input:focus {
   margin-left: 0;
 }
 .has-conflict .class-time-range { color: #B91C1C; }
+/* The room type in words, in the block's own colour, so it reads without the colour too */
+.class-room-kind {
+  font-weight: 700;
+  color: var(--block-time);
+}
+/* The code and its room type wrap onto a second line in a narrow column instead of being cut off */
 .class-subj-title {
   font-size: 0.857rem;
   font-weight: 800;
   line-height: 1.25;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
+/* Full strength, so the room type beside the code keeps its 4.5:1 contrast */
 .class-type-tag {
   font-weight: 600;
-  opacity: 0.75;
 }
 .class-subj-name,
 .class-meta-line {
@@ -780,17 +793,25 @@ select:focus, input:focus {
   display: inline-block;
   border: 1px solid rgba(0, 0, 0, 0.2);
 }
-.legend-swatch.tone-a {
-  background: #E8F0FE;
-  border-left: 3.5px solid #2563EB;
+.legend-swatch.room-lecture {
+  background: #EFF6FF;
+  border: 1px solid #1D4ED8;
+  border-left: 4px solid #1D4ED8;
 }
-.legend-swatch.tone-b {
-  background: #FFF6D6;
-  border-left: 3.5px solid #D4A106;
+.legend-swatch.room-lab {
+  background: #ECFDF5;
+  border: 1px solid #047857;
+  border-left: 4px solid #047857;
+}
+.legend-swatch.room-special {
+  background: #FFF7ED;
+  border: 1px solid #C2410C;
+  border-left: 4px solid #C2410C;
 }
 .legend-swatch.clash {
-  background: #FEE2E2;
-  border-left: 3.5px solid #DC2626;
+  background: #FEF2F2;
+  border: 1px solid #B91C1C;
+  border-left: 4px solid #B91C1C;
 }
 
 /* ─── Readiness Checklist & Badges ─── */
@@ -944,6 +965,12 @@ select:focus, input:focus {
 .step-help-icon { flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .step-help-title { font-weight: 800; margin-bottom: 2px; }
 .step-help p { margin: 0; line-height: 1.5; }
+.step-help-body { flex: 1 1 auto; min-width: 0; }
+.step-help-toggle { flex: 0 0 auto; align-self: center; background: none; border: none; padding: 4px 6px; font: inherit; font-size: 0.857rem; font-weight: 700; color: var(--accent-primary); text-decoration: underline; cursor: pointer; }
+/* Folded: just the one-line title */
+.step-help.is-folded { align-items: center; padding: 6px 12px; margin-bottom: 12px; }
+.step-help.is-folded .step-help-icon { width: 1.4rem; height: 1.4rem; font-size: 0.857rem; }
+.step-help.is-folded .step-help-title { margin: 0; font-size: 0.929rem; }
 
 /* A locked class: Generate keeps it where it is */
 .class-lock-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #1E293B; color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: middle; }

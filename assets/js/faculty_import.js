@@ -2,7 +2,7 @@
    FACULTY IMPORT (USER MANAGEMENT, ADMIN ONLY)
    Reads faculty from an Excel or CSV file, has the server check every row (missing details, invalid values,
    duplicates) and shows the result before anything is saved. New emails become accounts with temporary passwords;
-   emails that already have a Faculty or Program Head account update it (blank cells keep what it has).
+   emails that already have a Faculty or Program Head/Assistant Principal account update it (blank cells keep what it has).
    ═══════════════════════════════════════════════════ */
 
 const FACULTY_IMPORT_COLUMNS = [
@@ -187,7 +187,7 @@ function renderFacultyImportCheck(result, fileName) {
   const skipped = c.duplicate + c.unchanged;
   document.getElementById('facultyImportSummary').innerHTML =
     `<strong>${escapeHtml(fileName)}</strong>: ${c.ready} new account${c.ready === 1 ? '' : 's'}, ${c.update} update${c.update === 1 ? '' : 's'}, `
-    + `${c.error} need${c.error === 1 ? 's' : ''} fixing, ${skipped} skipped (repeated, a System Administrator, or already up to date). `
+    + `${c.error} need${c.error === 1 ? 's' : ''} fixing, ${skipped} skipped (repeated, a Head/Admin, or already up to date). `
     + (c.error ? 'Rows that need fixing are not saved; fix them in the file and choose it again, or save the other rows now.' : 'Nothing has been saved yet.');
   document.getElementById('facultyImportTableBody').innerHTML = result.rows.map(r => `
     <tr>
@@ -231,7 +231,7 @@ window.saveFacultyImport = async function() {
       `Created ${result.created.length} account${plural(result.created.length)} and updated ${updated.length}`
       + `${skipped ? `; ${skipped} row${skipped === 1 ? ' was' : 's were'} skipped` : ''}. `
       + (result.created.length ? 'Download the temporary passwords now: they are shown only once. Each new teacher chooses their own password at first sign-in.' : '');
-    const role = u => (u.role === 'program-head' ? 'Program Head' : 'Faculty');
+    const role = u => roleName(u.role === 'program-head' ? 'program-head' : 'faculty');
     const emailNote = u => (u.email_sent === undefined ? ''
       : u.email_sent ? '<br><small style="color:#03543F;">Emailed</small>'
       : `<br><small style="color:#9B1C1C;">Not emailed: ${escapeHtml(u.email_error || 'unknown reason')}</small>`);
@@ -260,7 +260,7 @@ window.saveFacultyImport = async function() {
 window.downloadFacultyImportPasswords = function() {
   if (!facultyImportCreated.length) return;
   const lines = [['Name', 'Email', 'Role', 'Temporary Password']]
-    .concat(facultyImportCreated.map(u => [u.name, u.email, u.role === 'program-head' ? 'Program Head' : 'Faculty', u.temporary_password]));
+    .concat(facultyImportCreated.map(u => [u.name, u.email, roleName(u.role === 'program-head' ? 'program-head' : 'faculty'), u.temporary_password]));
   downloadTextFile('faculty-temporary-passwords.csv', lines.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 

@@ -5,7 +5,6 @@
    ═══════════════════════════════════════════════════ */
 
 const ACTIVITY_PAGE_SIZE = 100;
-const ACTIVITY_ROLE_LABELS = { admin: 'System Admin', 'program-head': 'Program Head', faculty: 'Faculty' };
 const ACTIVITY_CATEGORY_STYLES = {
   Schedule: 'background:#DBEAFE; color:#1E40AF;',
   Setup: 'background:#F3E8FF; color:#6B21A8;',
@@ -15,6 +14,9 @@ const ACTIVITY_CATEGORY_STYLES = {
 };
 
 let activityRows = [];
+// How far the viewer's clock is from the server's (ms). "5 min ago" is measured on the server's clock, so a computer set
+// to the wrong time or time zone (for example Philippine time under a US time zone) can't make a change look hours old.
+let activityClockOffset = 0;
 let activityHasMore = false;
 let activityLoading = false;
 let activitySearchTimer = null;
@@ -44,7 +46,7 @@ function activityTrail(row) {
       return { label: 'Open Faculty Profiles', page: 'faculty' };
     case 'Accounts':
     case 'Sign-in':
-      // Only the System Administrator can open User Management
+      // Only the Head/Admin can open User Management
       return CURRENT_USER && CURRENT_USER.role === 'admin' ? { label: 'Open User Management', page: 'users' } : null;
     default:
       return null;
@@ -71,7 +73,7 @@ window.openActivityTrail = function(index) {
 // "Nov 13, 2026, 2:05 PM PHT" with "5 min ago" under it; always Philippine time (UTC+8, same as Singapore), whatever the viewer's computer is set to
 function activityTimeHtml(seconds) {
   const when = new Date(Number(seconds) * 1000);
-  const minutes = Math.round((Date.now() - when.getTime()) / 60000);
+  const minutes = Math.round((Date.now() + activityClockOffset - when.getTime()) / 60000);
   const ago = minutes < 1 ? 'Just now'
     : minutes < 60 ? `${minutes} min ago`
     : minutes < 1440 ? `${Math.round(minutes / 60)} hr ago`
@@ -100,7 +102,7 @@ function renderActivityTable() {
         <td>${activityTimeHtml(row.at)}</td>
         <td>
           <div style="font-weight:600;">${escapeHtml(row.user_name || row.user_email)}</div>
-          <div style="font-size:0.857rem; color:var(--text-secondary);">${escapeHtml(ACTIVITY_ROLE_LABELS[row.user_role] || row.user_role)}</div>
+          <div style="font-size:0.857rem; color:var(--text-secondary);">${escapeHtml(ROLE_NAMES[row.user_role] || row.user_role || '')}</div>
         </td>
         <td>${activityTypeBadge(row, index)}</td>
         <td style="overflow-wrap:anywhere;">${escapeHtml(row.summary)}</td>
@@ -136,6 +138,9 @@ async function loadActivityLog(reset = true) {
     const res = await fetch(`api/activity.php?${params}`, { headers: { Accept: 'application/json' } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.message || 'The activity log could not be loaded.');
+    // Every reply carries the server's time in its Date header
+    const serverNow = Date.parse(res.headers.get('Date') || '');
+    if (!Number.isNaN(serverNow)) activityClockOffset = serverNow - Date.now();
     activityRows = activityRows.concat(data.data || []);
     activityHasMore = (data.data || []).length === ACTIVITY_PAGE_SIZE;
     renderActivityTable();

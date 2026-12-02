@@ -151,7 +151,7 @@ function appSignInUrl(): string {
 
 /** The subject and text of a new account's email: who they are, where to sign in, and the temporary password. */
 function accountEmail(array $user, string $temporaryPassword): array {
-    $role = ['admin' => 'System Administrator', 'program-head' => 'Program Head', 'faculty' => 'Faculty / Professor'][$user['role']] ?? 'Faculty / Professor';
+    $role = roleName((string)($user['role'] ?? 'faculty'));
     $lines = [
         "Hello {$user['first_name']},",
         '',
@@ -168,7 +168,7 @@ function accountEmail(array $user, string $temporaryPassword): array {
         'When you first sign in you will be asked to choose your own password; the temporary one then stops working.',
         'The sign-in link works on the school network.',
         '',
-        "If you weren't expecting this email, please tell the school's System Administrator.",
+        "If you weren't expecting this email, please tell the school's Head/Admin.",
         '',
         MAIL_FROM_NAME
     );
