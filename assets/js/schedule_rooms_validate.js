@@ -13,12 +13,31 @@ const STEP_HELP = {
   6: ['Check that there is enough', 'This step checks there are enough teachers and rooms. Fix anything marked red, then press Next.'],
   7: ['Build the timetable', 'Press Generate to fill the week, or click an empty box to add a class yourself. Click a class to change it.']
 };
+// The box starts folded to its one-line title; Show tip opens it. This browser remembers the choice.
+let stepHelpFoldedChoice = null;
+function stepHelpFolded() {
+  if (stepHelpFoldedChoice === null) {
+    try { stepHelpFoldedChoice = localStorage.getItem('stepHelpFolded') !== '0'; } catch (e) { stepHelpFoldedChoice = true; }
+  }
+  return stepHelpFoldedChoice;
+}
+function toggleStepHelp() {
+  stepHelpFoldedChoice = !stepHelpFolded();
+  try { localStorage.setItem('stepHelpFolded', stepHelpFoldedChoice ? '1' : '0'); } catch (e) { /* kept for this visit only */ }
+  renderStepHelp(ACTIVE_SCHEDULE_STEP);
+  document.getElementById('stepHelpToggle')?.focus();
+}
 function renderStepHelp(stepNumber) {
   const box = document.getElementById('stepHelp');
   if (!box) return;
   const help = STEP_HELP[stepNumber];
   box.style.display = help && canEditSchedule() ? '' : 'none';
-  if (help) box.innerHTML = `<div class="step-help-icon" aria-hidden="true">?</div><div><div class="step-help-title">What to do here: ${help[0]}</div><p>${help[1]}</p></div>`;
+  if (!help) return;
+  const folded = stepHelpFolded();
+  box.classList.toggle('is-folded', folded);
+  box.innerHTML = `<div class="step-help-icon" aria-hidden="true">?</div>
+    <div class="step-help-body"><div class="step-help-title">What to do here: ${help[0]}</div>${folded ? '' : `<p>${help[1]}</p>`}</div>
+    <button type="button" class="step-help-toggle" id="stepHelpToggle" aria-expanded="${!folded}" onclick="toggleStepHelp()">${folded ? 'Show tip' : 'Hide tip'}</button>`;
 }
 
 /* ==================== STEP 5: ROOMS & INSTRUCTORS ==================== */

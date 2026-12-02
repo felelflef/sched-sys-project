@@ -120,7 +120,7 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
         case 'auth:admin_reset_password': return ['Accounts', 'Reset the password of ' . activityPerson($db, $text('email'))];
 
         // Accounts
-        case 'users:add': return ['Accounts', "Created a Faculty / Professor account for {$text('first_name')} {$text('last_name')} ({$text('email')})"];
+        case 'users:add': return ['Accounts', 'Created a ' . roleName((string)($in['role'] ?? 'faculty')) . " account for {$text('first_name')} {$text('last_name')} ({$text('email')})"];
         case 'users:edit_user': return ['Accounts', 'Updated the account of ' . activityPerson($db, $text('email'))];
         // Only a save is a change; the summary with the real count is set once the rows are saved
         case 'users:import_faculty': return ($in['mode'] ?? '') === 'save' ? ['Accounts', 'Imported or updated faculty accounts from a file'] : null;

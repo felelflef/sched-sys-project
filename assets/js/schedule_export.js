@@ -3,12 +3,19 @@
    Part of the Master Schedule; the schedule_*.js files load in order (see the page's script tags).
    ══════════════════════════════════════════════════════════════════════════ */
 
+// The Master Schedule's More menu: exports, Reassign Faculty and Generate with AI
 function toggleExportMenu(e) {
   if (e) e.stopPropagation();
   const menu = document.getElementById('exportDropdownMenu');
   if (menu) {
     menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+    document.getElementById('btnExport')?.setAttribute('aria-expanded', String(menu.style.display === 'block'));
   }
+}
+function closeExportMenu() {
+  const menu = document.getElementById('exportDropdownMenu');
+  if (menu) menu.style.display = 'none';
+  document.getElementById('btnExport')?.setAttribute('aria-expanded', 'false');
 }
 
 // Printing shows only the timetable sheet on screen, so headings, stats and warnings stay off the paper

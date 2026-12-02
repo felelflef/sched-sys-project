@@ -428,7 +428,7 @@ function renderRoomOrTeacherGrid(tbody) {
     [['Teaching Load', fac ? `${formatUnits(load)} of ${facultyMinUnits(fac)}–${facultyMaxUnits(fac)} units` : '—'], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   }
-  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule());
+  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule(), gridMode);
   renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours');
 }
 // The three numbers under the timetable title
@@ -489,7 +489,7 @@ function renderGrid() {
     document.getElementById('sheetStatLabel3').textContent = 'Adviser';
     document.getElementById('sheetAdviser').textContent = sectionAdviserName(secMeta) || '—';
   }
-  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule());
+  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule(), 'section');
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
 }
 
@@ -503,7 +503,9 @@ function classPartTag(item) {
   return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
 }
 
-function timetableRowsHtml(filteredClasses, readOnly = false) {
+// view ('section', 'room' or 'teacher') leaves out the line the whole sheet already shows, such as the section's
+// name on a section's own timetable; without it, every line shows.
+function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   // Auto-trim used range: Calculate earliest start & latest end
   let minMinutes = 7 * 60; // 07:00
@@ -617,6 +619,9 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
         const endLabel = formatTime12(item.endTime);
         // "7:00 – 8:30 AM" when both ends share AM/PM, otherwise "11:30 AM – 1:00 PM"
         const timeRange = startLabel.slice(-2) === endLabel.slice(-2) ? `${startLabel.slice(0, -3)} – ${endLabel}` : `${startLabel} – ${endLabel}`;
+        // Room and section on one line, the teacher on the next; whichever the sheet is about is left out
+        const placeLine = [view !== 'room' ? `Room ${escapeHtml(item.room)}` : '', view !== 'section' ? `<span class="class-sec-badge">${escapeHtml(item.section)}</span>` : '']
+          .filter(Boolean).join(' · ');
 
         rowsHtml += `
           <td class="class-block-cell type-${itemType} room-${roomKind} ${conflictClass}"
@@ -641,8 +646,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
               <span class="class-subj-title">${escapeHtml(item.subjectCode)}<span class="class-type-tag"> · <span class="class-room-kind">${kindTag}</span></span></span>
               ${conflictReason ? `<span class="class-conflict-badge" title="${escapeHtml(conflictReason)}">Clash: ${escapeHtml(conflictReason)}</span>` : ''}
               ${item.subjectTitle && item.subjectTitle !== item.subjectCode ? `<span class="class-subj-name">${escapeHtml(item.subjectTitle)}</span>` : ''}
-              <span class="class-meta-line">Room ${escapeHtml(item.room)} · <span class="class-sec-badge">${escapeHtml(item.section)}</span></span>
-              <span class="class-meta-line">${escapeHtml(item.instructor)}</span>
+              ${placeLine ? `<span class="class-meta-line">${placeLine}</span>` : ''}
+              ${view !== 'teacher' ? `<span class="class-meta-line">${escapeHtml(item.instructor)}</span>` : ''}
             </div>
           </td>
         `;

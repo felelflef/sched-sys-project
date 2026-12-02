@@ -17,7 +17,7 @@ function recommendTimeRange(start, end) {
 }
 
 // The open term's classes without the given ones, and a check for free times. Classes of terms running alongside
-// hold their room and teacher. classes replaces the open term's classes with a planned version (Teacher Changes).
+// hold their room and teacher. classes replaces the open term's classes with a planned version (Reassign Faculty).
 function recommendContext(ignoreIds = [], classes = null) {
   const { activeTerm } = getActiveAcademicContext();
   const ignore = new Set(ignoreIds);

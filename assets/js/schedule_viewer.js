@@ -105,7 +105,7 @@ function renderScheduleViewer() {
   });
 
   body.innerHTML = classes.length
-    ? timetableRowsHtml(classes, true)
+    ? timetableRowsHtml(classes, true, viewerMode)
     : `<tr><td colspan="7" class="viewer-empty-message">${selected
         ? `No classes scheduled for ${escapeHtml(selected)} this term.`
         : `There is no ${VIEWER_LABELS[viewerMode].toLowerCase()} to show for this term.`}</td></tr>`;

@@ -96,10 +96,7 @@ function renderGenerateSummary() {
   const lateHours = classes.reduce((sum, c) => sum + Math.max(0, timeToMinutes(c.endTime) - Math.max(timeToMinutes(c.startTime), NORMAL_DAY_END_MINUTE)) / 60, 0);
   const names = list => list.slice(0, 3).map(f => escapeHtml(f.name)).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
   const line = (ok, text) => `<li class="${ok ? 'ok' : 'warn'}"><span aria-hidden="true">${ok ? '✓' : '!'}</span> ${text}</li>`;
-  box.innerHTML = `
-    <div class="generate-summary-head"><strong>Results for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}</strong>
-      <button type="button" class="btn btn-outline" onclick="document.getElementById('generateSummary').hidden = true" aria-label="Close the results">Close</button></div>
-    <ul class="generate-summary-list">
+  const listHtml = `
       ${line(true, `${classes.length} classes placed; ${sections.length - short.length} of ${sections.length} sections fully scheduled`)}
       ${line(short.length === 0, short.length === 0 ? 'Every required hour is on the timetable' : `${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours; the list below says why`)}
       ${level === 'tertiary'
@@ -112,12 +109,23 @@ function renderGenerateSummary() {
       ${roomsUnder.length ? line(false, `Under ${minRoomHours} hours: ${roomList(roomsUnder)}`) : ''}
       ${roomsUnder.length && level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? roomMergeLinesHtml() : ''}
       ${roomsOver.length ? line(false, `Over ${maxRoomHours} hours (classes after 5:00 PM): ${roomList(roomsOver)}`) : ''}
-      ${level === 'tertiary' ? line(lateHours === 0, lateHours === 0 ? 'Every class ends by 5:00 PM' : `${formatUnits(lateHours)} class hours run after 5:00 PM (until 7:00 PM at the latest)`) : ''}
-    </ul>
-    <div class="generate-summary-actions">
-      <button type="button" class="btn btn-outline" onclick="switchPage('reports')">Open Schedule Overview</button>
-      <button type="button" class="btn btn-outline" onclick="switchPage('viewer')">View Timetables</button>
-    </div>`;
+      ${level === 'tertiary' ? line(lateHours === 0, lateHours === 0 ? 'Every class ends by 5:00 PM' : `${formatUnits(lateHours)} class hours run after 5:00 PM (until 7:00 PM at the latest)`) : ''}`;
+  // One headline line; the full list opens under Show details
+  const toCheck = (listHtml.match(/class="warn"/g) || []).length;
+  box.innerHTML = `
+    <div class="generate-summary-head">
+      <div><strong>Results for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}:</strong>
+        ${classes.length} classes placed, ${sections.length - short.length} of ${sections.length} sections fully scheduled${toCheck ? `, <span class="generate-summary-warn">${toCheck} thing${toCheck === 1 ? '' : 's'} to check</span>` : ''}</div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('generateSummary').hidden = true" aria-label="Close the results">Close</button></div>
+    <details class="generate-summary-details" ontoggle="this.querySelector('summary').textContent = this.open ? 'Hide details' : 'Show details'">
+      <summary>Show details</summary>
+      <ul class="generate-summary-list">${listHtml}
+      </ul>
+      <div class="generate-summary-actions">
+        <button type="button" class="btn btn-outline" onclick="switchPage('reports')">Open Schedule Overview</button>
+        <button type="button" class="btn btn-outline" onclick="switchPage('viewer')">View Timetables</button>
+      </div>
+    </details>`;
   box.dataset.termId = String(activeTerm.id);
   box.hidden = false;
 }

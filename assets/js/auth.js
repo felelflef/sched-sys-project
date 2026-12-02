@@ -159,13 +159,8 @@ function restoreUserSession() {
     const avatarEl = document.querySelector('.sidebar-footer .avatar');
     if (avatarEl) avatarEl.textContent = CURRENT_USER.initials || 'ST';
 
-    const ROLE_LABELS = {
-      'admin': 'System Administrator',
-      'program-head': 'Program Head',
-      'faculty': 'Faculty Member'
-    };
     const uRoleEl = document.querySelector('.sidebar-footer .user-role');
-    if (uRoleEl) uRoleEl.textContent = ROLE_LABELS[user.role] || 'User';
+    if (uRoleEl) uRoleEl.textContent = roleName(user.role);
 
     if (!IS_STANDALONE) refreshCsrfToken();
     startSessionHeartbeat();
@@ -311,13 +306,8 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
   const avatarEl = document.querySelector('.sidebar-footer .avatar');
   if (avatarEl) avatarEl.textContent = CURRENT_USER.initials;
 
-  const ROLE_LABELS = {
-    'admin': 'System Administrator',
-    'program-head': 'Program Head',
-    'faculty': 'Faculty Member'
-  };
   const uRoleEl = document.querySelector('.sidebar-footer .user-role');
-  if (uRoleEl) uRoleEl.textContent = ROLE_LABELS[user.role] || 'User';
+  if (uRoleEl) uRoleEl.textContent = roleName(user.role);
 
   // Refresh all role-dependent modules according to CURRENT_USER permissions
   try { if (typeof renderGrid === 'function') renderGrid(); } catch (e) { console.warn('renderGrid err:', e); }
@@ -358,9 +348,9 @@ async function syncUsersFromDB() {
           const email = u.email.toLowerCase();
           const fullName = `${u.first_name} ${u.last_name}`.trim();
           const roleLabels = {
-            'admin': 'System Admin',
-            'program-head': `Program Head – ${u.subject_role || 'General'}`,
-            'faculty': `Faculty – ${u.subject_role || 'General'}`
+            'admin': roleName('admin'),
+            'program-head': `${roleName('program-head')} – ${u.subject_role || 'General'}`,
+            'faculty': `${roleName('faculty')} – ${u.subject_role || 'General'}`
           };
           const existingIdx = USERS.findIndex(existing => existing.email.toLowerCase() === email);
           if (existingIdx === -1) {

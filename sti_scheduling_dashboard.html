@@ -126,7 +126,7 @@
         <div class="avatar">SA</div>
         <div class="user-info">
           <div class="user-name">System Administrator</div>
-          <div class="user-role">System Admin</div>
+          <div class="user-role">Head/Admin</div>
         </div>
         <button class="btn-icon" id="userMenuBtn" onclick="toggleUserMenu(event)" style="border:none; background:none; color:var(--text-secondary); cursor:pointer;" title="Account Options" aria-label="Account options" aria-haspopup="menu">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg>
@@ -586,28 +586,6 @@
 
           <!-- ==================== STEP 7: SCHEDULE MANAGEMENT & TIMETABLE VIEW ==================== -->
           <div class="step-panel active" id="stepPanel-7">
-            <!-- Stats Row -->
-            <div class="stats-row">
-              <div class="stat-card">
-                <div class="stat-icon blue">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                </div>
-                <div>
-                  <div class="stat-value" id="statTotalSections">0</div>
-                  <div class="stat-label">Total Sections</div>
-                </div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-icon green">
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                </div>
-                <div>
-                  <div class="stat-value" id="statAssignedSections">0</div>
-                  <div class="stat-label">Fully Scheduled</div>
-                </div>
-              </div>
-            </div>
-
             <!-- What the last Generate produced, shown right after it runs -->
             <div class="generate-summary" id="generateSummary" role="status" hidden></div>
 
@@ -626,8 +604,9 @@
               </ul>
             </div>
 
-            <!-- Grid Controls & Toolbar -->
+            <!-- Grid Controls & Toolbar: what to show on the first row, what to do on the second -->
             <div class="grid-controls">
+              <div class="grid-controls-row">
               <!-- Show the timetable by section, room or teacher; all three can be edited -->
               <div class="grid-mode-switch" role="group" aria-label="Show the timetable by">
                 <button type="button" class="btn btn-primary btn-sm" data-grid-mode="section" aria-pressed="true" onclick="setGridMode('section')">Section</button>
@@ -656,25 +635,28 @@
                 <select id="sectionSelect" style="min-width:130px;">
                   <!-- Populated dynamically -->
                 </select>
-                <input type="search" id="sectionSearchInput" placeholder="Search section..." oninput="handleSectionSearch(this.value)" style="width:130px; margin-left:6px;" />
+                <input type="search" id="sectionSearchInput" placeholder="Search section..." aria-label="Search section" oninput="handleSectionSearch(this.value)" style="width:120px; margin-left:6px;" />
                 </span>
                 <span id="gridOtherPicker" class="grid-pickers" hidden>
                   <label for="gridPickSelect" id="gridPickLabel">Room:</label>
                   <select id="gridPickSelect" onchange="setGridSelection(this.value)" style="min-width:180px;"></select>
                 </span>
-                <label style="margin-left:8px; font-weight:700; color:var(--accent-primary);">Academic Year:</label>
-                <select id="masterScheduleSyFilter" onchange="handleActiveYearFilter(this)">
+                <!-- The school year to look at (only your own view; Step 1 sets it for everyone) -->
+                <select id="masterScheduleSyFilter" onchange="handleActiveYearFilter(this)" aria-label="Academic year to view" title="Academic year to view">
                   <!-- Populated dynamically via JS -->
                 </select>
               </div>
+              </div>
 
-
-              <!-- Action Buttons -->
-              <div style="display:flex; gap:8px; align-items:center; margin-left:auto;">
+              <!-- Progress and actions. Less-used actions are under More. -->
+              <div class="grid-controls-row grid-actions-row">
+                <span class="schedule-progress" role="status"><strong id="statAssignedSections">0</strong> of <strong id="statTotalSections">0</strong> sections fully scheduled</span>
+                <div class="grid-actions">
+                <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo Last Change</button>
+                <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo Last Generate</button>
                 <div style="position:relative; display:inline-block;">
-                  <button class="btn btn-outline" id="btnExport" onclick="toggleExportMenu(event)">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    Export Timetable &#9662;
+                  <button class="btn btn-outline" id="btnExport" onclick="toggleExportMenu(event)" aria-haspopup="true" aria-expanded="false" aria-controls="exportDropdownMenu">
+                    More &#9662;
                   </button>
                   <div id="exportDropdownMenu" class="export-dropdown-menu" style="display:none;">
                     <a href="javascript:void(0)" onclick="exportTimetablePDF()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none;">
@@ -689,17 +671,21 @@
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                       Download All Sections (PDF)
                     </a>
+                    <a href="javascript:void(0)" id="btnTeacherChanges" onclick="closeExportMenu(); openTeacherChangesModal()" title="Replace a teacher who is leaving, or add a new teacher, without generating again" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+                      Reassign Faculty
+                    </a>
+                    <a href="javascript:void(0)" id="btnGenerateAi" onclick="closeExportMenu(); openAiDraftModal()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                      Generate with AI
+                    </a>
                   </div>
                 </div>
-
-                <button class="btn btn-outline" id="btnTeacherChanges" onclick="openTeacherChangesModal()" title="A teacher is leaving, or a new teacher joins: change who teaches without generating again">Teacher Changes</button>
-                <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo Last Change</button>
-                <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo Last Generate</button>
-                <button class="btn btn-outline" id="btnGenerateAi" onclick="openAiDraftModal()">Generate with AI</button>
                 <button class="btn btn-primary" id="btnGenerate" onclick="openConfirmRegenerateModal()">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
                   Generate
                 </button>
+                </div>
               </div>
             </div>
 
@@ -769,10 +755,10 @@
                 <span class="legend-label">Colored by room:</span>
                 <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>
                 <div class="legend-item"><span class="legend-swatch room-lab"></span> Computer lab</div>
-                <div class="legend-item"><span class="legend-swatch room-special"></span> Specialized lab (Kitchen, Bar, Tourism)</div>
+                <div class="legend-item" title="Kitchen, Bar and Tourism labs"><span class="legend-swatch room-special"></span> Specialized lab</div>
                 <div class="legend-item"><span class="legend-swatch clash"></span> Clash</div>
                 <div class="legend-item"><span class="class-ai-badge" style="margin-left:0;">AI</span> Placed by AI</div>
-                <div class="legend-item"><span class="class-lock-badge" style="margin-left:0;">Locked</span> Kept in place by Generate</div>
+                <div class="legend-item"><span class="class-lock-badge" style="margin-left:0;">Locked</span> Kept by Generate</div>
               </div>
             </div>
           </div>
@@ -858,7 +844,7 @@
               <span class="legend-label">Colored by room:</span>
               <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>
               <div class="legend-item"><span class="legend-swatch room-lab"></span> Computer lab</div>
-              <div class="legend-item"><span class="legend-swatch room-special"></span> Specialized lab (Kitchen, Bar, Tourism)</div>
+              <div class="legend-item" title="Kitchen, Bar and Tourism labs"><span class="legend-swatch room-special"></span> Specialized lab</div>
               <div class="legend-item"><span class="class-ai-badge" style="margin-left:0;">AI</span> Placed by AI</div>
             </div>
           </div>
@@ -1573,8 +1559,8 @@
           <p style="font-size:0.929rem; margin:0 0 10px;">Add or update one or many faculty at once from an Excel (.xlsx, .xls) or CSV file, such as a list exported from another system. Every row is checked before anything is saved.</p>
           <ul style="font-size:0.857rem; color:var(--text-secondary); margin:0 0 14px 18px; padding:0; line-height:1.6;">
             <li><strong>New accounts need:</strong> First Name, Last Name, Email (@sti.edu) and Department.</li>
-            <li><strong>Optional:</strong> Role (Faculty or Program Head), Employment Status (Full-time or Part-time), Available Days, Available From and To (part-time only), Min Load and Max Load (units), Teaches (College, SHS or Both) and FCC Certificates (separate several with semicolons).</li>
-            <li><strong>Updating:</strong> a row whose email already has a Faculty or Program Head account updates it. Only the filled cells change; blank cells keep what the account has. Certificates listed replace the teacher's certificates. Passwords and System Administrator accounts are never changed.</li>
+            <li><strong>Optional:</strong> Role (Faculty or Program Head/Assistant Principal), Employment Status (Full-time or Part-time), Available Days, Available From and To (part-time only), Min Load and Max Load (units), Teaches (College, SHS or Both) and FCC Certificates (separate several with semicolons).</li>
+            <li><strong>Updating:</strong> a row whose email already has a Faculty or Program Head/Assistant Principal account updates it. Only the filled cells change; blank cells keep what the account has. Certificates listed replace the teacher's certificates. Passwords and Head/Admin accounts are never changed.</li>
             <li>A change that would break a teacher's current classes (outside new available hours, over a lower max load, or subjects no longer covered) is not saved; reassign those classes first.</li>
             <li>Rows that repeat an email in the file are skipped. Each new account gets a temporary password, which you download after the import.</li>
           </ul>
@@ -1630,7 +1616,7 @@
       </div>
       <div class="modal-grid" style="padding:20px 24px;">
         <div class="modal-full" id="addUserError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
-        <p class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); margin-bottom:14px;">Only System Administrators can create accounts.</p>
+        <p class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); margin-bottom:14px;">Only the Head/Admin can create accounts.</p>
         <div class="form-group" style="margin-bottom:14px;">
           <label class="form-label">Full Name</label>
           <input type="text" id="newUserName" class="form-input" placeholder="e.g. Prof. Maria Santos" />
@@ -1653,8 +1639,8 @@
           <label class="form-label">Account Role</label>
           <select id="newUserRole" class="form-input" onchange="updateNewUserRoleFields()">
             <option value="faculty" selected>Faculty</option>
-            <option value="program-head">Program Head</option>
-            <option value="admin">System Administrator</option>
+            <option value="program-head">Program Head/Assistant Principal</option>
+            <option value="admin">Head/Admin</option>
           </select>
           <span id="newUserRoleHint" style="font-size:0.857rem; color:var(--text-secondary); display:block; margin-top:4px;"></span>
         </div>
@@ -1709,24 +1695,24 @@
   </div>
 
   <!-- ═══ EDIT USER ACCOUNT MODAL ═══ -->
-  <!-- Teacher Changes: a teacher leaving or joining an existing schedule (teacher_changes.js) -->
+  <!-- Reassign Faculty: replace a teacher who is leaving, or add a new teacher to an existing schedule (teacher_changes.js) -->
   <div class="modal-overlay" id="teacherChangesModal" style="display:none; z-index:1000;">
     <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:900px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
       <div style="padding:18px 24px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#F8FAFD;">
-        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Teacher Changes</h3>
+        <h3 style="margin:0; font-size:1.143rem; font-weight:700; color:var(--accent-primary);">Reassign Faculty</h3>
         <button class="btn-close" onclick="closeTeacherChangesModal()" aria-label="Close">&times;</button>
       </div>
       <div style="padding:16px 24px 20px; overflow:auto;">
-        <div class="report-tabs" role="tablist" aria-label="Kind of teacher change">
-          <button type="button" class="report-tab is-active" role="tab" data-mode="leaving" aria-selected="true" onclick="setTeacherChangeMode('leaving')">A teacher is leaving</button>
-          <button type="button" class="report-tab" role="tab" data-mode="new" aria-selected="false" onclick="setTeacherChangeMode('new')">A new teacher joins</button>
+        <div class="report-tabs" role="tablist" aria-label="Kind of reassignment">
+          <button type="button" class="report-tab is-active" role="tab" data-mode="leaving" aria-selected="true" onclick="setTeacherChangeMode('leaving')">Replace a Teacher</button>
+          <button type="button" class="report-tab" role="tab" data-mode="new" aria-selected="false" onclick="setTeacherChangeMode('new')">Add a New Teacher</button>
         </div>
         <div id="tcPanelLeaving">
           <p class="tc-intro">Each of their classes goes to a qualified teacher who is free at the same days, time and room. When nobody is, it moves to the best other time and room; when nothing fits, it comes off the schedule and shows with the missing hours.</p>
           <div class="tc-controls">
             <label class="tc-field"><span class="form-label">Teacher who is leaving</span>
               <select id="tcLeavingTeacher" class="form-input" onchange="fillTeacherChangeReplacements()"></select></label>
-            <label class="tc-field"><span class="form-label">Replacement</span>
+            <label class="tc-field"><span class="form-label">Replace with</span>
               <select id="tcReplacement" class="form-input" onchange="clearTeacherChangePreview()"></select></label>
           </div>
         </div>
@@ -1793,7 +1779,7 @@
           <label class="form-label" style="font-weight:600; font-size:0.929rem; margin-bottom:6px; display:block;">Full Name</label>
           <input type="text" id="editUserNameInput" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;" />
         </div>
-        <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Faculty and Program Heads are edited in Faculty Profiles, where their name, status, department and teaching details are kept.</p>
+        <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Faculty and Program Heads/Assistant Principals are edited in Faculty Profiles, where their name, status, department and teaching details are kept.</p>
       </div>
       <div style="padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; justify-content:flex-end; gap:8px; background:#F8FAFD;">
         <button class="btn btn-outline" onclick="closeEditUserModal()">Cancel</button>

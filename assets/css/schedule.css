@@ -965,6 +965,12 @@ select:focus, input:focus {
 .step-help-icon { flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .step-help-title { font-weight: 800; margin-bottom: 2px; }
 .step-help p { margin: 0; line-height: 1.5; }
+.step-help-body { flex: 1 1 auto; min-width: 0; }
+.step-help-toggle { flex: 0 0 auto; align-self: center; background: none; border: none; padding: 4px 6px; font: inherit; font-size: 0.857rem; font-weight: 700; color: var(--accent-primary); text-decoration: underline; cursor: pointer; }
+/* Folded: just the one-line title */
+.step-help.is-folded { align-items: center; padding: 6px 12px; margin-bottom: 12px; }
+.step-help.is-folded .step-help-icon { width: 1.4rem; height: 1.4rem; font-size: 0.857rem; }
+.step-help.is-folded .step-help-title { margin: 0; font-size: 0.929rem; }
 
 /* A locked class: Generate keeps it where it is */
 .class-lock-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #1E293B; color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: middle; }

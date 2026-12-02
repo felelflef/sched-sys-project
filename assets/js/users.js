@@ -210,9 +210,9 @@ window.submitAddUser = async function() {
   }
 
   const roleLabels = {
-    'admin': 'System Admin',
-    'program-head': `Program Head – ${dept}`,
-    'faculty': `Faculty – ${dept}`
+    'admin': roleName('admin'),
+    'program-head': `${roleName('program-head')} – ${dept}`,
+    'faculty': `${roleName('faculty')} – ${dept}`
   };
 
   // Persist to MySQL database via API
@@ -531,7 +531,7 @@ window.promptDeleteUser = function(email) {
   // Deleting an account also deletes its classes, so they must be reassigned first
   const classCount = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name).length;
   if (!IS_STANDALONE && classCount > 0) {
-    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > Teacher Changes > A teacher is leaving.`);
+    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > More > Reassign Faculty > Replace a Teacher.`);
     return;
   }
 

@@ -9,6 +9,12 @@ const VALID_USERS = {
   'faculty@sti.edu': { name: 'Faculty Member',       role: 'faculty',       initials: 'FM' },
 };
 
+// The three roles as people see them, everywhere in the app. The saved values (admin, program-head, faculty) never change.
+const ROLE_NAMES = { admin: 'Head/Admin', 'program-head': 'Program Head/Assistant Principal', faculty: 'Faculty' };
+function roleName(role) {
+  return ROLE_NAMES[role] || role || 'User';
+}
+
 let CURRENT_USER = null;
 
 let ROOMS = [
@@ -315,22 +321,22 @@ function homePageForRole(role) {
   return role === 'faculty' ? 'viewer' : 'schedule';
 }
 
-// The System Administrator and Program Heads manage scheduling data. Only the System Administrator manages user accounts.
+// The Head/Admin and Program Heads/Assistant Principals manage scheduling data. Only the Head/Admin manages user accounts.
 function canManageData() {
   return !!(CURRENT_USER && (CURRENT_USER.role === 'admin' || CURRENT_USER.role === 'program-head'));
 }
 
 let USERS = [
-  { name: 'System Administrator', email: 'admin@sti.edu', role: 'admin', roleLabel: 'System Admin', lastActive: 'Just now', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '5 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Program Head', email: 'proh@sti.edu', role: 'program-head', roleLabel: 'Program Head', lastActive: '10 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Faculty Member', email: 'faculty@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '15 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '20 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '25 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Business Faculty', email: 'business@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '30 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Arts & Humanities', email: 'arts@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '35 min ago', status: 'Online', employmentType: 'Part-time' },
-  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '40 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Coach PE Instructor', email: 'pe@sti.edu', role: 'faculty', roleLabel: 'Faculty Member', lastActive: '45 min ago', status: 'Online', employmentType: 'Full-time' }
+  { name: 'System Administrator', email: 'admin@sti.edu', role: 'admin', roleLabel: ROLE_NAMES.admin, lastActive: 'Just now', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '5 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Program Head', email: 'proh@sti.edu', role: 'program-head', roleLabel: ROLE_NAMES['program-head'], lastActive: '10 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Faculty Member', email: 'faculty@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '15 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '20 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '25 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Prof. Business Faculty', email: 'business@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '30 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Prof. Arts & Humanities', email: 'arts@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '35 min ago', status: 'Online', employmentType: 'Part-time' },
+  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '40 min ago', status: 'Online', employmentType: 'Full-time' },
+  { name: 'Coach PE Instructor', email: 'pe@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '45 min ago', status: 'Online', employmentType: 'Full-time' }
 ];
 
 const MODULE_TITLES = {
