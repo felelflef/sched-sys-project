@@ -1099,7 +1099,7 @@ window.confirmDeleteFacultyProfile = async function() {
       return;
     }
   }
-  saveFacultyQualifications({ email, certificates: [] });
+  saveFacultyQualifications({ email, certificates: [] }, false, { removeProfile: true });
   FACULTY = FACULTY.filter(f => !f.email || f.email.toLowerCase() !== email.toLowerCase());
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeDeleteFacultyModal();

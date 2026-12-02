@@ -138,6 +138,8 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
 
         // Faculty, subjects and saved subject sets
         case 'schedules:save_faculty_qualifications':
+            // Remove Profile is saved as taking away all of a teacher's certificates
+            if (!empty($in['remove_profile'])) return ['Resources', 'Removed the faculty profile of ' . activityPerson($db, $text('email'))];
             return ['Resources', 'Updated the FCC certificates of ' . activityPerson($db, $text('email')) . ' (' . activityCount(count((array)($in['cert_ids'] ?? [])), 'certificate') . ')'];
         case 'schedules:save_faculty_availability':
             return ['Resources', 'Updated the status, availability and max load of ' . activityPerson($db, $text('email')) . " ({$text('status')}, " . (isset($in['min_load']) ? (int)$in['min_load'] . '–' : '') . (int)($in['max_load'] ?? 0) . ' units' . (!empty($in['seasoned']) ? ', seasoned' : '') . ')'];

@@ -438,8 +438,9 @@ function postScheduleAction(body) {
   }).catch(e => { if (!e || !e.reported) alert("Couldn't reach the server, so this change wasn't saved. Check your connection and try again."); });
 }
 
-function saveFacultyQualifications(fac, removeClasses = false) {
-  postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses });
+// removeProfile marks Remove Profile, which takes away all of the teacher's certificates, for the Activity Log
+function saveFacultyQualifications(fac, removeClasses = false, { removeProfile = false } = {}) {
+  postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses, remove_profile: removeProfile });
 }
 
 function saveCertificateToServer(cert, isNew, removeClasses = false) {

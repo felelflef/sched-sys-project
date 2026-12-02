@@ -267,6 +267,26 @@ function loadAvailability(PDO $db): array {
     return $map;
 }
 
+/** Whether two lists hold the same ids, in any order. */
+function sameIdSet(array $a, array $b): bool {
+    $a = array_values(array_unique($a));
+    $b = array_values(array_unique($b));
+    sort($a);
+    sort($b);
+    return $a === $b;
+}
+
+/**
+ * A teacher's saved status, availability and loads in the order and types save_faculty_availability writes them:
+ * status, days, hours, max load, min load (null when unset), teaching level, seasoned (0 or 1).
+ */
+function availabilityRow(array $row): array {
+    if (count($row) < 7) return [];
+    [$status, $days, $shifts, $max, $min, $level, $seasoned] = $row;
+    return [(string)$status, (string)$days, (string)$shifts, (int)$max, $min === null ? null : (int)$min, (string)$level,
+        in_array($seasoned, [true, 1, '1', 't', 'true'], true) ? 1 : 0];
+}
+
 
 // Managing scheduling data is for the System Administrator and Program Heads
 function requireAdminRole(): void {
@@ -579,6 +599,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             jsonResponse(['success' => false, 'message' => 'One of those FCC certificates no longer exists. Please reload and try again.'], 400);
         }
 
+        // The page sends this with every profile save, so the Activity Log notes it only when the certificates change
+        // (or the profile is being removed)
+        $held = $db->prepare("SELECT cert_id FROM faculty_certificates WHERE user_id = ?");
+        $held->execute([$userId]);
+        if (empty($input['remove_profile']) && sameIdSet(array_map('intval', $held->fetchAll(PDO::FETCH_COLUMN)), $certIds)) {
+            setActivitySummary('');
+        }
+
         // A certificate can't be taken away while this teacher still teaches a subject only it covers this term
         $blocked = classesLosingQualification($db, ['userCerts' => [$userId => $certIds]]);
         if ($blocked && empty($input['remove_classes'])) {
@@ -691,8 +719,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         }
         $teachingLevel = in_array($input['teaching_level'] ?? '', TEACHING_LEVELS, true) ? $input['teaching_level'] : 'tertiary';
         $seasoned = !empty($input['seasoned']) ? 1 : 0;
+        $values = [$status, implode(',', $days), implode(',', $shifts), $maxLoad, $minLoad, $teachingLevel, $seasoned];
+        // The page sends this with every profile save, so the Activity Log notes it only when something here changes
+        $saved = $db->prepare("SELECT employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned FROM users WHERE user_id = ?");
+        $saved->execute([$userId]);
+        if (availabilityRow($saved->fetch(PDO::FETCH_NUM) ?: []) === $values) {
+            setActivitySummary('');
+        }
         $db->prepare("UPDATE users SET employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?, seasoned = ? WHERE user_id = ?")
-            ->execute([$status, implode(',', $days), implode(',', $shifts), $maxLoad, $minLoad, $teachingLevel, $seasoned, $userId]);
+            ->execute([...$values, $userId]);
         jsonResponse(['success' => true, 'message' => 'Availability saved']);
     }
 
