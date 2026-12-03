@@ -18,6 +18,14 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
                 JOIN users u ON s.faculty_id = u.user_id
                 ORDER BY s.day_of_week, s.start_time
             ")->fetchAll();
+        // Faculty see each term's published timetable; editors see the live one and when it was last published
+        $publications = $db->query("SELECT term_id, published_version, published_at, published_by FROM schedule_publications")->fetchAll();
+        if (($_SESSION['role'] ?? '') === 'faculty') {
+            $schedules = [];
+            foreach ($db->query("SELECT schedule_json FROM schedule_publications")->fetchAll(PDO::FETCH_COLUMN) as $json) {
+                array_push($schedules, ...(json_decode((string)$json, true) ?: []));
+            }
+        }
         $initialized = isStatePublished($db);
         $catalog = $db->query("SELECT * FROM subject_catalog ORDER BY subject_code")->fetchAll();
         $departments = $db->query("SELECT department_name FROM departments ORDER BY department_name")->fetchAll(PDO::FETCH_COLUMN);
@@ -53,11 +61,32 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
                 'subjectSets' => $subjectSets,
                 'certificates' => $certificates,
                 'facultyCertificates' => $facultyCertificates,
-                'defaultLoads' => loadDefaultLoads($db)
+                'defaultLoads' => loadDefaultLoads($db),
+                'publications' => $publications
             ]
         ]);
     } catch (Exception $e) {
         error_log('schedules.php lifecycle: ' . $e->getMessage());
         jsonResponse(['success' => false, 'error' => 'A server error occurred. Please try again later.'], 500);
     }
+}
+
+// What publishing a term would change for faculty: classes added and removed, and whose timetables change
+if ($action === 'publish_preview') {
+    if (!in_array($_SESSION['role'] ?? '', ['admin', 'program-head'], true)) {
+        jsonResponse(['success' => false, 'error' => 'Only the Academic Head/Admin or a Program Head can see unpublished changes.'], 403);
+    }
+    $termId = (int)($_GET['term_id'] ?? 0);
+    $before = publishedScheduleRows($db, $termId);
+    $after = termScheduleRows($db, $termId);
+    $difference = scheduleDifference($before ?? [], $after);
+    require_once __DIR__ . '/../mailer.php';
+    jsonResponse(['success' => true, 'data' => [
+        'mailConfigured' => mailConfigured(),
+        'neverPublished' => $before === null,
+        'classes' => count($after),
+        'added' => $difference['added'],
+        'removed' => $difference['removed'],
+        'teachers' => array_values(array_filter($difference['teachers']))
+    ]]);
 }

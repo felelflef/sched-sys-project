@@ -196,7 +196,7 @@ function renderFacultyImportCheck(result, fileName) {
   const skipped = c.duplicate + c.unchanged;
   document.getElementById('facultyImportSummary').innerHTML =
     `<strong>${escapeHtml(fileName)}</strong>: ${c.ready} new account${c.ready === 1 ? '' : 's'}, ${c.update} update${c.update === 1 ? '' : 's'}, `
-    + `${c.error} need${c.error === 1 ? 's' : ''} fixing, ${skipped} skipped (repeated, a Head/Admin, or already up to date). `
+    + `${c.error} need${c.error === 1 ? 's' : ''} fixing, ${skipped} skipped (repeated, an Academic Head/Admin, or already up to date). `
     + (c.error ? 'Rows that need fixing are not saved; fix them in the file and choose it again, or save the other rows now.' : 'Nothing has been saved yet.');
   document.getElementById('facultyImportTableBody').innerHTML = result.rows.map(r => `
     <tr>

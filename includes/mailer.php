@@ -168,9 +168,27 @@ function accountEmail(array $user, string $temporaryPassword): array {
         'When you first sign in you will be asked to choose your own password; the temporary one then stops working.',
         'The sign-in link works on the school network.',
         '',
-        "If you weren't expecting this email, please tell the school's Head/Admin.",
+        "If you weren't expecting this email, please tell the school's Academic Head/Admin.",
         '',
         MAIL_FROM_NAME
     );
     return ['Your STI Scheduling System account', implode("\n", $lines)];
+}
+
+/** The email telling a teacher their timetable changed: their classes as published now. */
+function timetableChangedEmail(string $firstName, string $termLabel, array $classes): array {
+    $order = array_flip(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    usort($classes, fn($a, $b) => ($order[$a['day_of_week']] ?? 9) <=> ($order[$b['day_of_week']] ?? 9) ?: strcmp((string)$a['start_time'], (string)$b['start_time']));
+    $time = fn($t) => date('g:i A', strtotime((string)$t));
+    $lines = ["Hello {$firstName},", '', "Your timetable for {$termLabel} has been updated and published.", ''];
+    if ($classes) {
+        $lines[] = 'Your classes now:';
+        foreach ($classes as $c) {
+            $lines[] = "  {$c['day_of_week']} {$time($c['start_time'])}-{$time($c['end_time'])}  {$c['subject_code']}  {$c['section_name']}  Room {$c['room_name_number']}";
+        }
+    } else {
+        $lines[] = 'You have no classes in this term now.';
+    }
+    array_push($lines, '', 'See it any time at ' . appSignInUrl() . ' (Schedule Viewer).', '', MAIL_FROM_NAME);
+    return ["Your {$termLabel} timetable was updated", implode("\n", $lines)];
 }

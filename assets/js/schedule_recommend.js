@@ -40,8 +40,9 @@ function recommendContext(ignoreIds = [], classes = null) {
 // and a teacher. preferTeacher is tried first; ignoreIds are classes being moved.
 // onlyDays limits a single meeting to those days; skip leaves out one day, time and room (the class's current place).
 // classes is a planned version of the open term's classes to fit into; onlyTeacher or excludeTeachers limit who teaches.
+// teacherOk(name, meetings) is an extra check on a teacher, given the meetings as { day, startTime, endTime }.
 function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], preferTeacher = '', limit = 3, onlyDays = null, skip = null,
-  classes = null, onlyTeacher = '', excludeTeachers = [] }) {
+  classes = null, onlyTeacher = '', excludeTeachers = [], teacherOk = null }) {
   const { activeTerm, termClasses, isFree, roomMinutes } = recommendContext(ignoreIds, classes);
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
@@ -67,7 +68,8 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
         if (skip && days.length === 1 && days[0] === skip.day && start === skip.start && room.code === skip.room) continue;
         if (!ms.every(m => isFree('room', m.day, room.code, m.start, m.end))) continue;
         const teacher = teachers.find(t => ms.every(m => isFree('teacher', m.day, t.name, m.start, m.end)
-          && !facultyAvailabilityProblem(t.name, m.day, minutesToTime(m.start), minutesToTime(m.end))));
+          && !facultyAvailabilityProblem(t.name, m.day, minutesToTime(m.start), minutesToTime(m.end)))
+          && (!teacherOk || teacherOk(t.name, ms.map(m => ({ day: m.day, startTime: minutesToTime(m.start), endTime: minutesToTime(m.end) })))));
         if (!teacher) continue;
         const before = (roomMinutes[room.code] || 0) / 60;
         const after = before + meetings.reduce((a, b) => a + b, 0) / 60;

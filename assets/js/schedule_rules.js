@@ -169,6 +169,7 @@ function canEditSchedule() {
   return !CURRENT_USER || CURRENT_USER.role !== 'faculty';
 }
 
+
 function applyScheduleRole() {
   document.body.classList.toggle('role-faculty', !canEditSchedule());
   document.body.classList.toggle('role-program-head', !!(CURRENT_USER && CURRENT_USER.role === 'program-head'));
@@ -209,6 +210,50 @@ function isWithinAvailability(days, shifts, day, startTime, endTime) {
     }
   }
   return from !== null && start >= from && end <= to;
+}
+
+/* ─── A teacher's day: healthy hours and breaks ─── */
+// Healthy: at most 6 hours of classes, at most 3 hours in a row, and a free half hour for lunch between 11:00 and
+// 1:30 when the day runs through midday. Generate tries healthy times first. Always kept: never more than 6 hours of
+// classes without a free hour. blocks are the teacher's other classes that day as [start, end] in minutes.
+const HEALTHY_DAY_MINUTES = 6 * 60;
+const HEALTHY_RUN_MINUTES = 3 * 60;
+const MAX_STRETCH_MINUTES = 6 * 60;
+const BREAK_MINUTES = 60;
+
+// How long the stretch is that a class from start to end would join. With a gap, classes less than gap minutes
+// apart count as one stretch; without one, only classes that touch do.
+function stretchMinutes(blocks, start, end, gap = 0) {
+  let runStart = start, runEnd = end, grew = true;
+  const joins = (s, e) => gap > 0 ? s < runEnd + gap && e > runStart - gap : s <= runEnd && e >= runStart;
+  while (grew) {
+    grew = false;
+    for (const [s, e] of blocks) {
+      if (joins(s, e) && (s < runStart || e > runEnd)) {
+        runStart = Math.min(runStart, s);
+        runEnd = Math.max(runEnd, e);
+        grew = true;
+      }
+    }
+  }
+  return runEnd - runStart;
+}
+
+function teacherGetsBreakIn(blocks, start, end) {
+  return stretchMinutes(blocks, start, end, BREAK_MINUTES) <= MAX_STRETCH_MINUTES;
+}
+
+// dayMinutes: what the teacher already teaches that day (Generate counts only the busiest of the terms alongside)
+function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
+  if (dayMinutes + end - start > HEALTHY_DAY_MINUTES) return false;
+  if (stretchMinutes(blocks, start, end) > HEALTHY_RUN_MINUTES) return false;
+  const all = [...blocks, [start, end]];
+  const throughMidday = all.some(([s]) => s < 11 * 60 + 30) && all.some(([, e]) => e > 13 * 60);
+  if (!throughMidday) return true;
+  for (let t = 11 * 60; t + 30 <= 13 * 60 + 30; t += 30) {
+    if (!all.some(([s, e]) => s < t + 30 && e > t)) return true;
+  }
+  return false;
 }
 
 // A part-time teacher with no days or shifts set has no limit yet

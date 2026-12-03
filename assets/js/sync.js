@@ -67,6 +67,7 @@ function applyServerState(data) {
     scheduleVersion: Number(t.schedule_version || 0)
   }));
   SCHEDULE_SNAPSHOTS = data.snapshots || [];
+  SCHEDULE_PUBLICATIONS = data.publications || [];
 
   CURRICULUM_SUBJECTS = data.subjects.map(s => {
     const term = SCHOOL_TERMS.find(t => t.id === Number(s.term_id));
@@ -332,6 +333,7 @@ function saveTermSchedule(action, termId, schedules, extra = {}) {
     if (res.ok) {
       const body = await res.clone().json();
       if (term && body.schedule_version !== undefined) term.scheduleVersion = body.schedule_version;
+      updatePublishStatus();
       if (term && term.id === editUndoTermId && body.schedule_version !== undefined) editUndoKnownVersion = body.schedule_version;
     } else if (res.status === 409) {
       await loadServerState();

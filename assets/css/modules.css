@@ -445,6 +445,9 @@ body.role-faculty #btnGenerate,
 body.role-faculty #btnGenerateAi,
 body.role-faculty #btnUndoGenerate,
 body.role-faculty #btnTeacherChanges,
+body.role-faculty #btnLockClasses,
+body.role-faculty #btnPublish,
+body.role-faculty #publishStatus,
 body.role-faculty #unassignedBanner,
 body.role-faculty .nav-item[data-module="schedule"],
 body.role-faculty .nav-item[data-module="reports"],
@@ -867,5 +870,9 @@ th[data-sorted="desc"]::after { content: ' \25BC'; font-size: 0.857rem; }
 .grid-2col { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px; }
 .grid-2col-tight { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
 .row-inline { display:flex; align-items:center; gap:8px; }
+/* Whether faculty can see the open term's timetable as it is (schedule_publish.js) */
+.publish-status { display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:0.857rem; font-weight:600; }
+.publish-status.is-published { background:#DEF7EC; color:#03543F; }
+.publish-status.is-draft { background:#FEF3C7; color:#92400E; }
 .remove-target-name { font-weight:700; font-size:1rem; color:var(--text-primary); }
 .stat-figure { font-size:1.571rem; font-weight:800; color:#1C3664; margin-top:2px; }

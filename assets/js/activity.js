@@ -46,7 +46,7 @@ function activityTrail(row) {
       return { label: 'Open Faculty Profiles', page: 'faculty' };
     case 'Accounts':
     case 'Sign-in':
-      // Only the Head/Admin can open User Management
+      // Only the Academic Head/Admin can open User Management
       return CURRENT_USER && CURRENT_USER.role === 'admin' ? { label: 'Open User Management', page: 'users' } : null;
     default:
       return null;

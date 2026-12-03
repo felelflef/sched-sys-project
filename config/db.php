@@ -32,7 +32,7 @@ define('DB_PASS', getenv('DB_PASS') ?: '');
 
 // Aiven requires SSL. Set DB_SSL=true in Render's environment variables.
 // Raise this whenever a new database column or table is added
-define('SCHEMA_VERSION', '2026-11-30.pg1');
+define('SCHEMA_VERSION', '2026-12-03.pg1');
 define('DB_SSL', filter_var(getenv('DB_SSL') ?: 'false', FILTER_VALIDATE_BOOLEAN));
 
 // Gemini API

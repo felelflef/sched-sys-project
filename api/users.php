@@ -43,7 +43,7 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
     $target = $db->prepare("SELECT role FROM users WHERE email = ?");
     $target->execute([trim((string)($input['email'] ?? ''))]);
     if ($action !== 'edit_user' || !in_array($target->fetchColumn(), ['faculty', 'program-head'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Only the Head/Admin can manage user accounts.'], 403);
+        jsonResponse(['success' => false, 'message' => 'Only the Academic Head/Admin can manage user accounts.'], 403);
     }
 }
 expectActivity($db, 'users', (string)$action, $input);
@@ -89,9 +89,9 @@ if ($action === 'add') {
     requireValidName('First name', $firstName);
     requireValidName('Last name', $lastName);
 
-    // The roles: Head/Admin, Program Head/Assistant Principal and Faculty
+    // The roles: Academic Head/Admin, Program Head/Assistant Principal and Faculty
     if (!in_array($role, ['admin', 'program-head', 'faculty'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Head/Admin.'], 400);
+        jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Academic Head/Admin.'], 400);
     }
 
     // Program Heads and faculty belong to a department; the System Administrator doesn't

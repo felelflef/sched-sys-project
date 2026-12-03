@@ -98,7 +98,7 @@ function showSubjectSetError(message) {
 // Opens the set editor for a new set, an existing set, or a ready-made list (preset)
 function openSubjectSetModal(id, preset) {
   if (!canManageSubjectSets()) {
-    alert('Only the Head/Admin or a Program Head/Assistant Principal can make or edit subject sets.');
+    alert('Only the Academic Head/Admin or a Program Head/Assistant Principal can make or edit subject sets.');
     return;
   }
   const set = id ? SUBJECT_SETS.find(s => s.id === id) : null;
@@ -318,7 +318,7 @@ function renderLoadSubjectSetPreview() {
   const preview = document.getElementById('loadSubjectSetPreview');
   const set = selectedLoadSubjectSet();
   if (!set) {
-    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}</div>`;
+    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Academic Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}</div>`;
     updateLoadSubjectSetSummary();
     return;
   }

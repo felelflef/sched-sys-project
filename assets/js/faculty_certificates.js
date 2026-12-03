@@ -17,7 +17,7 @@ function readCertificatePicker(containerId) {
 // ─── FCC certificate manager ───
 window.openCertModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   resetCertForm();
@@ -151,7 +151,7 @@ function refreshAfterCertificateChange() {
 
 window.submitCertificate = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   const id = parseInt(document.getElementById('certEditId').value, 10) || 0;
@@ -193,7 +193,7 @@ window.submitCertificate = async function() {
 
 window.deleteCertificate = async function(id) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
     return;
   }
   const cert = FCC_CERTIFICATES.find(c => c.id === id);

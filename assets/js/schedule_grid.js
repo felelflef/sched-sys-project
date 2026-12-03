@@ -380,6 +380,7 @@ function updateScheduleStats() {
 
   const statAssigned = document.getElementById('statAssignedSections');
   if (statAssigned) statAssigned.textContent = String(fullyScheduledSections);
+  updatePublishStatus();
 
   const headerSub = document.getElementById('headerSubtitle');
   if (headerSub && document.getElementById('page-schedule')?.classList.contains('active')) {

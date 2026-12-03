@@ -40,7 +40,17 @@ async function executeGenerateBaseline() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   // Locked classes stay exactly where they are; the rest of the term is placed around them
   const lockedClasses = activeTermClasses().filter(c => c.locked);
-  const newSchedules = generateBestSchedules({ seed: lockedClasses });
+  // Generate tries for a few seconds; the button says so, and the page gets a moment to show it first
+  const generateBtn = document.getElementById('btnGenerate');
+  const generateBtnHtml = generateBtn ? generateBtn.innerHTML : '';
+  if (generateBtn) { generateBtn.disabled = true; generateBtn.textContent = 'Generating…'; }
+  await new Promise(resolve => setTimeout(resolve, 50));
+  let newSchedules;
+  try {
+    newSchedules = generateBestSchedules({ seed: lockedClasses });
+  } finally {
+    if (generateBtn) { generateBtn.disabled = false; generateBtn.innerHTML = generateBtnHtml; }
+  }
   clearEditUndo();
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.termId && c.termId !== activeTerm.id).concat(newSchedules);
   renderGrid();
@@ -96,9 +106,15 @@ function renderGenerateSummary() {
   const lateHours = classes.reduce((sum, c) => sum + Math.max(0, timeToMinutes(c.endTime) - Math.max(timeToMinutes(c.startTime), NORMAL_DAY_END_MINUTE)) / 60, 0);
   const names = list => list.slice(0, 3).map(f => escapeHtml(f.name)).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
   const line = (ok, text) => `<li class="${ok ? 'ok' : 'warn'}"><span aria-hidden="true">${ok ? '✓' : '!'}</span> ${text}</li>`;
+  // What the Generate that just ran tried and moved; shown once, with these results only
+  const report = LAST_GENERATE_REPORT && LAST_GENERATE_REPORT.termId === activeTerm.id ? LAST_GENERATE_REPORT : null;
+  LAST_GENERATE_REPORT = null;
+  const reportHtml = !report ? '' : (report.tries > 1 ? line(true, `Built the timetable ${report.tries} ways and kept the best one`) : '')
+    + report.repairs.map(text => line(true, `Moved a class to make room: ${escapeHtml(text)}`)).join('');
   const listHtml = `
       ${line(true, `${classes.length} classes placed; ${sections.length - short.length} of ${sections.length} sections fully scheduled`)}
       ${line(short.length === 0, short.length === 0 ? 'Every required hour is on the timetable' : `${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours; the list below says why`)}
+      ${reportHtml}
       ${level === 'tertiary'
         ? line(true, `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes (Wed–Sat pair)`)
         : line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
@@ -232,21 +248,117 @@ function queueUnassignedBannerRefresh() {
   new ResizeObserver(() => panel.style.setProperty('--timetable-head-top', `${Math.max(0, controls.offsetHeight - 14)}px`)).observe(controls);
 })();
 
-// Packs rooms first, so they fill up and the rest stay free. Packing can leave a class without a time that a
-// spread-out layout would find; when the spread-out layout places more, it is used instead.
+// Generate builds the timetable several times, placing equally hard classes in a different order each time, and
+// keeps the best: the fewest classes left out, then packed rooms (a spread-out layout only when it places more),
+// then the fewest class hours after 5:00 PM (and, for SHS, on Saturday). Then a repair step: for each class still
+// left out, one class that isn't locked is moved out of its way when both then fit.
+const GENERATE_RETRY_MS = 1000;
+const GENERATE_REPAIR_MS = 800;
+const GENERATE_MAX_TRIES = 30;
+const REPAIR_MOVES_PER_CLASS = 25;
+// What the last Generate tried and moved, for its results card
+let LAST_GENERATE_REPORT = null;
+
+// Minutes after 5:00 PM, plus Saturday minutes for SHS (its week is Monday to Friday)
+function lateTimetableMinutes(classes, level) {
+  return classes.reduce((sum, c) => {
+    const start = timeToMinutes(c.startTime);
+    const end = timeToMinutes(c.endTime);
+    return sum + Math.max(0, end - Math.max(start, NORMAL_DAY_END_MINUTE)) + (level === 'shs' && c.day === 'Sat' ? end - start : 0);
+  }, 0);
+}
+
+// The same retry number gives the same order, so a Generate can be repeated (mulberry32)
+function seededRandom(seed) {
+  let s = seed | 0;
+  return () => {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
 function generateBestSchedules({ seed = [] } = {}) {
-  const packed = generateSmartBaselineSchedules({ seed });
-  if (UNASSIGNED_CLASSES.length === 0) return packed;
-  const packedUnassigned = UNASSIGNED_CLASSES;
-  const spread = generateSmartBaselineSchedules({ seed, packRooms: false });
-  if (UNASSIGNED_CLASSES.length < packedUnassigned.length) return spread;
-  UNASSIGNED_CLASSES = packedUnassigned;
-  return packed;
+  const { activeTerm } = getActiveAcademicContext();
+  const level = termSchoolLevel(activeTerm.id);
+  const better = (a, b) => a.unassigned.length - b.unassigned.length || (b.packRooms - a.packRooms) || a.late - b.late;
+  const runOnce = options => {
+    const classes = generateSmartBaselineSchedules({ seed, ...options });
+    return { classes, unassigned: UNASSIGNED_CLASSES, late: lateTimetableMinutes(classes, level), packRooms: options.packRooms };
+  };
+
+  let best = runOnce({ packRooms: true });
+  let tries = 1;
+  const consider = run => { tries++; if (better(run, best) < 0) best = run; };
+  if (best.unassigned.length > 0) consider(runOnce({ packRooms: false }));
+  const retryUntil = performance.now() + GENERATE_RETRY_MS;
+  for (let shuffle = 1; tries < GENERATE_MAX_TRIES && performance.now() < retryUntil && (best.unassigned.length > 0 || best.late > 0); shuffle++) {
+    consider(runOnce({ packRooms: true, shuffle }));
+    if (best.unassigned.length > 0) consider(runOnce({ packRooms: false, shuffle }));
+  }
+
+  const repairs = repairUnplacedClasses(best, seed, activeTerm);
+  // New classes are numbered once at the end, since retries and repairs each numbered their own
+  const kept = new Set(seed);
+  best.classes.forEach((c, i) => { if (!kept.has(c)) c.id = `SCH-${101 + i}`; });
+  UNASSIGNED_CLASSES = best.unassigned;
+  LAST_GENERATE_REPORT = { termId: activeTerm.id, tries, repairs };
+  return best.classes;
+}
+
+// For each class left out, tries moving one class that isn't locked (all of that subject's meetings for its section)
+// so the left-out class goes first and the moved one fits somewhere else. The classes most likely in the way are tried
+// first: the section's own, then those of teachers qualified for the left-out subject. Changes best in place.
+function repairUnplacedClasses(best, seed, activeTerm) {
+  const repairs = [];
+  const kept = new Set(seed);
+  const until = performance.now() + GENERATE_REPAIR_MS;
+  const partOf = c => {
+    const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === activeTerm.id);
+    const subj = sec && curriculumSubjectFor(sec, c.subjectCode, activeTerm.id);
+    return subj ? classPart(c, subj, sec.program) : 'lec';
+  };
+  const meetingsText = group => `${group.map(c => c.day).join('/')} ${formatTime12(group[0].startTime)}`;
+
+  for (const missing of best.unassigned.slice()) {
+    if (performance.now() >= until) break;
+    if (!best.unassigned.some(u => u.section === missing.section && u.code === missing.code)) continue;
+    const qualified = new Set(FACULTY.filter(f => isFacultyQualified(f, (missing.subjectCode || '').toUpperCase())).map(f => f.name));
+    const groups = new Map();
+    best.classes.forEach(c => {
+      if (kept.has(c) || !(c.section === missing.section || qualified.has(c.instructor))) return;
+      const key = `${c.section}|${c.subjectCode}|${partOf(c)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+    });
+    const candidates = [...groups.values()]
+      .sort((a, b) => (b[0].section === missing.section) - (a[0].section === missing.section))
+      .slice(0, REPAIR_MOVES_PER_CLASS);
+    for (const group of candidates) {
+      if (performance.now() >= until) break;
+      const moved = new Set(group);
+      const rest = best.classes.filter(c => !moved.has(c));
+      const classes = generateSmartBaselineSchedules({
+        seed: rest, packRooms: best.packRooms,
+        first: [{ section: missing.section, subjectCode: missing.subjectCode, part: missing.part }]
+      });
+      if (UNASSIGNED_CLASSES.length >= best.unassigned.length) continue;
+      const restSet = new Set(rest);
+      const movedTo = classes.filter(c => !restSet.has(c) && c.section === group[0].section && c.subjectCode === group[0].subjectCode);
+      repairs.push(`${missing.section} ${missing.code} now fits: ${group[0].section} ${group[0].subjectCode} (${group[0].instructor}) moved from ${meetingsText(group)}`
+        + (movedTo.length ? ` to ${meetingsText(movedTo)}` : ''));
+      Object.assign(best, { classes, unassigned: UNASSIGNED_CLASSES, late: lateTimetableMinutes(classes, termSchoolLevel(activeTerm.id)) });
+      break;
+    }
+  }
+  return repairs;
 }
 
 /* ─── Smart Constraint-Honoring Baseline Schedule Generator ─── */
-// The AI draft passes seed to keep the classes it already placed
-function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
+// The AI draft passes seed to keep the classes it already placed. shuffle (a retry number) places equally hard classes
+// in another order and turns the day patterns; first lists classes ({ section, subjectCode, part }) placed before all others.
+function generateSmartBaselineSchedules({ seed = [], packRooms = true, shuffle = 0, first = [] } = {}) {
   UNASSIGNED_CLASSES = [];
   const schedules = [...seed];
 
@@ -286,57 +398,17 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
   schedules.forEach(c => track(c, classUnits(c), true));
   otherTermClasses.forEach(c => track(c, 0, false));
 
-  // A healthy teaching day: at most 6 hours of classes, at most 3 hours in a row, and a free half hour for lunch
-  // between 11:00 and 1:30 when the day runs through midday. Generate tries healthy times first and uses any
-  // clash-free time only when none is left. Of the terms running alongside, only the busiest one counts toward
-  // the day's hours, since the terms of one level follow each other.
-  const HEALTHY_DAY_MINUTES = 6 * 60;
-  const HEALTHY_RUN_MINUTES = 3 * 60;
+  // Healthy teaching days first, any clash-free time only when none is left; the break rule always holds
+  // (isHealthyTeacherDay and teacherGetsBreakIn in schedule_rules.js). Of the terms running alongside, only the
+  // busiest one counts toward the day's hours, since the terms of one level follow each other.
   const alongsideTermIds = concurrentTermIds(generatorTerm.id);
   function healthyTeacherDay(teacherName, day, start, end) {
     const minutesIn = termId => teacherDayMinutes.get(`${termId}|${teacherName}|${day}`) || 0;
     const otherTerms = Math.max(0, ...alongsideTermIds.map(minutesIn));
-    if (minutesIn(generatorTerm.id) + otherTerms + end - start > HEALTHY_DAY_MINUTES) return false;
-    const blocks = [...(busy.get(busyKey('teacher', day, teacherName)) || []), [start, end]].sort((a, b) => a[0] - b[0]);
-    // The stretch of back-to-back classes this one would join (classes that touch count as one stretch)
-    let runStart = start, runEnd = end, grew = true;
-    while (grew) {
-      grew = false;
-      for (const [s, e] of blocks) {
-        if (s <= runEnd && e >= runStart && (s < runStart || e > runEnd)) {
-          runStart = Math.min(runStart, s);
-          runEnd = Math.max(runEnd, e);
-          grew = true;
-        }
-      }
-    }
-    if (runEnd - runStart > HEALTHY_RUN_MINUTES) return false;
-    const throughMidday = blocks.some(([s]) => s < 11 * 60 + 30) && blocks.some(([, e]) => e > 13 * 60);
-    if (!throughMidday) return true;
-    for (let t = 11 * 60; t + 30 <= 13 * 60 + 30; t += 30) {
-      if (!blocks.some(([s, e]) => s < t + 30 && e > t)) return true;
-    }
-    return false;
+    return isHealthyTeacherDay(busy.get(busyKey('teacher', day, teacherName)) || [], start, end, minutesIn(generatorTerm.id) + otherTerms);
   }
-
-  // Always kept, even when no healthy time is left: never more than 6 hours of classes without a free hour.
-  // Classes less than an hour apart (classes of terms running alongside too) count as one stretch.
-  const MAX_STRETCH_MINUTES = 6 * 60;
-  const BREAK_MINUTES = 60;
   function teacherGetsBreak(teacherName, day, start, end) {
-    const blocks = busy.get(busyKey('teacher', day, teacherName)) || [];
-    let runStart = start, runEnd = end, grew = true;
-    while (grew) {
-      grew = false;
-      for (const [s, e] of blocks) {
-        if (s < runEnd + BREAK_MINUTES && e > runStart - BREAK_MINUTES && (s < runStart || e > runEnd)) {
-          runStart = Math.min(runStart, s);
-          runEnd = Math.max(runEnd, e);
-          grew = true;
-        }
-      }
-    }
-    return runEnd - runStart <= MAX_STRETCH_MINUTES;
+    return teacherGetsBreakIn(busy.get(busyKey('teacher', day, teacherName)) || [], start, end);
   }
 
   // How much of a room's day a class would leave empty next to it: 0 when it starts or ends right at another
@@ -435,8 +507,13 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
         workItems.push({ sec, subj, subjIdx, part, partMinutes: minutes, order: workItems.length })));
   });
   // Then classes that only a few rooms can hold (such as a large section's lab), before others take those rooms
-  workItems.forEach(item => { item.roomChoices = roomsFor(item.sec, item.subj, item.part).length; });
-  workItems.sort((a, b) => partTimeRank(a.subj) - partTimeRank(b.subj) || a.roomChoices - b.roomChoices || a.order - b.order);
+  const random = shuffle ? seededRandom(shuffle) : null;
+  workItems.forEach(item => {
+    item.roomChoices = roomsFor(item.sec, item.subj, item.part).length;
+    item.tie = random ? random() : item.order;
+    item.first = first.some(f => f.section === item.sec.code && f.subjectCode === item.subj.code && f.part === item.part) ? 0 : 1;
+  });
+  workItems.sort((a, b) => a.first - b.first || partTimeRank(a.subj) - partTimeRank(b.subj) || a.roomChoices - b.roomChoices || a.tie - b.tie);
 
   // Room budget (College): each kind of room (lecture rooms, computer labs, culinary rooms) opens only as many rooms as
   // its weekly hours need at up to 60 hours a room, the top of the 48-60 hour target, so every room in use is well
@@ -548,7 +625,7 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
       // College day pairs: Mon-Thu, Tue-Fri and Wed-Sat, taken in turn by subject and section so no day fills up first
       const isCollege = sectionLevel !== 'shs';
       const DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
-      const pairTurn = subjIdx + sectionsToSchedule.indexOf(sec);
+      const pairTurn = subjIdx + sectionsToSchedule.indexOf(sec) + shuffle;
       const orderedDayPairs = DAY_PAIRS.map((_, i) => DAY_PAIRS[(pairTurn + i) % DAY_PAIRS.length]);
 
       // Meetings add up to this part's full weekly hours: College splits them over a day pair
@@ -706,7 +783,7 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true } = {}) {
       };
 
       if (!placed) {
-        UNASSIGNED_CLASSES.push({ section: sec.code, code: partLabel, reason: unplacedReason() });
+        UNASSIGNED_CLASSES.push({ section: sec.code, code: partLabel, reason: unplacedReason(), subjectCode: subj.code, part });
       }
     }
   });

@@ -5,7 +5,7 @@
 // Department Management functions
 window.openDeptModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can manage departments.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage departments.');
     return;
   }
   renderDeptList();
@@ -40,7 +40,7 @@ function renderDeptList() {
 
 window.addDepartment = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add departments.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add departments.');
     return;
   }
   const input = document.getElementById('newDeptInput');
@@ -70,7 +70,7 @@ window.addDepartment = function() {
 
 window.deleteDepartment = function(idx) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove departments.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove departments.');
     return;
   }
   if (idx < 0 || idx >= DEPARTMENTS.length) return;

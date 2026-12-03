@@ -16,6 +16,65 @@ window.toggleClassLock = function(classId) {
   alert(item.locked ? `${item.subjectCode} for ${item.section} is locked. Generate will keep it at ${item.day} ${formatTime12(item.startTime)}.` : `${item.subjectCode} for ${item.section} is unlocked.`);
 };
 
+/* ─── Lock or Unlock Classes: a whole section, program or term at once ─── */
+// Lock what's approved, then Generate places the rest around it; to rebuild one section, lock the whole term and
+// unlock that section. The picker's values are 'term', 'program:<program>' and 'section:<section code>'.
+
+const classCount = n => `${n} class${n === 1 ? '' : 'es'}`;
+
+// The classes the picker's choice covers, and its name for messages
+function chosenLockClasses() {
+  const value = document.getElementById('lockScope').value;
+  const termClasses = activeTermClasses();
+  if (value === 'term') return { label: 'the whole term', classes: termClasses };
+  const name = value.slice(value.indexOf(':') + 1);
+  const program = value.startsWith('program:');
+  const codes = program ? activeTermSections().filter(s => s.program === name).map(s => s.code) : [name];
+  return { label: program ? `all ${name} sections` : name, classes: termClasses.filter(c => codes.includes(c.section)) };
+}
+
+// Choices: the whole term, each program, then each section, in name order; it starts on the section on screen
+window.openLockClassesModal = function() {
+  if (!canEditSchedule()) return;
+  const sections = activeTermSections();
+  const programs = [...new Set(sections.map(s => s.program))].sort((a, b) => a.localeCompare(b));
+  const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const pick = document.getElementById('lockScope');
+  pick.innerHTML = option('term', 'The whole term (every section)')
+    + `<optgroup label="Programs">${programs.map(p => option(`program:${p}`, `All ${p} sections`)).join('')}</optgroup>`
+    + `<optgroup label="Sections">${sections.map(s => option(`section:${s.code}`, `${s.code} (${s.program} ${yearLevelLabel(s.year)})`)).join('')}</optgroup>`;
+  pick.value = sections.some(s => s.code === currentSelectedSection) ? `section:${currentSelectedSection}` : 'term';
+  updateLockScopeSummary();
+  document.getElementById('lockClassesModal').style.display = 'flex';
+};
+
+window.closeLockClassesModal = function() {
+  document.getElementById('lockClassesModal').style.display = 'none';
+};
+
+// How many of the chosen classes are locked; Lock and Unlock are only offered when they would change something
+window.updateLockScopeSummary = function() {
+  const { classes } = chosenLockClasses();
+  const locked = classes.filter(c => c.locked).length;
+  document.getElementById('lockScopeSummary').textContent = classes.length ? `${classCount(classes.length)} · ${locked} locked` : 'No classes are scheduled here yet.';
+  document.getElementById('btnLockScope').disabled = locked === classes.length;
+  document.getElementById('btnUnlockScope').disabled = locked === 0;
+};
+
+window.setChosenClassesLocked = function(locked) {
+  if (!canEditSchedule()) return;
+  const { label, classes } = chosenLockClasses();
+  const changing = classes.filter(c => !c.locked === locked);
+  closeLockClassesModal();
+  if (!changing.length) return;
+  changing.forEach(c => { c.locked = locked; });
+  saveStateToStorage();
+  renderGrid();
+  queueScheduleSave();
+  const what = `${classCount(changing.length)} of ${label}`;
+  alert(locked ? `Locked ${what}. Generate will keep them where they are and place the rest around them.` : `Unlocked ${what}. Generate can move them again.`);
+};
+
 function showClassDetails(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item) return;

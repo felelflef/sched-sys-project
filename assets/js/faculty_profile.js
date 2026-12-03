@@ -52,7 +52,7 @@ function availabilityFormProblem(name, status, picked) {
 
 window.openChangeFacultyDeptModal = function(identifier) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
     return;
   }
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
@@ -86,7 +86,7 @@ window.closeChangeFacultyDeptModal = function() {
 
 window.submitChangeFacultyDept = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
     return;
   }
   const email = document.getElementById('changeFacultyDeptTargetEmail').value;

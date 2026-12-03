@@ -276,7 +276,7 @@ if ($action === 'import_faculty') {
             $notes = ["Same email as row {$seenEmails[$v['email']]}, so it will be skipped"];
         } elseif ($current !== null && !$updatable) {
             $status = 'duplicate';
-            $notes = ["This is a Head/Admin account, which a file can't change, so it will be skipped"];
+            $notes = ["This is an Academic Head/Admin account, which a file can't change, so it will be skipped"];
         } elseif ($status === 'update') {
             $changes = importChanges($current, $v, $certNames);
             if (!$changes) {

@@ -14,6 +14,9 @@ function renderFacultyCards() {
   tbody.innerHTML = '';
 
   const isAdmin = canManageData();
+  // Give Classes needs a timetable in the open term to fit the teacher into
+  const termLevel = termSchoolLevel(getActiveAcademicContext().activeTerm.id);
+  const hasTermTimetable = activeTermClasses().length > 0;
   const btnAddFac = document.getElementById('btnAddFaculty');
   if (btnAddFac) {
     btnAddFac.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -68,8 +71,13 @@ function renderFacultyCards() {
       return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="${(c.subjects || []).length ? `Can teach only ${escapeHtml(c.subjects.join(', '))}` : `Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog`}">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(certificateScopeLabel(c))})</span>${removeBtn}</span>`;
     }).join('') || `<span style="font-size:0.857rem; color:var(--danger); font-style:italic;">None: cannot be assigned any classes</span>`;
 
+    // A qualified teacher under their minimum load can be given classes on a timetable that is already made
+    const giveBtn = isAdmin && hasTermTimetable && facultyCertificates(fac).length > 0 && facultyTeachesLevel(fac, termLevel)
+      && facultyLoadUnits(fac.name) < facultyMinUnits(fac) - 0.001
+      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="giveTeacherClasses(${jsArg(fac.email)})" title="Give ${escapeHtml(fac.name)} classes on this term's timetable (${formatUnits(facultyLoadUnits(fac.name))} of ${formatUnits(facultyMinUnits(fac))} minimum units)">Give Classes</button>`
+      : '';
     const facultyActionBtns = isAdmin
-      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>
+      ? `${giveBtn}<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>
          <button class="btn btn-danger btn-sm" onclick="promptDeleteFaculty(${jsArg(fac.email)})">Remove</button>`
       : ``;
 
@@ -110,6 +118,15 @@ function renderFacultyCards() {
     tbody.appendChild(tr);
   });
 }
+
+// Opens the Master Schedule's Add a Teacher, ready for this teacher
+window.giveTeacherClasses = function(email) {
+  const fac = FACULTY.find(f => f.email === email);
+  if (!fac) return;
+  switchPage('schedule');
+  goToScheduleStep(7);
+  openTeacherChangesModal('new', fac.name);
+};
 
 // Asks before removing qualifications a teacher still teaches this term. If the user agrees,
 // those classes come off the schedule with the qualification, so Generate can reassign them.
@@ -258,7 +275,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // Add Faculty Modal Functions
 window.openAddFacultyModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add faculty profiles.');
     return;
   }
   const userSelect = document.getElementById('newFacUserSelect');
@@ -330,7 +347,7 @@ window.handleFacultyUserDropdownChange = function(email) {
 
 window.submitAddFaculty = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can save faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save faculty profiles.');
     closeAddFacultyModal();
     return;
   }
@@ -437,7 +454,7 @@ window.submitAddFaculty = async function() {
 
 window.promptDeleteFaculty = function(identifier) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
     return;
   }
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
@@ -465,7 +482,7 @@ function classesByTermText(classes) {
 
 window.confirmDeleteFacultyProfile = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
     return;
   }
   const email = document.getElementById('deleteFacultyTargetEmail').value;

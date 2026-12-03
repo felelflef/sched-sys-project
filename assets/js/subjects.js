@@ -152,7 +152,7 @@ function areaChangeProblem(code, newArea) {
 
 window.openAddSubjectModal = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can add subjects.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add subjects.');
     return;
   }
   document.getElementById('subjectModalTitle').textContent = 'Add Subject to Catalog';
@@ -174,7 +174,7 @@ window.openAddSubjectModal = function() {
 
 window.openEditSubjectModal = function(code) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can edit subjects.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit subjects.');
     return;
   }
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
@@ -201,7 +201,7 @@ window.closeSubjectModal = function() {
 
 window.submitSubjectForm = async function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can save subjects.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save subjects.');
     closeSubjectModal();
     return;
   }
@@ -267,7 +267,7 @@ window.submitSubjectForm = async function() {
 
 window.promptDeleteSubject = function(code) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove subjects.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
     return;
   }
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
@@ -285,7 +285,7 @@ window.closeDeleteSubjectModal = function() {
 
 window.confirmDeleteSubject = function() {
   if (!canManageData()) {
-    alert('Access Denied: Only the Head/Admin or a Program Head/Assistant Principal can remove subjects.');
+    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
     return;
   }
   const code = document.getElementById('deleteSubjectTargetCode').value;
