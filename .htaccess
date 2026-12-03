@@ -1,7 +1,7 @@
 RewriteEngine On
 
-# The database schema is read by the app, never served
-RewriteRule ^sql/ - [F,L]
+# The database schema, the server-side code pieces and the page pieces are read by the app, never served
+RewriteRule ^(sql|includes|views)/ - [F,L]
 
 # Redirect HTTP to HTTPS (the hosting platform provides SSL)
 RewriteCond %{HTTP:X-Forwarded-Proto} =http

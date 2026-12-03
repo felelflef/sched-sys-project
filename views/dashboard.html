@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STI Marikina · AI-Assisted Classroom Scheduling System</title>
+  <link rel="stylesheet" href="assets/css/variables.css" />
+  <link rel="stylesheet" href="assets/css/layout.css" />
+  <link rel="stylesheet" href="assets/css/schedule.css" />
+  <link rel="stylesheet" href="assets/css/modules.css" />
+  <!-- Kept in the project (not loaded from the internet) so PDF and PNG export work on a school network without internet -->
+  <script src="assets/vendor/html2canvas-1.4.1.min.js"></script>
+  <script src="assets/vendor/jspdf-4.2.1.umd.min.js" defer></script>
+  <script>
+    try {
+      if (localStorage.getItem('sti_auth_user')) {
+        document.documentElement.classList.add('has-active-session');
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <!-- @include login.html -->
+
+  <div class="app" id="appShell">
+    <!-- @include sidebar.html -->
+
+    <!-- ═══════════════════════ MAIN ═══════════════════════ -->
+    <div class="main">
+
+      <!-- ─── PAGE HEADING (filled in by navigation.js) ─── -->
+      <div class="page-heading">
+        <div>
+          <h2 id="headerTitle">Master Schedule</h2>
+          <p id="headerSubtitle">Set up the term and build the weekly timetable</p>
+        </div>
+        <div class="page-heading-actions">
+        <button class="btn btn-outline" id="aiPanelToggle" onclick="toggleAiPanel()" aria-controls="aiPanel" aria-expanded="false" hidden>AI Assistant</button>
+        <div class="global-search" role="search">
+          <input type="search" id="globalSearchInput" placeholder="Find a section, teacher, room or subject" aria-label="Find a section, teacher, room or subject"
+            autocomplete="off" role="combobox" aria-expanded="false" aria-controls="globalSearchResults" aria-autocomplete="list" />
+          <ul id="globalSearchResults" class="global-search-results" role="listbox" hidden></ul>
+        </div>
+        </div>
+      </div>
+
+      <!-- ─── CONTENT ─── -->
+      <div class="content">
+
+        <!-- @include pages/schedule_builder.html -->
+
+        <!-- @include pages/view_schedule.html -->
+
+        <!-- @include pages/schedule_overview.html -->
+
+        <!-- @include pages/rooms.html -->
+
+        <!-- @include pages/faculty.html -->
+
+        <!-- @include pages/subjects.html -->
+
+        <!-- @include pages/activity.html -->
+
+        <!-- @include pages/users.html -->
+      </div><!-- /content -->
+    </div><!-- /main -->
+  </div><!-- /app -->
+
+  <!-- @include ai_panel.html -->
+
+
+  <!-- @include dialogs/faculty_departments.html -->
+
+  <!-- @include dialogs/faculty_default_loads.html -->
+
+  <!-- @include dialogs/faculty_certificates.html -->
+
+  <!-- @include dialogs/faculty_add.html -->
+
+  <!-- @include dialogs/rooms_room.html -->
+
+  <!-- @include dialogs/subjects_import.html -->
+
+  <!-- @include dialogs/faculty_import.html -->
+
+  <!-- @include dialogs/users_add.html -->
+
+  <!-- @include dialogs/users_remove.html -->
+
+  <!-- @include dialogs/schedule_reassign_faculty.html -->
+
+  <!-- @include dialogs/users_password.html -->
+
+  <!-- @include dialogs/users_edit.html -->
+
+  <!-- @include dialogs/faculty_profile.html -->
+
+  <!-- @include dialogs/faculty_remove.html -->
+
+  <!-- @include dialogs/rooms_remove.html -->
+
+  <!-- @include dialogs/subjects_subject.html -->
+
+  <!-- @include dialogs/subjects_remove.html -->
+
+  <!-- @include dialogs/schedule_add_class.html -->
+
+  <!-- @include dialogs/schedule_class_details.html -->
+
+  <!-- @include dialogs/setup_school_year.html -->
+
+  <!-- @include dialogs/setup_term.html -->
+
+  <!-- @include dialogs/subjects_subject_set.html -->
+
+  <!-- @include dialogs/setup_load_subject_set.html -->
+
+  <!-- @include dialogs/setup_curriculum_subject.html -->
+
+  <!-- @include dialogs/setup_section.html -->
+
+  <!-- @include dialogs/setup_split_section.html -->
+
+  <!-- @include dialogs/schedule_ai_draft.html -->
+
+  <!-- @include dialogs/schedule_confirm_generate.html -->
+
+  <!-- @include dialogs/setup_auto_sections.html -->
+
+  <!-- Scripts -->
+  <script src="assets/js/ui_helpers.js"></script>
+  <script src="assets/js/table_pager.js"></script>
+  <script src="assets/js/state.js"></script>
+  <script src="assets/js/state_storage.js"></script>
+  <script src="assets/js/auth.js"></script>
+  <script src="assets/js/navigation.js"></script>
+  <script src="assets/js/schedule_core.js"></script>
+  <script src="assets/js/schedule_years_terms.js"></script>
+  <script src="assets/js/schedule_subjects.js"></script>
+  <script src="assets/js/schedule_rooms_validate.js"></script>
+  <script src="assets/js/schedule_sections.js"></script>
+  <script src="assets/js/schedule_generator.js"></script>
+  <script src="assets/js/schedule_grid.js"></script>
+  <script src="assets/js/schedule_rules.js"></script>
+  <script src="assets/js/schedule_class_forms.js"></script>
+  <script src="assets/js/schedule_dragdrop.js"></script>
+  <script src="assets/js/schedule_export.js"></script>
+  <script src="assets/js/schedule_init.js"></script>
+  <script src="assets/js/schedule_viewer.js"></script>
+  <script src="assets/js/schedule_reports.js"></script>
+  <script src="assets/js/schedule_recommend.js"></script>
+  <script src="assets/js/teacher_changes.js"></script>
+  <script src="assets/js/rooms.js"></script>
+  <script src="assets/js/faculty.js"></script>
+  <script src="assets/js/faculty_certificates.js"></script>
+  <script src="assets/js/departments.js"></script>
+  <script src="assets/js/faculty_profile.js"></script>
+  <script src="assets/js/subjects.js"></script>
+  <script src="assets/js/subject_sets.js"></script>
+  <script src="assets/js/users.js"></script>
+  <script src="assets/js/faculty_import.js"></script>
+  <script src="assets/js/catalog_import.js"></script>
+  <script src="assets/js/activity.js"></script>
+  <script src="assets/js/ai.js"></script>
+  <script src="assets/js/sync.js"></script>
+  <script src="assets/js/ai_schedule.js"></script>
+  <script src="assets/js/search.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>

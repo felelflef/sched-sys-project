@@ -228,40 +228,60 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
     return null;
 }
 
+/** Locked or unlocked classes in a few words: "IT101 for IT201A", or "44 classes of CS201A, CS201B, CS301A and 3 more sections" */
+function activityLockedClasses(array $classes): string {
+    if (count($classes) === 1) return "{$classes[0]['subject']} for {$classes[0]['section']}";
+    $sections = array_unique(array_column($classes, 'section'));
+    sort($sections);
+    $more = count($sections) - 3;
+    return activityCount(count($classes), 'class') . ' of ' . implode(', ', array_slice($sections, 0, 3)) . ($more > 0 ? ' and ' . activityCount($more, 'more section') : '');
+}
+
 /**
- * Describes what a timetable save changed, comparing the saved classes with the new ones.
- * New rows are [term, room, faculty, subject, category, section, day, start, end, ai].
+ * Describes what a timetable save changed, comparing the saved classes with the new ones: classes added, removed or
+ * moved, and classes locked or unlocked where they are.
+ * New rows are [term, room, faculty, subject, category, section, day, start, end, ai, locked].
  */
 function describeScheduleChanges(PDO $db, int $termId, array $rows): string {
-    $find = $db->prepare("SELECT room_id, faculty_id, subject_code, section_name, day_of_week, start_time, end_time FROM schedules WHERE term_id = ? OR term_id IS NULL");
+    $find = $db->prepare("SELECT room_id, faculty_id, subject_code, section_name, day_of_week, start_time, end_time, is_locked FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $find->execute([$termId]);
+    // Keyed by what places a class; whether it is locked rides along
     $old = [];
     foreach ($find->fetchAll() as $r) {
         $c = ['room' => (int)$r['room_id'], 'faculty' => (int)$r['faculty_id'], 'subject' => $r['subject_code'], 'section' => $r['section_name'], 'day' => $r['day_of_week'], 'start' => substr($r['start_time'], 0, 5), 'end' => substr($r['end_time'], 0, 5)];
-        $old[implode('|', $c)] = $c;
+        $old[implode('|', $c)] = $c + ['locked' => (int)$r['is_locked'] === 1];
     }
     $new = [];
     foreach ($rows as $r) {
         $c = ['room' => (int)$r[1], 'faculty' => (int)$r[2], 'subject' => $r[3], 'section' => $r[5], 'day' => $r[6], 'start' => substr((string)$r[7], 0, 5), 'end' => substr((string)$r[8], 0, 5)];
-        $new[implode('|', $c)] = $c;
+        $new[implode('|', $c)] = $c + ['locked' => !empty($r[10])];
     }
     $added = array_values(array_diff_key($new, $old));
     $removed = array_values(array_diff_key($old, $new));
-    if (!$added && !$removed) {
-        return '';
+    // Classes that stayed where they were but were locked or unlocked
+    $lockChanged = ['locked' => [], 'unlocked' => []];
+    foreach (array_intersect_key($new, $old) as $key => $c) {
+        if ($c['locked'] !== $old[$key]['locked']) $lockChanged[$c['locked'] ? 'locked' : 'unlocked'][] = $c;
     }
+    $lockParts = [];
+    foreach ($lockChanged as $word => $classes) {
+        if ($classes) $lockParts[] = "{$word} " . activityLockedClasses($classes);
+    }
+    if (!$added && !$removed) {
+        return $lockParts ? ucfirst(implode(' and ', $lockParts)) . ' in ' . activityTerm($db, $termId) : '';
+    }
+    $term = activityTerm($db, $termId);
 
     $rooms = [];
     foreach ($db->query("SELECT room_id, room_name_number FROM classrooms")->fetchAll() as $r) $rooms[(int)$r['room_id']] = $r['room_name_number'];
     $people = [];
     foreach ($db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name FROM users")->fetchAll() as $r) $people[(int)$r['user_id']] = $r['name'];
     $when = fn($c) => "{$c['day']} " . date('g:i A', strtotime($c['start'])) . '–' . date('g:i A', strtotime($c['end'])) . ', ' . ($rooms[$c['room']] ?? 'a room') . ', ' . ($people[$c['faculty']] ?? 'a professor');
-    $term = activityTerm($db, $termId);
 
-    if (count($added) === 1 && count($removed) === 1 && $added[0]['subject'] === $removed[0]['subject'] && $added[0]['section'] === $removed[0]['section']) {
+    if (!$lockParts && count($added) === 1 && count($removed) === 1 && $added[0]['subject'] === $removed[0]['subject'] && $added[0]['section'] === $removed[0]['section']) {
         return "Changed {$added[0]['subject']} for {$added[0]['section']} in {$term}: {$when($removed[0])} → {$when($added[0])}";
     }
-    $parts = [];
+    $parts = $lockParts;
     foreach ($added as $c) $parts[] = "added {$c['subject']} for {$c['section']} ({$when($c)})";
     foreach ($removed as $c) $parts[] = "removed {$c['subject']} for {$c['section']} ({$when($c)})";
     $shown = array_slice($parts, 0, 3);

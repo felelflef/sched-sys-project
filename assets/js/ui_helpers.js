@@ -143,6 +143,24 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(document.body, { childList: true, subtree: true });
 });
 
+// Up to two capital letters from a name's words, for the avatar ("ST" when there are none)
+function nameInitials(name) {
+  return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
+}
+
+// Fills a dropdown with the departments. selected is marked chosen; firstOption is the HTML of an
+// "All ..." choice put above them.
+function fillDepartmentSelect(select, selected, firstOption = '') {
+  select.innerHTML = firstOption;
+  DEPARTMENTS.forEach(dept => {
+    const opt = document.createElement('option');
+    opt.value = dept;
+    opt.textContent = dept;
+    if (dept === selected) opt.selected = true;
+    select.appendChild(opt);
+  });
+}
+
 // Returns a sorted copy for a "Sort by" dropdown. Items with no saved order yet count as newest.
 function sortByChoice(items, choice, addedOrder, label) {
   const added = new Map(items.map((item, index) => [item, addedOrder(item) ?? 1e9 + index]));

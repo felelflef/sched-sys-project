@@ -1,0 +1,70 @@
+<!-- ══════════════════════════════════════════════
+     MODULE: ROOM INFORMATION
+     ══════════════════════════════════════════════ -->
+<div class="module-page" id="page-rooms">
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></div>
+      <div><div class="stat-value" id="statTotalRooms">0</div><div class="stat-label">Total Rooms</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+      <div><div class="stat-value" id="statLectureRooms">0</div><div class="stat-label">Lecture Rooms</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon orange"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></div>
+      <div><div class="stat-value" id="statComputerLabs">0</div><div class="stat-label">Computer Labs</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
+      <div><div class="stat-value" id="statTotalCapacity">0</div><div class="stat-label">Total Capacity</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3>Room Information</h3>
+        <p id="roomSummaryText"></p>
+      </div>
+      <div class="card-header-tools">
+        <button class="btn btn-primary" id="btnAddRoom" onclick="openAddRoomModal()">+ Add Room</button>
+      </div>
+    </div>
+    <div class="card-body card-filters">
+      <div class="grid-controls">
+        <div class="filter-group">
+          <label for="roomSortSelect">Sort by:</label>
+          <select id="roomSortSelect" onchange="clearTableSort('roomTableBody'); renderRoomTable()">
+            <option value="az">A–Z</option>
+            <option value="za">Z–A</option>
+            <option value="first">First Added</option>
+            <option value="recent">Recently Added</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="roomSearchInput">Search:</label>
+          <input type="search" id="roomSearchInput" class="form-input filter-search" placeholder="Room code, floor or type..." oninput="renderRoomTable()" />
+        </div>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="data-table-wrapper">
+        <table class="data-table" id="roomTable">
+          <thead>
+            <tr>
+              <th>Room Code</th>
+              <th>Floor</th>
+              <th>Type</th>
+              <th>Capacity</th>
+              <th style="width:140px; text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="roomTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

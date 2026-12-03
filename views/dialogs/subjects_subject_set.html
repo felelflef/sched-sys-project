@@ -1,0 +1,67 @@
+<!-- ==================== SAVED SUBJECT SET MODAL ==================== -->
+<div class="modal-overlay" id="subjectSetModal" style="display:none; z-index:1150;">
+  <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:660px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+    <div class="dialog-head-compact">
+      <h3 class="dialog-title" id="subjectSetModalTitle">New Subject Set</h3>
+      <button class="btn-close" onclick="closeSubjectSetModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 22px; overflow-y:auto;">
+      <div id="subjectSetError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:12px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="subjectSetName" style="font-weight:700; font-size:0.857rem;">Set Name</label>
+        <input type="text" id="subjectSetName" class="form-input" maxlength="60" placeholder="e.g. 1st Semester (2024 Revised)" style="width:100%;" />
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="subjectSetCopyTerm" style="font-weight:700; font-size:0.857rem;">Copy From a Term</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <select id="subjectSetCopyTerm" class="form-input" style="flex:1 1 220px;"></select>
+          <button type="button" class="btn btn-outline" onclick="copyTermIntoSubjectSet()">Copy Subjects</button>
+        </div>
+        <span class="field-hint">Adds every subject that term offers. Subjects already in the set are skipped.</span>
+      </div>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label class="form-label" for="subjectSetProgram" style="font-weight:700; font-size:0.857rem;">Add From Subject Catalog</label>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+          <select id="subjectSetProgram" class="form-input" aria-label="Program" onchange="renderSubjectSetPicker()" style="flex:0 0 100px;">
+            <option value="BSCS">BSCS</option>
+            <option value="BSIT">BSIT</option>
+            <option value="BSTM">BSTM</option>
+            <option value="HRS">HRS</option>
+          </select>
+          <select id="subjectSetYear" class="form-input" aria-label="Year level" onchange="renderSubjectSetPicker()" style="flex:0 0 105px;">
+            <option value="1">1st Year</option>
+            <option value="2">2nd Year</option>
+            <option value="3">3rd Year</option>
+            <option value="4">4th Year</option>
+          </select>
+          <span class="text-hint">Tick the subjects this program and year take.</span>
+        </div>
+        <div id="subjectSetPicker" class="availability-options qual-picker" role="group" aria-label="Catalog subjects" style="margin-bottom:6px;"></div>
+        <div style="display:flex; gap:6px; justify-content:flex-end;">
+          <button type="button" class="btn btn-outline" onclick="tickAllSubjectSetPicker()">Select All</button>
+          <button type="button" class="btn btn-primary" onclick="addCatalogSubjectToSet()">+ Add Selected</button>
+        </div>
+      </div>
+      <div style="border:1px solid var(--border-subtle); border-radius:8px; overflow:auto; max-height:280px;">
+        <table class="lifecycle-table" style="margin:0;">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Subject Name</th>
+              <th>Program</th>
+              <th>Year</th>
+              <th>Units</th>
+              <th style="text-align:right;" aria-label="Remove"></th>
+            </tr>
+          </thead>
+          <tbody id="subjectSetItemsBody"></tbody>
+        </table>
+      </div>
+      <div id="subjectSetCount" style="font-size:0.857rem; color:var(--text-secondary); margin-top:6px;"></div>
+    </div>
+    <div class="dialog-foot-compact">
+      <button class="btn btn-outline" onclick="closeSubjectSetModal()">Cancel</button>
+      <button class="btn btn-primary" id="subjectSetSaveBtn" onclick="submitSubjectSet()">Save Set</button>
+    </div>
+  </div>
+</div>

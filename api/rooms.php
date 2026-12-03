@@ -19,15 +19,16 @@ $input = json_decode(file_get_contents('php://input'), true);
 $action = $input['action'] ?? '';
 expectActivity($db, 'rooms', (string)$action, is_array($input) ? $input : []);
 
-$validTypes = ['Lecture', 'Lab', 'Kitchen', 'Bar', 'Special', 'CompLab'];
-
-if ($action === 'add') {
+// The fields add and edit share, checked: [room_id, room_name_number, room_type, floor_level, capacity].
+// A missing or bad value ends the request with its message. needsId: edit also needs the room's id.
+function readRoomFields(array $input, bool $needsId): array {
+    $room_id = (int)($input['room_id'] ?? 0);
     $room_name_number = trim($input['room_name_number'] ?? '');
     $room_type = trim($input['room_type'] ?? '');
     $floor_level = (int)($input['floor_level'] ?? 0);
     $capacity = (int)($input['capacity'] ?? 0);
 
-    if (!$room_name_number || !$room_type || $floor_level < 1 || $capacity < 1) {
+    if (($needsId && !$room_id) || !$room_name_number || !$room_type || $floor_level < 1 || $capacity < 1) {
         jsonResponse(['success' => false, 'message' => 'All fields are required and must have valid positive values'], 400);
     }
     requireFieldLengths(['Room name' => [$room_name_number, 50]]);
@@ -35,9 +36,14 @@ if ($action === 'add') {
     requireIntInRange('Floor', $floor_level, 1, 3);
     requireIntInRange('Capacity', $capacity, 1, 100);
 
-    if (!in_array($room_type, $validTypes)) {
+    if (!in_array($room_type, ['Lecture', 'Lab', 'Kitchen', 'Bar', 'Special', 'CompLab'])) {
         jsonResponse(['success' => false, 'message' => 'Invalid room type'], 400);
     }
+    return [$room_id, $room_name_number, $room_type, $floor_level, $capacity];
+}
+
+if ($action === 'add') {
+    [, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, false);
 
     // Check duplicate room name
     $checkStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ?");
@@ -52,23 +58,7 @@ if ($action === 'add') {
     jsonResponse(['success' => true, 'message' => 'Room added successfully', 'room_id' => $db->lastInsertId()]);
 
 } elseif ($action === 'edit') {
-    $room_id = (int)($input['room_id'] ?? 0);
-    $room_name_number = trim($input['room_name_number'] ?? '');
-    $room_type = trim($input['room_type'] ?? '');
-    $floor_level = (int)($input['floor_level'] ?? 0);
-    $capacity = (int)($input['capacity'] ?? 0);
-
-    if (!$room_id || !$room_name_number || !$room_type || $floor_level < 1 || $capacity < 1) {
-        jsonResponse(['success' => false, 'message' => 'All fields are required and must have valid positive values'], 400);
-    }
-    requireFieldLengths(['Room name' => [$room_name_number, 50]]);
-    requireValidCode('Room name', $room_name_number);
-    requireIntInRange('Floor', $floor_level, 1, 3);
-    requireIntInRange('Capacity', $capacity, 1, 100);
-
-    if (!in_array($room_type, $validTypes)) {
-        jsonResponse(['success' => false, 'message' => 'Invalid room type'], 400);
-    }
+    [$room_id, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, true);
 
     // Verify room exists
     $checkStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_id = ?");

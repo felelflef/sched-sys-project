@@ -98,8 +98,16 @@ window.downloadFacultyImportTemplate = function() {
   downloadTextFile('faculty-import-template.csv', [header, ...examples].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-// Reads the first sheet: the first non-empty row is the header, the rest are faculty. Row numbers match the sheet.
-async function readFacultyFile(file) {
+// An import file must be an Excel or CSV file of at most 2 MB. Returns the problem, or '' when it is fine.
+function importFileProblem(file) {
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return 'Choose an Excel (.xlsx, .xls) or CSV (.csv) file.';
+  if (file.size > 2 * 1024 * 1024) return 'The file is larger than 2 MB. Split it into smaller files.';
+  return '';
+}
+
+// Reads the first sheet: the first non-empty row is the header, the rest are rows to import. Row numbers match the sheet.
+// columns lists [field, header, other header names]; noun names the rows in messages; limit is the most rows at once.
+async function readImportSheet(file, columns, required, noun, limit) {
   await loadSpreadsheetReader();
   const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -112,11 +120,11 @@ async function readFacultyFile(file) {
   const columnOf = {};
   grid[headerIndex].forEach((title, col) => {
     const key = facultyImportHeaderKey(title);
-    const match = FACULTY_IMPORT_COLUMNS.find(([field, header, others]) => facultyImportHeaderKey(header) === key || facultyImportHeaderKey(field) === key || others.includes(key));
+    const match = columns.find(([field, header, others]) => facultyImportHeaderKey(header) === key || facultyImportHeaderKey(field) === key || others.includes(key));
     if (match && columnOf[match[0]] === undefined) columnOf[match[0]] = col;
   });
-  const missing = FACULTY_IMPORT_REQUIRED.filter(field => columnOf[field] === undefined)
-    .map(field => FACULTY_IMPORT_COLUMNS.find(c => c[0] === field)[1]);
+  const missing = required.filter(field => columnOf[field] === undefined)
+    .map(field => columns.find(c => c[0] === field)[1]);
   if (missing.length) {
     throw new Error(`The file is missing these columns: ${missing.join(', ')}. Download the template to see the expected columns.`);
   }
@@ -128,17 +136,17 @@ async function readFacultyFile(file) {
     Object.entries(columnOf).forEach(([field, col]) => { row[field] = String(grid[r][col] ?? '').trim(); });
     rows.push(row);
   }
-  if (!rows.length) throw new Error('The file has a header row but no faculty rows.');
-  if (rows.length > 500) throw new Error(`The file has ${rows.length} faculty rows; import at most 500 at a time.`);
+  if (!rows.length) throw new Error(`The file has a header row but no ${noun} rows.`);
+  if (rows.length > limit) throw new Error(`The file has ${rows.length} ${noun} rows; import at most ${limit.toLocaleString('en-US')} at a time.`);
   return rows;
 }
 
-async function postFacultyImport(mode) {
-  const sendEmail = mode === 'save' && !!document.getElementById('facultyImportSendEmail')?.checked;
-  const res = await fetch('api/users.php', {
+// Sends an import to the server (mode "check" only reports, "save" saves). Returns the server's data, or throws its message.
+async function postImport(url, body) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'import_faculty', mode, rows: facultyImportRows, send_email: sendEmail }),
+    body: JSON.stringify(body),
     quietFailure: true
   });
   const data = await res.json().catch(() => ({}));
@@ -146,24 +154,25 @@ async function postFacultyImport(mode) {
   return data.data;
 }
 
+async function postFacultyImport(mode) {
+  const sendEmail = mode === 'save' && !!document.getElementById('facultyImportSendEmail')?.checked;
+  return postImport('api/users.php', { action: 'import_faculty', mode, rows: facultyImportRows, send_email: sendEmail });
+}
+
 window.handleFacultyImportFile = async function(input) {
   showFacultyImportError('');
   const file = input.files && input.files[0];
   if (!file) return;
-  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
-    showFacultyImportError('Choose an Excel (.xlsx, .xls) or CSV (.csv) file.');
-    input.value = '';
-    return;
-  }
-  if (file.size > 2 * 1024 * 1024) {
-    showFacultyImportError('The file is larger than 2 MB. Split it into smaller files.');
+  const fileProblem = importFileProblem(file);
+  if (fileProblem) {
+    showFacultyImportError(fileProblem);
     input.value = '';
     return;
   }
   const label = document.getElementById('facultyImportFileLabel');
   if (label) label.textContent = `Checking ${file.name}…`;
   try {
-    facultyImportRows = await readFacultyFile(file);
+    facultyImportRows = await readImportSheet(file, FACULTY_IMPORT_COLUMNS, FACULTY_IMPORT_REQUIRED, 'faculty', 500);
     const result = await postFacultyImport('check');
     renderFacultyImportCheck(result, file.name);
     setFacultyImportStep('facultyImportStepCheck');

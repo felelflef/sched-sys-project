@@ -154,13 +154,7 @@ function restoreUserSession() {
       appShell.style.display = 'flex';
     }
 
-    const uNameEl = document.querySelector('.sidebar-footer .user-name');
-    if (uNameEl) uNameEl.textContent = user.name;
-    const avatarEl = document.querySelector('.sidebar-footer .avatar');
-    if (avatarEl) avatarEl.textContent = CURRENT_USER.initials || 'ST';
-
-    const uRoleEl = document.querySelector('.sidebar-footer .user-role');
-    if (uRoleEl) uRoleEl.textContent = roleName(user.role);
+    showSidebarUser();
 
     if (!IS_STANDALONE) refreshCsrfToken();
     startSessionHeartbeat();
@@ -220,7 +214,9 @@ function stopSessionHeartbeat() {
   }
 }
 
-function handleSessionTerminated(noticeText) {
+// Signing out, by choice or because the session ended: the saved session is cleared and the sign-in page shown.
+// clearEmail also empties the email field (signing out by choice).
+function showSignInPage(clearEmail) {
   stopSessionHeartbeat();
 
   document.documentElement.classList.remove('has-active-session');
@@ -240,18 +236,45 @@ function handleSessionTerminated(noticeText) {
     appShell.style.display = 'none';
     loginPage.style.display = 'flex';
     loginPage.classList.remove('hidden');
+    if (clearEmail) document.getElementById('loginEmail').value = '';
     document.getElementById('loginPassword').value = '';
   }
+}
 
-  const prevEmail = CURRENT_USER?.email;
-  CURRENT_USER = null;
-  activeSessionToken = null;
-
-  if (prevEmail) {
+// This tab stops being the account's active one, and nobody is signed in
+function forgetSignedInUser() {
+  if (CURRENT_USER?.email) {
     try {
-      localStorage.removeItem('sti_active_instance_' + prevEmail.toLowerCase());
+      localStorage.removeItem('sti_active_instance_' + CURRENT_USER.email.toLowerCase());
     } catch (e) {}
   }
+  CURRENT_USER = null;
+  activeSessionToken = null;
+}
+
+// Every page that depends on who is signed in is drawn again
+function refreshRoleViews() {
+  try { if (typeof renderGrid === 'function') renderGrid(); } catch (e) { console.warn('renderGrid err:', e); }
+  try { if (typeof renderRoomTable === 'function') renderRoomTable(); } catch (e) {}
+  try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
+  try { if (typeof renderSubjectTable === 'function') renderSubjectTable(); } catch (e) {}
+  try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
+}
+
+// The signed-in person's name, initials and role at the foot of the sidebar
+function showSidebarUser() {
+  const uNameEl = document.querySelector('.sidebar-footer .user-name');
+  if (uNameEl) uNameEl.textContent = CURRENT_USER.name;
+  const avatarEl = document.querySelector('.sidebar-footer .avatar');
+  if (avatarEl) avatarEl.textContent = CURRENT_USER.initials || 'ST';
+
+  const uRoleEl = document.querySelector('.sidebar-footer .user-role');
+  if (uRoleEl) uRoleEl.textContent = roleName(CURRENT_USER.role);
+}
+
+function handleSessionTerminated(noticeText) {
+  showSignInPage(false);
+  forgetSignedInUser();
 
   const errorEl = document.getElementById('loginError');
   const errorMsg = document.getElementById('loginErrorMsg');
@@ -260,11 +283,7 @@ function handleSessionTerminated(noticeText) {
     errorEl.classList.add('show');
   }
 
-  try { if (typeof renderGrid === 'function') renderGrid(); } catch (e) { console.warn('renderGrid err:', e); }
-  try { if (typeof renderRoomTable === 'function') renderRoomTable(); } catch (e) {}
-  try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
-  try { if (typeof renderSubjectTable === 'function') renderSubjectTable(); } catch (e) {}
-  try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
+  refreshRoleViews();
 }
 
 function completeLoginTransition(user, normalizedEmail, sessionToken) {
@@ -272,7 +291,7 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
     name: user.name,
     email: normalizedEmail,
     role: user.role,
-    initials: user.initials || (user.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST')
+    initials: user.initials || nameInitials(user.name)
   };
   activeSessionToken = sessionToken || null;
 
@@ -301,20 +320,10 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
   // Start polling to detect if another instance (e.g. phone) logs in
   startSessionHeartbeat();
 
-  const uNameEl = document.querySelector('.sidebar-footer .user-name');
-  if (uNameEl) uNameEl.textContent = user.name;
-  const avatarEl = document.querySelector('.sidebar-footer .avatar');
-  if (avatarEl) avatarEl.textContent = CURRENT_USER.initials;
-
-  const uRoleEl = document.querySelector('.sidebar-footer .user-role');
-  if (uRoleEl) uRoleEl.textContent = roleName(user.role);
+  showSidebarUser();
 
   // Refresh all role-dependent modules according to CURRENT_USER permissions
-  try { if (typeof renderGrid === 'function') renderGrid(); } catch (e) { console.warn('renderGrid err:', e); }
-  try { if (typeof renderRoomTable === 'function') renderRoomTable(); } catch (e) {}
-  try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
-  try { if (typeof renderSubjectTable === 'function') renderSubjectTable(); } catch (e) {}
-  try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
+  refreshRoleViews();
   try { if (typeof renderSubjectDatalist === 'function') renderSubjectDatalist(); } catch (e) {}
 
   // A new sign-in never opens on a page this role can't use, such as the previous user's User Management
@@ -367,12 +376,11 @@ async function syncUsersFromDB() {
             USERS[existingIdx].roleLabel = roleLabels[u.role] || u.role;
           }
 
-          const initials = fullName.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
           if (!VALID_USERS[email]) {
             VALID_USERS[email] = {
               name: fullName,
               role: u.role,
-              initials: initials
+              initials: nameInitials(fullName)
             };
           }
 
@@ -494,28 +502,7 @@ async function handleLogin() {
 }
 
 window.logoutUser = function() {
-  stopSessionHeartbeat();
-
-  document.documentElement.classList.remove('has-active-session');
-  try {
-    localStorage.removeItem('sti_auth_user');
-    localStorage.removeItem('sti_session_token');
-    localStorage.removeItem('sti_active_page');
-  } catch (e) {}
-  clearCachedSchoolData();
-
-  const menu = document.getElementById('userDropdownMenu');
-  if (menu) menu.style.display = 'none';
-
-  const appShell = document.getElementById('appShell');
-  const loginPage = document.getElementById('loginPage');
-  if (appShell && loginPage) {
-    appShell.style.display = 'none';
-    loginPage.style.display = 'flex';
-    loginPage.classList.remove('hidden');
-    document.getElementById('loginEmail').value = '';
-    document.getElementById('loginPassword').value = '';
-  }
+  showSignInPage(true);
 
   // Invalidate session on server
   try {
@@ -526,18 +513,7 @@ window.logoutUser = function() {
     }).catch(() => {});
   } catch (e) {}
 
-  if (CURRENT_USER?.email) {
-    try {
-      localStorage.removeItem('sti_active_instance_' + CURRENT_USER.email.toLowerCase());
-    } catch (e) {}
-  }
-
   // Reset state and re-render safe defaults
-  CURRENT_USER = null;
-  activeSessionToken = null;
-  try { if (typeof renderGrid === 'function') renderGrid(); } catch (e) { console.warn('renderGrid err:', e); }
-  try { if (typeof renderRoomTable === 'function') renderRoomTable(); } catch (e) {}
-  try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
-  try { if (typeof renderSubjectTable === 'function') renderSubjectTable(); } catch (e) {}
-  try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
+  forgetSignedInUser();
+  refreshRoleViews();
 };

@@ -284,12 +284,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   pdf.text(`STI College Marikina \u00B7 Generated ${new Date().toLocaleDateString('en-PH', { dateStyle: 'medium' })}`, margin, pageH - 5);
 }
 
-// The active term's classes shown on the Master Schedule sheet
-// The classes the Step 7 timetable is showing: a section, a room or a teacher
-function masterSheetClasses() {
-  return gridModeClasses();
-}
-
 // A real PDF of one timetable. If drawing fails, a picture of the sheet is used instead.
 async function saveTimetableSheetPdf(card, label, classes, mode) {
   if (!pdfToolsReady()) {
@@ -320,7 +314,7 @@ function exportTimetablePDF() {
   const menu = document.getElementById('exportDropdownMenu');
   if (menu) menu.style.display = 'none';
 
-  saveTimetableSheetPdf(document.getElementById('sectionTimetableCard'), gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode], masterSheetClasses(), gridMode);
+  saveTimetableSheetPdf(document.getElementById('sectionTimetableCard'), gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode], gridModeClasses(), gridMode);
 }
 
 async function exportTimetablePNG() {
@@ -381,7 +375,7 @@ async function exportAllSectionsBatchPDF() {
     for (let i = 0; i < sections.length; i++) {
       currentSelectedSection = sections[i].code;
       renderGrid();
-      drawTimetablePage(pdf, card, masterSheetClasses(), 'section', i === 0);
+      drawTimetablePage(pdf, card, gridModeClasses(), 'section', i === 0);
     }
     pdf.save(exportFileName('All Section Timetables', 'pdf'));
   } catch (e) {

@@ -1,0 +1,53 @@
+<!-- ══════════════════════════════════════════════
+     MODULE: ACTIVITY LOG (CHANGE HISTORY)
+     ══════════════════════════════════════════════ -->
+<div class="module-page" id="page-activity">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3>Activity Log</h3>
+        <p>Every saved change, with who made it and when. Newest first.</p>
+      </div>
+      <button class="btn btn-outline" onclick="loadActivityLog(true)">Refresh</button>
+    </div>
+    <div class="card-body card-filters">
+      <div class="grid-controls">
+        <div class="filter-group">
+          <label for="activityCategoryFilter">Type:</label>
+          <select id="activityCategoryFilter" onchange="loadActivityLog(true)">
+            <option value="">All changes</option>
+            <option value="Schedule">Schedule</option>
+            <option value="Setup">Term setup</option>
+            <option value="Resources">Rooms, faculty and subjects</option>
+            <option value="Accounts">Accounts</option>
+            <option value="Sign-in">Sign-ins</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="activitySearchInput">Search:</label>
+          <input type="search" id="activitySearchInput" class="form-input filter-search" placeholder="Name, subject, section, room..." oninput="queueActivitySearch()" />
+        </div>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="data-table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:180px;">When</th>
+              <th style="width:200px;">Who</th>
+              <th style="width:110px;">Type</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody id="activityTableBody">
+            <!-- Populated by activity.js -->
+          </tbody>
+        </table>
+      </div>
+      <div style="padding:12px 22px; text-align:center;">
+        <button class="btn btn-outline" id="activityLoadMore" onclick="loadActivityLog(false)" style="display:none;">Load Older Changes</button>
+      </div>
+    </div>
+  </div>
+</div>
