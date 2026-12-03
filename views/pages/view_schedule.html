@@ -1,0 +1,85 @@
+<!-- ══════════════════════════════════════════════
+     MODULE 2: VIEW SCHEDULE (READ-ONLY)
+     ══════════════════════════════════════════════ -->
+<div class="module-page" id="page-viewer">
+  <div class="viewer-controls">
+    <div class="viewer-mode-buttons" role="group" aria-label="View schedule by">
+      <button class="btn btn-primary btn-sm" data-viewer-mode="section" onclick="setViewerMode('section')">Section</button>
+      <button class="btn btn-outline btn-sm" data-viewer-mode="teacher" onclick="setViewerMode('teacher')">Teacher</button>
+      <button class="btn btn-outline btn-sm" data-viewer-mode="room" onclick="setViewerMode('room')">Room</button>
+    </div>
+    <label for="viewerSelect" id="viewerSelectLabel">Section:</label>
+    <select id="viewerSelect" onchange="setViewerSelection(this.value)"></select>
+    <div class="viewer-export-buttons">
+      <button class="btn btn-outline" onclick="exportViewerPdf()">Download PDF</button>
+    </div>
+  </div>
+
+  <div class="card timetable-sheet-card schedule-viewer-sheet">
+    <div class="timetable-sheet-header">
+      <div class="sheet-header-left">
+        <div class="section-badge-program" id="viewerSheetSubtitle"></div>
+        <div class="section-title-large" id="viewerSheetTitle"></div>
+      </div>
+      <div class="sheet-header-right">
+        <div class="sheet-stat-pill">
+          <span class="sheet-stat-label" id="viewerStatLabel1"></span>
+          <span class="sheet-stat-value" id="viewerStatValue1"></span>
+        </div>
+        <div class="sheet-stat-pill">
+          <span class="sheet-stat-label" id="viewerStatLabel2"></span>
+          <span class="sheet-stat-value" id="viewerStatValue2"></span>
+        </div>
+        <div class="sheet-stat-pill adviser-pill">
+          <span class="sheet-stat-label" id="viewerStatLabel3"></span>
+          <span class="sheet-stat-value" id="viewerStatValue3"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="timetable-table-container">
+      <table class="section-spreadsheet-table">
+        <thead>
+          <tr>
+            <th class="time-col-header">TIME</th>
+            <th class="day-col-header">MON</th>
+            <th class="day-col-header">TUE</th>
+            <th class="day-col-header">WED</th>
+            <th class="day-col-header">THU</th>
+            <th class="day-col-header">FRI</th>
+            <th class="day-col-header">SAT</th>
+          </tr>
+        </thead>
+        <tbody id="viewerGridBody"></tbody>
+        <tfoot>
+          <tr class="footer-hours-row">
+            <th class="time-col-footer"># of Hrs</th>
+            <td id="viewerHrs-Mon">0.0 hrs</td>
+            <td id="viewerHrs-Tue">0.0 hrs</td>
+            <td id="viewerHrs-Wed">0.0 hrs</td>
+            <td id="viewerHrs-Thu">0.0 hrs</td>
+            <td id="viewerHrs-Fri">0.0 hrs</td>
+            <td id="viewerHrs-Sat">0.0 hrs</td>
+          </tr>
+          <tr class="footer-weekly-row">
+            <td colspan="7" class="weekly-total-cell">
+              <span>Weekly Schedule Total:</span>
+              <strong id="viewerWeeklyTotal">0.0 hrs / week</strong>
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <!-- Phones: the same week as a list, one day at a time -->
+    <div class="viewer-day-list" id="viewerDayList"></div>
+
+    <div class="timetable-legend-bar">
+      <span class="legend-label">Colored by room:</span>
+      <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>
+      <div class="legend-item"><span class="legend-swatch room-lab"></span> Computer lab</div>
+      <div class="legend-item" title="Kitchen, Bar and Tourism labs"><span class="legend-swatch room-special"></span> Specialized lab</div>
+      <div class="legend-item"><span class="class-ai-badge" style="margin-left:0;">AI</span> Placed by AI</div>
+    </div>
+  </div>
+</div>

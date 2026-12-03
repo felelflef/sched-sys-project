@@ -1,0 +1,45 @@
+<!-- ═══ AI ASSISTANT SIDE PANEL (Master Schedule and View Schedule) ═══ -->
+<aside class="ai-panel" id="aiPanel" role="dialog" aria-labelledby="aiPanelTitle" hidden>
+  <div class="ai-panel-header">
+    <h3 id="aiPanelTitle">AI Assistant</h3>
+    <button class="btn-close" onclick="closeAiPanel()" aria-label="Close">&times;</button>
+  </div>
+  <div class="ai-panel-body">
+    <!-- Interactive Custom Query Prompt Box -->
+    <div class="ai-prompt-container">
+      <div class="ai-prompt-header">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px; height:18px; color:var(--sti-blue);"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        Ask the Scheduling AI
+      </div>
+      <div class="ai-prompt-sub">
+        Ask specific questions about classroom availability, section timetables, or room allocation. <em>Responses are strictly restricted to STI College scheduling data.</em>
+      </div>
+      <form class="ai-prompt-form" id="aiPromptForm" onsubmit="handleAiPromptSubmit(event)">
+        <input type="text" class="ai-prompt-input" id="aiQuestionInput" placeholder="e.g. Which computer labs are available on Wednesday afternoon? or How can we rebalance Floor 2 classrooms?" autocomplete="off" />
+        <button type="submit" class="btn btn-primary btn-sm" id="aiAskBtn">Ask Assistant</button>
+      </form>
+    </div>
+
+    <!-- Analysis Output Panel -->
+    <div class="ai-results-panel" id="aiResultsCard" style="display:none;">
+      <div class="ai-results-header">
+        <div class="row-inline">
+          <span class="ai-dot" style="background:var(--sti-blue);"></span>
+          <strong id="aiQuerySummary" style="font-size:1rem; color:var(--text-primary);">Schedule Analysis</strong>
+        </div>
+        <button class="btn btn-sm btn-secondary" id="aiCopyBtn" onclick="copyAiResponse()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px; height:14px;"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+          Copy Report
+        </button>
+      </div>
+      <div class="ai-loading-box" id="aiLoadingIndicator" style="display:none;">
+        <div class="ai-spinner"></div>
+        <div style="font-size:0.964rem; font-weight:600; color:var(--text-primary);">Analyzing live campus schedules with Google Gemini...</div>
+        <div class="text-hint">Synthesizing classroom inventory, weekly sections, and room logs.</div>
+      </div>
+      <div class="ai-results-body" id="aiResultsContainer">
+        <!-- Rendered markdown results will appear here -->
+      </div>
+    </div>
+  </div>
+</aside>

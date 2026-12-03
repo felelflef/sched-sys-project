@@ -10,7 +10,7 @@ let searchActiveIndex = -1;
 function searchCandidates() {
   const { activeTerm } = getActiveAcademicContext();
   // Sections of the open term and of the term running alongside it (College with SHS)
-  const termIds = [activeTerm.id, ...pairedTermIds(activeTerm.id)];
+  const termIds = [activeTerm.id, ...concurrentTermIds(activeTerm.id)];
   const sections = ACADEMIC_SECTIONS.filter(s => termIds.includes(s.termId)).map(s => ({
     kind: 'section', label: s.code, value: s.code, termId: s.termId,
     detail: s.termId === activeTerm.id ? s.name : `${s.name} · ${termWithLevel(s.termId)}`

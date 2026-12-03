@@ -1,0 +1,37 @@
+<!-- Reassign Faculty: replace a teacher who is leaving, or add a new teacher to an existing schedule (teacher_changes.js) -->
+<div class="modal-overlay" id="teacherChangesModal" style="display:none; z-index:1000;">
+  <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:900px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+    <div class="dialog-head">
+      <h3 class="dialog-title">Reassign Faculty</h3>
+      <button class="btn-close" onclick="closeTeacherChangesModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:16px 24px 20px; overflow:auto;">
+      <div class="report-tabs" role="tablist" aria-label="Kind of reassignment">
+        <button type="button" class="report-tab is-active" role="tab" data-mode="leaving" aria-selected="true" onclick="setTeacherChangeMode('leaving')">Replace a Teacher</button>
+        <button type="button" class="report-tab" role="tab" data-mode="new" aria-selected="false" onclick="setTeacherChangeMode('new')">Add a New Teacher</button>
+      </div>
+      <div id="tcPanelLeaving">
+        <p class="tc-intro">Each of their classes goes to a qualified teacher who is free at the same days, time and room. When nobody is, it moves to the best other time and room; when nothing fits, it comes off the schedule and shows with the missing hours.</p>
+        <div class="tc-controls">
+          <label class="tc-field"><span class="form-label">Teacher who is leaving</span>
+            <select id="tcLeavingTeacher" class="form-input" onchange="fillTeacherChangeReplacements()"></select></label>
+          <label class="tc-field"><span class="form-label">Replace with</span>
+            <select id="tcReplacement" class="form-input" onchange="clearTeacherChangePreview()"></select></label>
+        </div>
+      </div>
+      <div id="tcPanelNew" hidden>
+        <p class="tc-intro">They first get subject hours still missing from the schedule that they can teach. Then they take over classes, at the same times and rooms, from the busiest qualified teachers (nobody goes below their own minimum load) until they reach their minimum load. Add a new teacher first in User Management, and their FCC certificates in Faculty Profiles.</p>
+        <div class="tc-controls">
+          <label class="tc-field"><span class="form-label">New teacher</span>
+            <select id="tcNewTeacher" class="form-input" onchange="clearTeacherChangePreview()"></select></label>
+        </div>
+      </div>
+      <div style="margin-top:12px;"><button type="button" class="btn btn-outline" onclick="previewTeacherChanges()">Find Changes</button></div>
+      <div id="tcPreview" class="tc-preview" aria-live="polite"></div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeTeacherChangesModal()">Cancel</button>
+      <button class="btn btn-primary" id="btnTeacherChangesApply" onclick="applyTeacherChanges()" disabled>Apply Changes</button>
+    </div>
+  </div>
+</div>

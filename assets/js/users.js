@@ -81,14 +81,7 @@ window.openAddUserModal = function() {
     err.textContent = '';
     err.style.display = 'none';
   }
-  const deptSelect = document.getElementById('newUserDept');
-  deptSelect.innerHTML = '';
-  DEPARTMENTS.forEach(dept => {
-    const opt = document.createElement('option');
-    opt.value = dept;
-    opt.textContent = dept;
-    deptSelect.appendChild(opt);
-  });
+  fillDepartmentSelect(document.getElementById('newUserDept'));
   document.getElementById('newUserName').value = '';
   document.getElementById('newUserEmail').value = '';
   document.getElementById('newUserPassword').value = '';
@@ -335,6 +328,23 @@ window.closeEditUserModal = function() {
   if (modal) modal.style.display = 'none';
 };
 
+// Saves a person's name on their account: the first word is the first name, the rest the last name.
+// extra adds other account fields to the same save.
+function saveUserName(email, name, extra = {}) {
+  const nameParts = name.split(' ');
+  fetch('api/users.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'edit_user',
+      email: email,
+      first_name: nameParts[0],
+      last_name: nameParts.slice(1).join(' ') || nameParts[0],
+      ...extra
+    })
+  }).catch(() => {});
+}
+
 window.submitEditUser = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access Denied: Only system administrators are authorized to edit accounts.');
@@ -364,7 +374,7 @@ window.submitEditUser = function() {
   // 2. Update VALID_USERS cache
   if (VALID_USERS[email.toLowerCase()]) {
     VALID_USERS[email.toLowerCase()].name = newName;
-    VALID_USERS[email.toLowerCase()].initials = newName.split(' ').filter(w => w.length > 0).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
+    VALID_USERS[email.toLowerCase()].initials = nameInitials(newName);
   }
 
   // 3. Update MASTER_SCHEDULE_DATA if name changed
@@ -382,19 +392,7 @@ window.submitEditUser = function() {
   }
 
   // Persist to MySQL via API
-  const nameParts = newName.split(' ');
-  const firstName = nameParts[0];
-  const lastName = nameParts.slice(1).join(' ') || nameParts[0];
-  fetch('api/users.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'edit_user',
-      email: email,
-      first_name: firstName,
-      last_name: lastName
-    })
-  }).catch(() => {});
+  saveUserName(email, newName);
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeEditUserModal();

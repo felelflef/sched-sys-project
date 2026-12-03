@@ -114,38 +114,29 @@ $postData = [
     ]
 ];
 
-$model = getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest';
-$url = "https://generativelanguage.googleapis.com/v1beta/models/" . $model . ":generateContent?key=" . urlencode($apiKey);
-
-$ch = curl_init($url);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_POST, true);
-curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($postData));
-curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-curl_setopt($ch, CURLOPT_TIMEOUT, 40);
-curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-// PHP on Windows has no certificate list of its own, so it checks Google's certificate against Windows' list
-if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlError = curl_error($ch);
-
-// Try the backup model if the main one is retired, busy, or times out
-if ($curlError || in_array($httpCode, [404, 429, 500, 503], true)) {
-    $fallbackUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=" . urlencode($apiKey);
-    $ch = curl_init($fallbackUrl);
+// Sends the request to one Gemini model: [response body, HTTP status, connection error].
+// connectTimeout: seconds allowed to connect, or null for curl's own limit.
+function askGeminiModel(string $model, string $apiKey, array $postData, ?int $connectTimeout): array {
+    $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/" . $model . ":generateContent?key=" . urlencode($apiKey));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($postData));
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
     curl_setopt($ch, CURLOPT_TIMEOUT, 40);
+    if ($connectTimeout !== null) curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    // PHP on Windows has no certificate list of its own, so it checks Google's certificate against Windows' list
     if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
     $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
+    return [$response, curl_getinfo($ch, CURLINFO_HTTP_CODE), curl_error($ch)];
+}
+
+$model = getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest';
+[$response, $httpCode, $curlError] = askGeminiModel($model, $apiKey, $postData, 10);
+
+// Try the backup model if the main one is retired, busy, or times out
+if ($curlError || in_array($httpCode, [404, 429, 500, 503], true)) {
+    [$response, $httpCode, $curlError] = askGeminiModel('gemini-3.5-flash', $apiKey, $postData, null);
 }
 
 if ($curlError) {

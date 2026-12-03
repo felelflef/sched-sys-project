@@ -284,7 +284,7 @@ function handleCurriculumCodeInput() {
 // The subject area comes from the Subject Catalog; a subject not in the catalog yet defaults to the first area
 function fillCurriculumAreaSelect(code) {
   const sel = document.getElementById('curricSubjArea');
-  sel.innerHTML = DEPARTMENTS.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+  fillDepartmentSelect(sel);
   sel.value = subjectArea(code) || DEPARTMENTS[0];
 }
 

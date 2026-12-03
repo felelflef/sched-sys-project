@@ -145,9 +145,7 @@ window.submitRoomForm = async function() {
       const updated = { ...room, floor, type, cap };
       const broken = MASTER_SCHEDULE_DATA.filter(c => {
         if (c.room !== origCode) return false;
-        const termId = c.termId || getActiveAcademicContext().activeTerm.id;
-        const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === termId);
-        const subj = sec && curriculumSubjectFor(sec, c.subjectCode, termId);
+        const { sec, subj } = classSectionAndSubject(c);
         return !!(sec && subj && roomFitProblem(updated, subj, sec));
       });
       if (!(await askToUnscheduleBroken(broken, `Change ${origCode}?`, `As a ${type} room with ${cap} seats, ${origCode} no longer fits some of its classes.`))) return;

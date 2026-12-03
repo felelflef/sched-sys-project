@@ -58,71 +58,24 @@ window.downloadCatalogImportTemplate = function() {
   downloadTextFile('subject-catalog-template.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-// Reads the first sheet: the first non-empty row is the header, the rest are subjects. Row numbers match the sheet.
-async function readCatalogFile(file) {
-  await loadSpreadsheetReader();
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  if (!sheet) throw new Error('The file has no sheets.');
-  const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: true });
-  const isBlank = row => !row || row.every(cell => String(cell).trim() === '');
-  const headerIndex = grid.findIndex(row => !isBlank(row));
-  if (headerIndex < 0) throw new Error('The file is empty.');
-
-  const columnOf = {};
-  grid[headerIndex].forEach((title, col) => {
-    const key = facultyImportHeaderKey(title);
-    const match = CATALOG_IMPORT_COLUMNS.find(([field, header, others]) => facultyImportHeaderKey(header) === key || facultyImportHeaderKey(field) === key || others.includes(key));
-    if (match && columnOf[match[0]] === undefined) columnOf[match[0]] = col;
-  });
-  const missing = CATALOG_IMPORT_REQUIRED.filter(field => columnOf[field] === undefined)
-    .map(field => CATALOG_IMPORT_COLUMNS.find(c => c[0] === field)[1]);
-  if (missing.length) {
-    throw new Error(`The file is missing these columns: ${missing.join(', ')}. Download the template to see the expected columns.`);
-  }
-
-  const rows = [];
-  for (let r = headerIndex + 1; r < grid.length; r++) {
-    if (isBlank(grid[r])) continue;
-    const row = { line: r + 1 };
-    Object.entries(columnOf).forEach(([field, col]) => { row[field] = String(grid[r][col] ?? '').trim(); });
-    rows.push(row);
-  }
-  if (!rows.length) throw new Error('The file has a header row but no subject rows.');
-  if (rows.length > 1000) throw new Error(`The file has ${rows.length} subject rows; import at most 1,000 at a time.`);
-  return rows;
-}
-
 async function postCatalogImport(mode) {
-  const res = await fetch('api/schedules.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'import_catalog', mode, rows: catalogImportRows }),
-    quietFailure: true
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.success) throw new Error(data.message || data.error || `The server answered ${res.status}.`);
-  return data.data;
+  return postImport('api/schedules.php', { action: 'import_catalog', mode, rows: catalogImportRows });
 }
 
 window.handleCatalogImportFile = async function(input) {
   showCatalogImportError('');
   const file = input.files && input.files[0];
   if (!file) return;
-  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
-    showCatalogImportError('Choose an Excel (.xlsx, .xls) or CSV (.csv) file.');
-    input.value = '';
-    return;
-  }
-  if (file.size > 2 * 1024 * 1024) {
-    showCatalogImportError('The file is larger than 2 MB. Split it into smaller files.');
+  const fileProblem = importFileProblem(file);
+  if (fileProblem) {
+    showCatalogImportError(fileProblem);
     input.value = '';
     return;
   }
   const label = document.getElementById('catalogImportFileLabel');
   if (label) label.textContent = `Checking ${file.name}…`;
   try {
-    catalogImportRows = await readCatalogFile(file);
+    catalogImportRows = await readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
     renderCatalogImportCheck(await postCatalogImport('check'), file.name);
     setCatalogImportStep('catalogImportStepCheck');
   } catch (e) {

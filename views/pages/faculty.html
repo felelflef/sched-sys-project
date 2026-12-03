@@ -1,0 +1,88 @@
+<!-- ══════════════════════════════════════════════
+     MODULE 4: FACULTY & RESOURCE PROFILING
+     ══════════════════════════════════════════════ -->
+<div class="module-page" id="page-faculty">
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+      <div><div class="stat-value" id="statTotalFaculty">0</div><div class="stat-label">Total Faculty</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+      <div><div class="stat-value" id="statFullTimeFaculty">0</div><div class="stat-label">Full-time</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+      <div><div class="stat-value" id="statPartTimeFaculty">0</div><div class="stat-label">Part-time</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg></div>
+      <div><div class="stat-value" id="statFccCertificates">0</div><div class="stat-label">FCC Certificates</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h3>Faculty Profiles</h3>
+        <p id="facultySummaryText"></p>
+      </div>
+      <div class="card-header-tools">
+        <button class="btn btn-outline" id="btnManageDepts" onclick="openDeptModal()">Manage Departments</button>
+        <button class="btn btn-outline" id="btnManageCerts" onclick="openCertModal()">FCC Certificates</button>
+        <button class="btn btn-outline" id="btnDefaultLoads" onclick="openDefaultLoadsModal()">Default Loads</button>
+        <button class="btn btn-primary" id="btnAddFaculty" onclick="openAddFacultyModal()">+ Add Faculty</button>
+      </div>
+    </div>
+    <div class="card-body card-filters">
+      <div class="grid-controls">
+        <div class="filter-group">
+          <label for="facultyDeptFilter">Department:</label>
+          <select id="facultyDeptFilter">
+            <option value="all">All Departments</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="facultyStatusFilter">Status:</label>
+          <select id="facultyStatusFilter">
+            <option value="all">All Statuses</option>
+            <option value="Full-time">Full-time</option>
+            <option value="Part-time">Part-time</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="facultySortSelect">Sort by:</label>
+          <select id="facultySortSelect" onchange="clearTableSort('facultyTableBody'); renderFacultyCards()">
+            <option value="az">A–Z</option>
+            <option value="za">Z–A</option>
+            <option value="first">First Added</option>
+            <option value="recent">Recently Added</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="facultySearchInput">Search:</label>
+          <input type="search" id="facultySearchInput" class="form-input filter-search" placeholder="Name or email..." oninput="renderFacultyCards()" />
+        </div>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="data-table-wrapper">
+        <table class="data-table" id="facultyTable">
+          <thead>
+            <tr>
+              <th>Teacher</th>
+              <th style="width:140px;">Department</th>
+              <th style="width:110px;">Status</th>
+              <th style="width:110px;">Teaches</th>
+              <th title="Each certificate lets this teacher teach every catalog subject in its areas">FCC Certificates</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="facultyTableBody">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

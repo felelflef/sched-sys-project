@@ -1,0 +1,580 @@
+<!-- ══════════════════════════════════════════════
+     MODULE 1: INTERACTIVE SCHEDULE MANAGEMENT
+     ══════════════════════════════════════════════ -->
+<div class="module-page active" id="page-schedule">
+  <!-- Lifecycle Stepper Navigation -->
+  <div class="schedule-stepper-container">
+    <div class="schedule-stepper">
+      <div class="stepper-step" id="stepBtn-1" onclick="goToScheduleStep(1)">
+        <div class="step-number" id="stepNum-1">1</div>
+        <div class="step-info">
+          <div class="step-label">School Year</div>
+          <div class="step-sub" id="stepSub-1">AY 2026-2027</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step" id="stepBtn-2" onclick="goToScheduleStep(2)">
+        <div class="step-number" id="stepNum-2">2</div>
+        <div class="step-info">
+          <div class="step-label">School Term</div>
+          <div class="step-sub" id="stepSub-2">1st Semester</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step" id="stepBtn-3" onclick="goToScheduleStep(3)">
+        <div class="step-number" id="stepNum-3">3</div>
+        <div class="step-info">
+          <div class="step-label">Load Subjects</div>
+          <div class="step-sub" id="stepSub-3">Curriculum</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step" id="stepBtn-4" onclick="goToScheduleStep(4)">
+        <div class="step-number" id="stepNum-4">4</div>
+        <div class="step-info">
+          <div class="step-label">Create Sections</div>
+          <div class="step-sub" id="stepSub-4">Sections</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step" id="stepBtn-5" onclick="goToScheduleStep(5)">
+        <div class="step-number" id="stepNum-5">5</div>
+        <div class="step-info">
+          <div class="step-label">Rooms &amp; Teachers</div>
+          <div class="step-sub" id="stepSub-5">Who and where</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step" id="stepBtn-6" onclick="goToScheduleStep(6)">
+        <div class="step-number" id="stepNum-6">6</div>
+        <div class="step-info">
+          <div class="step-label">Validate Resources</div>
+          <div class="step-sub" id="stepSub-6">Rooms &amp; Teachers</div>
+        </div>
+      </div>
+      <div class="stepper-divider"></div>
+
+      <div class="stepper-step active" id="stepBtn-7" onclick="goToScheduleStep(7)">
+        <div class="step-number" id="stepNum-7">7</div>
+        <div class="step-info">
+          <div class="step-label">Timetable</div>
+          <div class="step-sub" id="stepSub-7">Master Grid</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-help" id="stepHelp" role="note"></div>
+
+  <!-- ==================== STEP 1: SCHOOL YEAR ==================== -->
+  <div class="step-panel" id="stepPanel-1">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            School Year Management
+          </div>
+          <div class="text-hint-mt3">
+            Define academic school years and specify the currently active academic cycle.
+          </div>
+        </div>
+        <button class="btn btn-primary" onclick="openAddSchoolYearModal()">
+          + Add School Year
+        </button>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="lifecycle-table">
+          <thead>
+            <tr>
+              <th>Academic Year Code</th>
+              <th>Status</th>
+              <th>Terms Configured</th>
+              <th>Created Date</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="schoolYearTableBody">
+            <!-- Populated via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div style="margin-top:20px; display:flex; justify-content:flex-end;">
+        <button class="btn btn-primary" onclick="goToScheduleStep(2)">Next: Step 2, School Term &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 2: SCHOOL TERM ==================== -->
+  <div class="step-panel" id="stepPanel-2">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Academic Terms for
+            <select id="termYearPicker" onchange="changeTermViewYear(this.value)" aria-label="School year to view" style="margin-left:6px;"></select>
+          </div>
+          <div class="text-hint-mt3">
+            Pick the working term by clicking its box. Add, rename or remove College and SHS terms, and set their dates and statuses (Draft, Active, Closed).
+          </div>
+        </div>
+      </div>
+
+      <div id="schoolTermBoxes"><!-- Populated via JS --></div>
+
+      <div class="dialog-actions-spread">
+        <button class="btn btn-outline" onclick="goToScheduleStep(1)">&larr; Back to Step 1</button>
+        <button class="btn btn-primary" onclick="goToScheduleStep(3)">Next: Step 3, Load Subjects &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 3: LOAD SUBJECTS ==================== -->
+  <div class="step-panel" id="stepPanel-3">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            Offered Subjects & Curriculum
+          </div>
+          <div class="text-hint-mt3">
+            Auto-load subjects offered for the semester. Toggle inclusion or add custom course offerings.
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline" onclick="toggleAllSubjectInclusion(true)">Include All</button>
+          <button class="btn btn-outline" onclick="toggleAllSubjectInclusion(false)">Exclude All</button>
+          <button class="btn btn-outline" onclick="openLoadSubjectSetModal()">Load Saved Subjects</button>
+          <button class="btn btn-primary" onclick="openAddCurriculumSubjectModal()">+ Add Subject</button>
+        </div>
+      </div>
+
+      <!-- Filter Bar for Subjects -->
+      <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; background:#F8FAFD; padding:12px; border-radius:8px; border:1px solid var(--border-subtle);">
+        <div class="filter-group">
+          <label>Term:</label>
+          <select id="curriculumTermFilter" onchange="renderSubjectOfferingTable()">
+            <option value="all">All Terms</option>
+            <option value="1" selected>1st Semester</option>
+            <option value="2">2nd Semester</option>
+            <option value="3">Summer</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Program:</label>
+          <select id="curriculumProgFilter" onchange="renderSubjectOfferingTable()">
+            <option value="all">All Programs</option>
+            <option value="BSCS">BSCS</option>
+            <option value="BSIT">BSIT</option>
+            <option value="BSTM">BSTM</option>
+            <option value="HRS">HRS</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label>Year Level:</label>
+          <select id="curriculumYearFilter" onchange="renderSubjectOfferingTable()">
+            <option value="all">All Years</option>
+            <option value="1">1st Year</option>
+            <option value="2">2nd Year</option>
+            <option value="3">3rd Year</option>
+            <option value="4">4th Year</option>
+          </select>
+        </div>
+        <div style="margin-left:auto; display:flex; align-items:center; font-size:0.857rem; font-weight:700; color:var(--text-secondary);" id="subjectOfferingCountLabel">
+          Loading subjects...
+        </div>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table class="lifecycle-table">
+          <thead>
+            <tr>
+              <th style="width:50px; text-align:center;">Include</th>
+              <th>Code</th>
+              <th>Subject Name</th>
+              <th>Area</th>
+              <th>Units</th>
+              <th>Type</th>
+              <th>Lec Hrs</th>
+              <th>Lab Hrs</th>
+              <th>Program</th>
+              <th>Year</th>
+
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="subjectOfferingTableBody">
+            <!-- Populated via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div class="dialog-actions-spread">
+        <button class="btn btn-outline" onclick="goToScheduleStep(2)">&larr; Back to Step 2</button>
+        <button class="btn btn-primary" onclick="goToScheduleStep(4)">Next: Step 4, Create Sections &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 6: VALIDATE RESOURCES ==================== -->
+  <div class="step-panel" id="stepPanel-6">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+            Resource Validation & Readiness Audit
+          </div>
+          <div class="text-hint-mt3">
+            Audit classrooms, specialized labs, and faculty availability against curriculum demand.
+          </div>
+        </div>
+        <div id="readinessStatusBadge">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+
+      <!-- Top KPI Stats for Resources -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; margin-bottom:18px;">
+        <div class="info-panel-flat">
+          <div class="section-caption-plain">Lecture Rooms Available</div>
+          <div class="stat-figure" id="valLecRoomsCount">15 Rooms</div>
+          <div style="font-size:0.857rem; color:#10B981; margin-top:2px;" id="valLecRoomsDetail"></div>
+        </div>
+        <div class="info-panel-flat">
+          <div class="section-caption-plain">Computer & Special Labs</div>
+          <div class="stat-figure" id="valLabRoomsCount">6 Labs</div>
+          <div style="font-size:0.857rem; color:#2563EB; margin-top:2px;" id="valLabRoomsDetail"></div>
+        </div>
+        <div class="info-panel-flat">
+          <div class="section-caption-plain">Faculty Teaching Capacity</div>
+          <div class="stat-figure" id="valFacultyCapacity">72 Units Max</div>
+          <div style="font-size:0.857rem; color:#6B7280; margin-top:2px;" id="valFacultyDetail"></div>
+        </div>
+      </div>
+
+      <!-- Two Column Detailed Audit -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+        <!-- Room Inventory Audit -->
+        <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
+          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
+            <span>Classroom Inventory & Capacity</span>
+            <span class="text-hint">Campus Rooms</span>
+          </div>
+          <div style="max-height:260px; overflow-y:auto;">
+            <table class="lifecycle-table" style="font-size:0.857rem;">
+              <thead>
+                <tr>
+                  <th>Room</th>
+                  <th>Type</th>
+                  <th>Cap</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="valRoomTableBody">
+                <!-- Populated via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Faculty Specialization Audit -->
+        <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
+          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
+            <span>Faculty Availability & Qualifications</span>
+            <span class="text-hint">Load & Certifications</span>
+          </div>
+          <div style="max-height:260px; overflow-y:auto;">
+            <table class="lifecycle-table" style="font-size:0.857rem;">
+              <thead>
+                <tr>
+                  <th>Faculty Name</th>
+                  <th>Specialization</th>
+                  <th>Current Load</th>
+                  <th>Min–Max</th>
+                </tr>
+              </thead>
+              <tbody id="valFacultyTableBody">
+                <!-- Populated via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Readiness Checklist -->
+      <div class="readiness-box" style="margin-top:16px;">
+        <div style="font-weight:800; font-size:0.929rem; color:#1C3664; margin-bottom:6px;">Pre-Scheduling Readiness Checklist</div>
+        <div id="readinessChecklistContainer">
+          <!-- Populated via JS -->
+        </div>
+      </div>
+
+      <div class="dialog-actions-spread">
+        <button class="btn btn-outline" onclick="goToScheduleStep(5)">&larr; Back to Step 5</button>
+        <button class="btn btn-primary" id="btnProceedFromValidate" onclick="goToScheduleStep(7)">Next: Step 7, Timetable &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 4: CREATE SECTIONS ==================== -->
+  <div class="step-panel" id="stepPanel-4">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Academic Sections Configuration
+          </div>
+          <div class="text-hint-mt3">
+            Configure and split academic sections for the semester.
+          </div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline" onclick="openAutoGenerateSectionsModal()">Create Several Sections</button>
+          <button class="btn btn-primary" onclick="openAddSectionModal()">+ Add Section</button>
+        </div>
+      </div>
+
+
+      <!-- Sections Table -->
+      <div style="overflow-x:auto;">
+        <table class="lifecycle-table">
+          <thead>
+            <tr>
+              <th>Section Code</th>
+              <th>Section Name</th>
+              <th>Program</th>
+              <th>Year</th>
+
+              <th>Shift</th>
+              <th>Home Room</th>
+              <th>Adviser</th>
+              <th>Student Count</th>
+              <th>Subjects</th>
+              <th style="text-align:right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="sectionsTableBody">
+            <!-- Populated via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div class="dialog-actions-spread">
+        <button class="btn btn-outline" onclick="goToScheduleStep(3)">&larr; Back to Step 3</button>
+        <button class="btn btn-primary" onclick="goToScheduleStep(5)">Next: Step 5, Rooms &amp; Teachers &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 5: ROOMS & INSTRUCTORS ==================== -->
+  <div class="step-panel" id="stepPanel-5">
+    <div class="lifecycle-card">
+      <div class="lifecycle-card-header">
+        <div>
+          <div class="lifecycle-card-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17"/><circle cx="15" cy="12" r="1"/></svg>
+            Rooms &amp; Teachers
+          </div>
+          <div class="text-hint-mt3">
+            Pick a section, put it in a room and choose who teaches each subject. Anything left on Automatic is picked for you when you generate the timetable.
+          </div>
+        </div>
+      </div>
+      <div id="roomPlanList"><!-- Populated via JS --></div>
+      <div class="dialog-actions-spread">
+        <button class="btn btn-outline" onclick="goToScheduleStep(4)">&larr; Back to Step 4</button>
+        <button class="btn btn-primary" onclick="goToScheduleStep(6)">Next: Step 6, Validate Resources &rarr;</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== STEP 7: SCHEDULE MANAGEMENT & TIMETABLE VIEW ==================== -->
+  <div class="step-panel active" id="stepPanel-7">
+    <!-- What the last Generate produced, shown right after it runs -->
+    <div class="generate-summary" id="generateSummary" role="status" hidden></div>
+
+    <!-- Diagnostics: Unassigned Classes Alert Banner -->
+    <div class="unassigned-banner" id="unassignedBanner">
+      <div class="unassigned-title">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <span>Unassigned Classes & Diagnostic Warning</span>
+      </div>
+      <div style="font-size:0.893rem; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+        <span id="unassignedSummary">These subjects don't have their full weekly hours on the schedule yet:</span>
+        <button type="button" class="btn btn-outline btn-sm" id="unassignedToggle" aria-controls="unassignedList" aria-expanded="true" onclick="toggleUnassignedList()">Hide details</button>
+      </div>
+      <ul class="unassigned-list" id="unassignedList">
+        <!-- Populated if any item unassigned -->
+      </ul>
+    </div>
+
+    <!-- Grid Controls & Toolbar: what to show on the first row, what to do on the second -->
+    <div class="grid-controls">
+      <div class="grid-controls-row">
+      <!-- Show the timetable by section, room or teacher; all three can be edited -->
+      <div class="grid-mode-switch" role="group" aria-label="Show the timetable by">
+        <button type="button" class="btn btn-primary btn-sm" data-grid-mode="section" aria-pressed="true" onclick="setGridMode('section')">Section</button>
+        <button type="button" class="btn btn-outline btn-sm" data-grid-mode="room" aria-pressed="false" onclick="setGridMode('room')">Room</button>
+        <button type="button" class="btn btn-outline btn-sm" data-grid-mode="teacher" aria-pressed="false" onclick="setGridMode('teacher')">Teacher</button>
+      </div>
+      <div id="filterGroupSection" class="filter-group" style="display:flex;">
+        <span id="gridSectionPickers" class="grid-pickers">
+        <label>Program:</label>
+        <select id="programFilter">
+          <option value="all">All Programs</option>
+          <option value="BSCS">BSCS</option>
+          <option value="BSIT">BSIT</option>
+          <option value="BSTM">BSTM</option>
+          <option value="HRS">HRS</option>
+        </select>
+        <label style="margin-left:4px;">Year:</label>
+        <select id="yearFilter">
+          <option value="all">All Years</option>
+          <option value="1">1st Year</option>
+          <option value="2">2nd Year</option>
+          <option value="3">3rd Year</option>
+          <option value="4">4th Year</option>
+        </select>
+        <label style="margin-left:4px;">Section:</label>
+        <select id="sectionSelect" style="min-width:130px;">
+          <!-- Populated dynamically -->
+        </select>
+        <input type="search" id="sectionSearchInput" placeholder="Search section..." aria-label="Search section" oninput="handleSectionSearch(this.value)" style="width:120px; margin-left:6px;" />
+        </span>
+        <span id="gridOtherPicker" class="grid-pickers" hidden>
+          <label for="gridPickSelect" id="gridPickLabel">Room:</label>
+          <select id="gridPickSelect" onchange="setGridSelection(this.value)" style="min-width:180px;"></select>
+        </span>
+        <!-- The school year to look at (only your own view; Step 1 sets it for everyone) -->
+        <select id="masterScheduleSyFilter" onchange="handleActiveYearFilter(this)" aria-label="Academic year to view" title="Academic year to view">
+          <!-- Populated dynamically via JS -->
+        </select>
+      </div>
+      </div>
+
+      <!-- Progress and actions. Less-used actions are under More. -->
+      <div class="grid-controls-row grid-actions-row">
+        <span class="schedule-progress" role="status"><strong id="statAssignedSections">0</strong> of <strong id="statTotalSections">0</strong> sections fully scheduled</span>
+        <div class="grid-actions">
+        <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo Last Change</button>
+        <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo Last Generate</button>
+        <div style="position:relative; display:inline-block;">
+          <button class="btn btn-outline" id="btnExport" onclick="toggleExportMenu(event)" aria-haspopup="true" aria-expanded="false" aria-controls="exportDropdownMenu">
+            More &#9662;
+          </button>
+          <div id="exportDropdownMenu" class="export-dropdown-menu" style="display:none;">
+            <a href="javascript:void(0)" onclick="exportTimetablePDF()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              Download PDF (Landscape)
+            </a>
+            <a href="javascript:void(0)" onclick="exportTimetablePNG()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              Export as PNG (High-Res)
+            </a>
+            <a href="javascript:void(0)" onclick="exportAllSectionsBatchPDF()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              Download All Sections (PDF)
+            </a>
+            <a href="javascript:void(0)" id="btnTeacherChanges" onclick="closeExportMenu(); openTeacherChangesModal()" title="Replace a teacher who is leaving, or add a new teacher, without generating again" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+              Reassign Faculty
+            </a>
+            <a href="javascript:void(0)" id="btnGenerateAi" onclick="closeExportMenu(); openAiDraftModal()" style="display:flex; align-items:center; gap:8px; padding:9px 14px; font-size:0.929rem; color:var(--text-primary); text-decoration:none; border-top:1px solid var(--border-subtle);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+              Generate with AI
+            </a>
+          </div>
+        </div>
+        <button class="btn btn-primary" id="btnGenerate" onclick="openConfirmRegenerateModal()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          Generate
+        </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section Timetable Sheet Card (Spreadsheet-like) -->
+    <div class="card timetable-sheet-card" id="sectionTimetableCard">
+      <!-- Sheet Header -->
+      <div class="timetable-sheet-header">
+        <div class="sheet-header-left">
+          <div class="section-badge-program" id="sheetProgramYear">BS in Information Technology &bull; 1st Year</div>
+          <div class="section-title-large" id="sheetSectionTitle">IT701M</div>
+        </div>
+        <div class="sheet-header-right">
+          <div class="sheet-stat-pill">
+            <span class="sheet-stat-label" id="sheetStatLabel1">Total Units</span>
+            <span class="sheet-stat-value" id="sheetTotalUnits">0</span>
+          </div>
+          <div class="sheet-stat-pill">
+            <span class="sheet-stat-label" id="sheetStatLabel2"># of Students</span>
+            <span class="sheet-stat-value" id="sheetStudentsCount">0</span>
+          </div>
+          <div class="sheet-stat-pill adviser-pill">
+            <span class="sheet-stat-label" id="sheetStatLabel3">Adviser</span>
+            <span class="sheet-stat-value" id="sheetAdviser">&mdash;</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Spreadsheet Grid Container -->
+      <div class="timetable-table-container">
+        <table class="section-spreadsheet-table" id="sectionScheduleTable">
+          <thead>
+            <tr>
+              <th class="time-col-header">TIME</th>
+              <th class="day-col-header">MON</th>
+              <th class="day-col-header">TUE</th>
+              <th class="day-col-header">WED</th>
+              <th class="day-col-header">THU</th>
+              <th class="day-col-header">FRI</th>
+              <th class="day-col-header">SAT</th>
+            </tr>
+          </thead>
+          <tbody id="sectionGridBody">
+            <!-- Populated by JS with tight 30-min rows and merged class cells -->
+          </tbody>
+          <tfoot>
+            <tr class="footer-hours-row">
+              <th class="time-col-footer"># of Hrs</th>
+              <td id="hrs-Mon">0.0 hrs</td>
+              <td id="hrs-Tue">0.0 hrs</td>
+              <td id="hrs-Wed">0.0 hrs</td>
+              <td id="hrs-Thu">0.0 hrs</td>
+              <td id="hrs-Fri">0.0 hrs</td>
+              <td id="hrs-Sat">0.0 hrs</td>
+            </tr>
+            <tr class="footer-weekly-row">
+              <td colspan="7" class="weekly-total-cell">
+                <span>Weekly Schedule Total:</span>
+                <strong id="weeklyTotalHours">0.0 hrs / week</strong>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <!-- Legend Bar -->
+      <div class="timetable-legend-bar">
+        <span class="legend-label">Colored by room:</span>
+        <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>
+        <div class="legend-item"><span class="legend-swatch room-lab"></span> Computer lab</div>
+        <div class="legend-item" title="Kitchen, Bar and Tourism labs"><span class="legend-swatch room-special"></span> Specialized lab</div>
+        <div class="legend-item"><span class="legend-swatch clash"></span> Clash</div>
+        <div class="legend-item"><span class="class-ai-badge" style="margin-left:0;">AI</span> Placed by AI</div>
+        <div class="legend-item"><span class="class-lock-badge" style="margin-left:0;">Locked</span> Kept by Generate</div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,40 @@
+<!-- ══════════════════════════════════════════════
+     MODULE 6: USER MANAGEMENT & SECURITY
+     ══════════════════════════════════════════════ -->
+<div class="module-page" id="page-users">
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-icon blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
+      <div><div class="stat-value" id="activeUsersCount">3</div><div class="stat-label">Active Accounts</div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+      <div><div class="stat-value">4</div><div class="stat-label">Roles Defined</div></div>
+    </div>
+  </div>
+
+  <!-- Users Table -->
+  <div class="card" style="margin-bottom:20px;">
+    <div class="card-header">
+      <div><h3>System Users & Faculty Accounts</h3><p>Admin-controlled account provisioning and access management for teachers and staff</p></div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-outline" id="btnImportFaculty" onclick="openFacultyImportModal()" title="Create or update faculty accounts from an Excel or CSV file">Import / Update from File</button>
+        <button class="btn btn-primary" id="btnAddAccount" onclick="openAddUserModal()">+ Add Account</button>
+      </div>
+    </div>
+    <div class="card-body" style="padding:0;">
+      <div class="data-table-wrapper">
+        <table class="data-table" id="userTable">
+          <thead>
+            <tr><th>User</th><th>Email</th><th>Role</th><th>Employment Status</th><th style="width:130px; text-align:right;">Actions</th></tr>
+          </thead>
+          <tbody id="userTableBody">
+            <!-- Populated dynamically by JS -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+
+</div>
