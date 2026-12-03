@@ -290,15 +290,25 @@ function openLoadSubjectSetModal() {
 
   document.getElementById('loadSubjectSetTarget').innerHTML = `Subjects are added to <strong>${escapeHtml(termLabelFor(loadSubjectSetTermId))}</strong>. Subjects this term already offers are skipped.`;
 
-  const sets = SUBJECT_SETS.slice().sort((a, b) => a.name.localeCompare(b.name));
-  const sel = document.getElementById('loadSubjectSetSelect');
-  sel.innerHTML = sets.length
-    ? sets.map(s => `<option value="${Number(s.id)}">${escapeHtml(s.name)} (${s.items.length} subject${s.items.length === 1 ? '' : 's'})</option>`).join('')
-    : '<option value="">No saved subject sets yet</option>';
-  // Start on a set for the same kind of term, such as "2nd Sem" for a 2nd Sem term
+  // Several sets can be ticked. Sets for the same kind of term start ticked, such as every "... 1st Term" set
+  // for a 1st Term term; sets with no subjects for this term's level (college or SHS) can't be ticked.
   const term = SCHOOL_TERMS.find(t => t.id === loadSubjectSetTermId);
-  const match = term && sets.find(s => s.name.toLowerCase().startsWith(term.termName.toLowerCase()));
-  if (match) sel.value = String(match.id);
+  const termName = term ? term.termName.toLowerCase() : '';
+  const fits = loadSubjectSetFits(loadSubjectSetTermId);
+  const level = termSchoolLevel(loadSubjectSetTermId);
+  const sets = SUBJECT_SETS.slice().sort((a, b) => a.name.localeCompare(b.name));
+  document.getElementById('loadSubjectSetFind').value = '';
+  document.getElementById('loadSubjectSetList').innerHTML = sets.length
+    ? sets.map(s => {
+      const usable = s.items.filter(fits).length;
+      const ticked = usable > 0 && termName !== '' && s.name.toLowerCase().includes(termName);
+      return `<label class="load-set-row" data-name="${escapeHtml(s.name.toLowerCase())}" style="display:flex; gap:8px; align-items:center; padding:5px 8px; margin:0; font-size:0.893rem; ${usable ? 'cursor:pointer;' : 'opacity:0.55;'}">
+        <input type="checkbox" class="load-set-choice" value="${Number(s.id)}" ${usable ? '' : 'disabled'} ${ticked ? 'checked' : ''} onchange="renderLoadSubjectSetPreview()" style="width:16px; height:16px; flex:none;" />
+        <span style="flex:1; min-width:0;">${escapeHtml(s.name)}</span>
+        <span class="text-hint" style="white-space:nowrap;">${usable ? `${usable} subject${usable === 1 ? '' : 's'}` : (level === 'shs' ? 'College only' : 'Senior High only')}</span>
+      </label>`;
+    }).join('')
+    : '<div style="padding:8px; font-size:0.857rem; color:var(--text-secondary);">No saved subject sets yet.</div>';
 
   document.getElementById('btnSaveTermAsSet').style.display =
     canManageSubjectSets() && CURRICULUM_SUBJECTS.some(s => s.termId === loadSubjectSetTermId) ? '' : 'none';
@@ -310,39 +320,72 @@ function closeLoadSubjectSetModal() {
   document.getElementById('loadSubjectSetModal').style.display = 'none';
 }
 
-function selectedLoadSubjectSet() {
-  return SUBJECT_SETS.find(s => s.id === parseInt(document.getElementById('loadSubjectSetSelect').value, 10)) || null;
+// Only subjects for the term's level can be loaded: college programs, or SHS strands
+function loadSubjectSetFits(termId) {
+  const level = termSchoolLevel(termId);
+  return item => LEVEL_PROGRAMS[level].includes(item.program) && LEVEL_YEARS[level].includes(Number(item.year));
 }
 
+// The ticked sets, in the order the list shows them
+function selectedLoadSubjectSets() {
+  return [...document.querySelectorAll('#loadSubjectSetList .load-set-choice:checked')]
+    .map(box => SUBJECT_SETS.find(s => s.id === Number(box.value)))
+    .filter(Boolean);
+}
+
+function filterLoadSubjectSetList() {
+  const find = document.getElementById('loadSubjectSetFind').value.trim().toLowerCase();
+  document.querySelectorAll('#loadSubjectSetList .load-set-row').forEach(row => {
+    row.style.display = row.dataset.name.includes(find) ? 'flex' : 'none';
+  });
+}
+
+const LOAD_SET_NOTE_STYLE = 'padding:8px 12px; font-size:0.857rem; color:var(--text-secondary); border-bottom:1px solid var(--border-subtle);';
+
+// The subjects of every ticked set, under each set's name. A subject in more than one ticked set is listed once.
 function renderLoadSubjectSetPreview() {
   const preview = document.getElementById('loadSubjectSetPreview');
-  const set = selectedLoadSubjectSet();
-  if (!set) {
-    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Academic Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}</div>`;
+  const sets = selectedLoadSubjectSets();
+  document.getElementById('loadSubjectSetSetCount').textContent = sets.length ? `· ${sets.length} ticked` : '';
+  if (sets.length === 0) {
+    preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">${SUBJECT_SETS.length
+      ? 'Tick one or more subject sets above.'
+      : `No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Academic Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}`}</div>`;
     updateLoadSubjectSetSummary();
     return;
   }
   const offered = new Set(CURRICULUM_SUBJECTS.filter(s => s.termId === loadSubjectSetTermId).map(subjectSetKey));
-  // Only subjects for this year's level are offered: college programs, or SHS strands
+  const fits = loadSubjectSetFits(loadSubjectSetTermId);
   const level = termSchoolLevel(loadSubjectSetTermId);
-  const fits = item => LEVEL_PROGRAMS[level].includes(item.program) && LEVEL_YEARS[level].includes(Number(item.year));
-  const otherLevel = set.items.filter(item => !fits(item)).length;
-  const otherLevelNote = otherLevel
-    ? `<div style="padding:8px 12px; font-size:0.857rem; color:var(--text-secondary); background:#F8FAFD;">${otherLevel} subject${otherLevel === 1 ? ' is' : 's are'} for ${level === 'shs' ? 'college' : 'Senior High School'} and ${otherLevel === 1 ? 'is' : 'are'} not shown.</div>`
-    : '';
-  preview.innerHTML = otherLevelNote + set.items.map((item, index) => {
-    if (!fits(item)) return '';
-    const already = offered.has(subjectSetKey(item));
-    return `
+  const listed = new Set();
+  let otherLevel = 0;
+  let repeated = 0;
+  const groups = sets.map(set => {
+    const rows = set.items.map((item, index) => {
+      if (!fits(item)) { otherLevel++; return ''; }
+      const key = subjectSetKey(item);
+      if (listed.has(key)) { repeated++; return ''; }
+      listed.add(key);
+      const already = offered.has(key);
+      return `
       <label style="display:flex; gap:10px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--border-subtle); font-size:0.893rem; margin:0; ${already ? 'opacity:0.55;' : 'cursor:pointer;'}">
-        <input type="checkbox" class="load-set-item" data-index="${index}" ${already ? 'disabled' : 'checked'} onchange="updateLoadSubjectSetSummary()" style="width:16px; height:16px; flex:none;" />
+        <input type="checkbox" class="load-set-item" data-set="${Number(set.id)}" data-index="${index}" ${already ? 'disabled' : 'checked'} onchange="updateLoadSubjectSetSummary()" style="width:16px; height:16px; flex:none;" />
         <span style="font-weight:700; color:var(--accent-primary); min-width:68px;">${escapeHtml(item.code)}</span>
         <span style="flex:1; min-width:0;">${escapeHtml(item.name)}</span>
         <span class="badge" style="background:#F3F4F6; color:#374151; font-size:0.857rem; white-space:nowrap;">${escapeHtml(item.program)} · ${yearLevelLabel(item.year)}</span>
         ${already ? '<span style="font-size:0.857rem; color:var(--text-secondary); white-space:nowrap;">Already in this term</span>' : ''}
-      </label>
-    `;
-  }).join('') || '<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">This set has no subjects.</div>';
+      </label>`;
+    }).join('');
+    const heading = sets.length > 1
+      ? `<div style="position:sticky; top:0; z-index:1; padding:6px 12px; font-size:0.857rem; font-weight:700; background:#EEF3FA; border-bottom:1px solid var(--border-subtle);">${escapeHtml(set.name)}</div>`
+      : '';
+    return heading + (rows || `<div style="${LOAD_SET_NOTE_STYLE}">${set.items.some(fits) ? 'Its subjects are already listed above.' : 'This set has no subjects for this term.'}</div>`);
+  }).join('');
+  const notes = [
+    otherLevel ? `${otherLevel} subject${otherLevel === 1 ? ' is' : 's are'} for ${level === 'shs' ? 'college' : 'Senior High School'} and ${otherLevel === 1 ? 'is' : 'are'} not shown.` : '',
+    repeated ? `${repeated} subject${repeated === 1 ? ' is' : 's are'} in more than one ticked set and ${repeated === 1 ? 'is' : 'are'} listed once.` : ''
+  ].filter(Boolean).map(text => `<div style="${LOAD_SET_NOTE_STYLE} background:#F8FAFD;">${text}</div>`).join('');
+  preview.innerHTML = notes + groups;
   updateLoadSubjectSetSummary();
 }
 
@@ -365,13 +408,17 @@ function tickAllLoadSubjectSet(checked) {
 }
 
 function submitLoadSubjectSet() {
-  const set = selectedLoadSubjectSet();
   const termId = loadSubjectSetTermId;
-  if (!set || !termId) return;
-  const offered = new Set(CURRICULUM_SUBJECTS.filter(s => s.termId === termId).map(subjectSetKey));
+  if (!termId) return;
+  // Each subject once, and none the term already offers
+  const seen = new Set(CURRICULUM_SUBJECTS.filter(s => s.termId === termId).map(subjectSetKey));
   const toAdd = [...document.querySelectorAll('#loadSubjectSetPreview .load-set-item:checked')]
-    .map(b => set.items[Number(b.dataset.index)])
-    .filter(item => item && !offered.has(subjectSetKey(item)));
+    .map(b => SUBJECT_SETS.find(s => s.id === Number(b.dataset.set))?.items[Number(b.dataset.index)])
+    .filter(item => {
+      if (!item || seen.has(subjectSetKey(item))) return false;
+      seen.add(subjectSetKey(item));
+      return true;
+    });
   if (toAdd.length === 0) return;
 
   const term = SCHOOL_TERMS.find(t => t.id === termId);
