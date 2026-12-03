@@ -16,11 +16,16 @@ function updateCurriculumTermFilter() {
   const activeTermChanged = activeTerm && activeTerm.id !== curriculumFilterActiveTermId;
   curriculumFilterActiveTermId = activeTerm ? activeTerm.id : null;
   const currentVal = activeTermChanged ? '' : sel.value;
-  sel.innerHTML = `<option value="all">All Terms</option>` + terms.map(t => `
+  // College and SHS terms of one year share names (both have a Summer), so each level gets its own group
+  const termOption = t => `
     <option value="${t.id}" ${t.id === activeTerm.id ? 'selected' : ''}>
       ${escapeHtml(t.termName)}${t.id === activeTerm.id ? ' (working on)' : ''}${t.isActive ? ' (current)' : ''}
-    </option>
-  `).join('');
+    </option>`;
+  sel.innerHTML = `<option value="all">All Terms</option>` + Object.keys(LEVEL_NAMES)
+    .map(level => [level, terms.filter(t => termSchoolLevel(t.id) === level)])
+    .filter(([, levelTerms]) => levelTerms.length > 0)
+    .map(([level, levelTerms]) => `<optgroup label="${escapeHtml(LEVEL_NAMES[level])}">${levelTerms.map(termOption).join('')}</optgroup>`)
+    .join('');
 
   if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) {
     sel.value = currentVal;

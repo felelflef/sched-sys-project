@@ -176,6 +176,16 @@ ALTER TABLE fcc_certificates ADD COLUMN IF NOT EXISTS subjects_json TEXT NOT NUL
 -- An account given a temporary password (emailed or from a file) must choose its own at its next sign-in
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Each term's published timetable: what faculty see. Editors change the live timetable (schedules) and publish it
+-- here; published_version is the term's schedule_version when it was published.
+CREATE TABLE IF NOT EXISTS schedule_publications (
+    term_id INT PRIMARY KEY REFERENCES school_terms(term_id) ON DELETE CASCADE,
+    published_version INT NOT NULL,
+    published_at TIMESTAMPTZ(0) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_by VARCHAR(101) NOT NULL,
+    schedule_json TEXT NOT NULL
+);
+
 -- The subjects each teacher is allowed to teach
 CREATE TABLE IF NOT EXISTS faculty_qualifications (
     user_id INT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

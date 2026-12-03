@@ -7,7 +7,7 @@
     </div>
     <div class="modal-grid" style="padding:20px 24px;">
       <div class="modal-full" id="addUserError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
-      <p class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); margin-bottom:14px;">Only the Head/Admin can create accounts.</p>
+      <p class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); margin-bottom:14px;">Only the Academic Head/Admin can create accounts.</p>
       <div class="form-group" style="margin-bottom:14px;">
         <label class="form-label">Full Name</label>
         <input type="text" id="newUserName" class="form-input" placeholder="e.g. Prof. Maria Santos" />
@@ -31,7 +31,7 @@
         <select id="newUserRole" class="form-input" onchange="updateNewUserRoleFields()">
           <option value="faculty" selected>Faculty</option>
           <option value="program-head">Program Head/Assistant Principal</option>
-          <option value="admin">Head/Admin</option>
+          <option value="admin">Academic Head/Admin</option>
         </select>
         <span id="newUserRoleHint" class="field-hint"></span>
       </div>

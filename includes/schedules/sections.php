@@ -229,7 +229,7 @@ if ($action === 'auto_generate_sections') {
             if (!$offers($prog, $yr)) continue;
             for ($i = 0; $i < $sec_count; $i++) {
                 $letter = $letters[$i] ?? (string)($i + 1);
-                // SHS sections read like TOPER11-A; college sections keep the IT101M pattern
+                // SHS sections read like HTTO11-A; college sections keep the IT101M pattern
                 $prefix = sectionCodePrefix((string)$prog);
                 if ((int)$yr >= 11) {
                     $code = "{$prefix}{$yr}-{$letter}";

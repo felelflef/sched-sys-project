@@ -145,7 +145,7 @@ function applySchoolLevelOptions() {
   // Saved subject sets are shared by every year, so they list both levels
   const setProgram = document.getElementById('subjectSetProgram');
   if (setProgram && !setProgram.querySelector('optgroup')) {
-    setProgram.innerHTML = Object.keys(LEVEL_PROGRAMS).map(lv => `<optgroup label="${LEVEL_NAMES[lv]}">${LEVEL_PROGRAMS[lv].map(p => `<option value="${p}">${p}</option>`).join('')}</optgroup>`).join('');
+    setProgram.innerHTML = Object.keys(LEVEL_PROGRAMS).map(lv => `<optgroup label="${LEVEL_NAMES[lv]}">${LEVEL_PROGRAMS[lv].map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</optgroup>`).join('');
   }
   const setYear = document.getElementById('subjectSetYear');
   if (setYear && !setYear.querySelector('optgroup')) {

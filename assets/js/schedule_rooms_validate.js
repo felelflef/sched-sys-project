@@ -67,7 +67,8 @@ function roomPlanPickerHtml(sections, current) {
   </div>`;
 }
 
-function roomPlanSections() {
+// The active term's sections, by code
+function activeTermSections() {
   const { activeTerm } = getActiveAcademicContext();
   return ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -78,7 +79,7 @@ window.selectRoomPlanSection = function(code) {
 };
 
 window.stepRoomPlanSection = function(delta) {
-  const sections = roomPlanSections();
+  const sections = activeTermSections();
   const current = sections.findIndex(s => s.code === roomPlanSelection[getActiveAcademicContext().activeTerm.id]);
   const next = sections[Math.max(0, Math.min(sections.length - 1, current + delta))];
   if (next) selectRoomPlanSection(next.code);
@@ -90,7 +91,7 @@ function renderRoomPlan() {
   const { activeTerm } = getActiveAcademicContext();
   const level = termSchoolLevel(activeTerm.id);
   const canEdit = canManageData();
-  const sections = roomPlanSections();
+  const sections = activeTermSections();
   if (sections.length === 0) {
     box.innerHTML = '<p class="term-empty">No sections yet. Create them in Step 4 first.</p>';
     return;
@@ -229,14 +230,14 @@ function evaluateResourceReadiness() {
     checks.push({
       status: 'critical',
       title: 'Missing Room Type: Commercial Kitchen Lab',
-      desc: `HRS and CUART subjects need the culinary kitchen lab for ${culinarySubjects.length} course(s), but NO kitchen lab is registered!`
+      desc: `HRS and HTCUA subjects need the culinary kitchen lab for ${culinarySubjects.length} course(s), but NO kitchen lab is registered!`
     });
     criticalReasons.push(`Missing Commercial Kitchen Lab for ${culinarySubjects.length} culinary courses.`);
   } else if (tourismSubjects.length > 0 && tourismRooms.length === 0) {
     checks.push({
       status: 'warning',
       title: 'No Tourism Lab: Computer Labs Used',
-      desc: `No Tourism Lab is registered, so the lab hours of ${tourismSubjects.length} BSTM, TEM or TOPER course(s) are held in the computer labs.`
+      desc: `No Tourism Lab is registered, so the lab hours of ${tourismSubjects.length} BSTM or HTTO course(s) are held in the computer labs.`
     });
   } else {
     checks.push({

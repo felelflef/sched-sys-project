@@ -4,11 +4,13 @@
    - Replace a Teacher (one who is leaving): each of their classes goes to a qualified teacher who is free at the same days, time and
      room (the replacement chosen, if any, is tried first). When nobody is, the class moves to the best other time
      and room with any qualified teacher; when nothing fits, it comes off the schedule and shows with the missing hours.
-   - Add a New Teacher: they first get subject hours still missing from the schedule that they can teach, then take
+   - Add a Teacher: they first get subject hours still missing from the schedule that they can teach, then take
      over classes, at the same times and rooms, from the busiest qualified teachers (never taking anyone below their
-     own minimum load) until they reach their minimum load.
-   Nothing changes until Apply. Apply is one change: the server checks it like any other save (clashes, loads), and
-   Undo Last Change takes it back. A section's subject moves as a whole when it can, so it keeps one teacher.
+     own minimum load, and never a class whose teacher was chosen in Rooms & Teachers) until they reach the units
+     asked for (their minimum load unless changed). Each change can be left out before Apply.
+   Every change keeps Generate's break rule (no more than 6 hours of classes without a free hour); healthy days are
+   preferred. Nothing changes until Apply. Apply is one change: the server checks it like any other save (clashes,
+   loads), and Undo Last Change takes it back. A section's subject moves as a whole when it can, so it keeps one teacher.
    ═══════════════════════════════════════════════════ */
 
 let teacherChangeMode = 'leaving';
@@ -43,11 +45,31 @@ function teacherChangeContext(work) {
     },
     unitsOf: classes => classes.reduce((sum, c) => sum + classUnits(c), 0),
     canTeach: (fac, code) => isFacultyQualified(fac, code) && facultyTeachesLevel(fac, level),
-    // Free for every meeting: no other class of theirs then (here or in a term running alongside), within a part-timer's hours
-    isFree: (name, meetings) => meetings.every(m =>
-      !work.some(c => c.instructor === name && c.id !== m.id && overlaps(c, m))
-      && !others.some(c => c.instructor === name && overlaps(c, m))
-      && !facultyAvailabilityProblem(name, m.day, m.startTime, m.endTime))
+    // Free for every meeting: no other class of theirs then (here or in a term running alongside), within a
+    // part-timer's hours, and never more than 6 hours of classes without a free hour (as Generate keeps)
+    isFree(name, meetings) {
+      return meetings.every(m =>
+        !work.some(c => c.instructor === name && c.id !== m.id && overlaps(c, m))
+        && !others.some(c => c.instructor === name && overlaps(c, m))
+        && !facultyAvailabilityProblem(name, m.day, m.startTime, m.endTime))
+        && this.dayRules(name, meetings, false);
+    },
+    // The break rule for every meeting; with healthy, also Generate's healthy day (6 hours, 3 in a row, lunch)
+    dayRules(name, meetings, healthy) {
+      const moving = new Set(meetings.map(m => m.id).filter(Boolean));
+      return meetings.every(m => {
+        const mine = [...work.filter(c => c.instructor === name && c.day === m.day && !moving.has(c.id)), ...meetings.filter(x => x !== m && x.day === m.day)];
+        const alongside = others.filter(c => c.instructor === name && c.day === m.day);
+        const blocks = [...mine, ...alongside].map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
+        const start = timeToMinutes(m.startTime);
+        const end = timeToMinutes(m.endTime);
+        if (!teacherGetsBreakIn(blocks, start, end)) return false;
+        if (!healthy) return true;
+        const byTerm = {};
+        alongside.forEach(c => { byTerm[c.termId] = (byTerm[c.termId] || 0) + classMinutes(c); });
+        return isHealthyTeacherDay(blocks, start, end, mine.reduce((sum, c) => sum + classMinutes(c), 0) + Math.max(0, ...Object.values(byTerm)));
+      });
+    }
   };
 }
 
@@ -169,35 +191,49 @@ function planTeacherLeaving(leaving, replacementName) {
   return { mode: 'leaving', teacher: leaving.name, work, rows, summary, changed: rows.some(r => r.kind !== 'kept') };
 }
 
-/* ─── Add a New Teacher ─── */
-function planNewTeacher(fac) {
+/* ─── Add a Teacher ─── */
+// target: the units to reach (their minimum load when not given), never above their maximum. Each row keeps its own
+// change (added classes, or the classes taken over) so rows can be left out; leaving rows out only frees time and
+// units, so the rest still fits.
+function planNewTeacher(fac, target = null) {
   const work = activeTermClasses().map(c => ({ ...c }));
   const ctx = teacherChangeContext(work);
   const max = facultyMaxUnits(fac);
   const min = facultyMinUnits(fac);
+  const goal = Math.min(max, target === null || !(target > 0) ? min : target);
   const startLoad = ctx.load(fac.name);
+  const under = () => ctx.load(fac.name) < goal - 0.001;
   const rows = [];
 
   // 1. Subject hours still missing from the schedule that they can teach, placed at the best free time and room
+  // (a healthy day for them first, then any time that keeps the break rule)
   for (const sec of ACADEMIC_SECTIONS.filter(s => s.termId === ctx.activeTerm.id)) {
     for (const p of sectionSubjectProgress(sec)) {
+      if (!under()) break;
       const missing = p.requiredMinutes - p.scheduledMinutes;
       if (missing <= 0 || !ctx.canTeach(fac, p.subject.code)) continue;
       const meetings = ctx.level === 'shs' ? splitIntoMeetings(missing) : splitIntoPairMeetings(missing);
-      const option = recommendPlacements({ sec, subj: p.subject, part: p.part, meetings, classes: work, onlyTeacher: fac.name, limit: 1 })[0];
+      const find = healthy => recommendPlacements({ sec, subj: p.subject, part: p.part, meetings, classes: work, onlyTeacher: fac.name, limit: 1,
+        teacherOk: (name, ms) => ctx.dayRules(name, ms, healthy) })[0];
+      const option = find(true) || find(false);
       if (!option) continue;
       const added = teacherChangeNewClasses(option, sec, p.subject, ctx.activeTerm.id);
       work.push(...added);
       ctx.changed();
-      rows.push({ kind: 'gap', label: `${sec.code} · ${p.label}`, when: teacherChangeWhen(added), result: 'Hours that were missing from the schedule' });
+      rows.push({ kind: 'gap', label: `${sec.code} · ${p.label}`, when: teacherChangeWhen(added), result: 'Hours that were missing from the schedule', added });
     }
   }
 
-  // 2. Classes taken over at the same days, times and rooms, from the busiest qualified teachers, until the new
-  // teacher reaches their minimum load. A teacher over their maximum gives first; nobody goes below their minimum.
-  for (let guard = 0; ctx.load(fac.name) < min - 0.001 && guard < 200; guard++) {
+  // 2. Classes taken over at the same days, times and rooms, from the busiest qualified teachers, until the teacher
+  // reaches the units asked for. A teacher over their maximum gives first, then classes that keep a healthy day;
+  // nobody goes below their minimum, and a teacher chosen for a section's subject in Rooms & Teachers keeps it.
+  for (let guard = 0; under() && guard < 200; guard++) {
     const choices = teacherChangeGroups(work.filter(c => c.instructor && c.instructor !== fac.name && !c.locked))
       .filter(g => ctx.canTeach(fac, g[0].subjectCode))
+      .filter(g => {
+        const chosen = sectionChosenTeacher(teacherChangeSubject(g[0]).sec, g[0].subjectCode);
+        return !chosen || chosen.name !== g[0].instructor;
+      })
       .map(g => {
         const owner = FACULTY.find(f => f.name === g[0].instructor);
         const ownerLoad = ctx.load(g[0].instructor);
@@ -205,7 +241,8 @@ function planNewTeacher(fac) {
         return { g, owner, ownerLoad, units, over: owner ? ownerLoad - facultyMaxUnits(owner) : 0, spare: owner ? ownerLoad - units - facultyMinUnits(owner) : ownerLoad };
       })
       .filter(x => x.spare >= -0.001 && ctx.load(fac.name) + x.units <= max + 0.001 && ctx.isFree(fac.name, x.g))
-      .sort((a, b) => (b.over > 0.001) - (a.over > 0.001) || b.ownerLoad - a.ownerLoad || b.units - a.units);
+      .map(x => ({ ...x, healthy: ctx.dayRules(fac.name, x.g, true) }))
+      .sort((a, b) => (b.over > 0.001) - (a.over > 0.001) || b.healthy - a.healthy || b.ownerLoad - a.ownerLoad || b.units - a.units);
     const pick = choices[0];
     if (!pick) break;
     const before = pick.g.map(c => ({ ...c }));
@@ -213,19 +250,29 @@ function planNewTeacher(fac) {
     pick.g.forEach(c => { c.instructor = fac.name; });
     ctx.changed();
     rows.push({ kind: 'takeover', label: teacherChangeLabel(before), when: teacherChangeWhen(before),
-      result: `Taken over from ${from} (${formatUnits(pick.ownerLoad)} → ${formatUnits(ctx.load(from))} units)` });
+      result: `Taken over from ${from} (${formatUnits(pick.ownerLoad)} → ${formatUnits(ctx.load(from))} units)`, ids: before.map(c => c.id), units: pick.units });
   }
 
   const endLoad = ctx.load(fac.name);
-  const range = `minimum ${formatUnits(min)}, maximum ${formatUnits(max)}`;
+  const range = `asked for ${formatUnits(goal)}; minimum ${formatUnits(min)}, maximum ${formatUnits(max)}`;
   const summary = !fac.certificates || fac.certificates.length === 0
     ? `${fac.name} has no FCC certificate, so they can't be given classes yet. Add one in Faculty Profiles first.`
     : rows.length === 0
-      ? (startLoad >= min - 0.001 ? `${fac.name} already has ${formatUnits(startLoad)} units (${range}), and no missing hours fit them.`
+      ? (startLoad >= goal - 0.001 ? `${fac.name} already has ${formatUnits(startLoad)} units (${range}). Ask for more units to give them more classes.`
         : `No class fits ${fac.name}: no missing hours they can teach, and no qualified teacher can spare a class at a time they are free.`)
       : `${fac.name}: ${formatUnits(startLoad)} → ${formatUnits(endLoad)} units (${range}).`
-        + (endLoad < min - 0.001 ? ' Still under their minimum: no more classes fit their certificates, free times and the other teachers\' minimum loads.' : '');
+        + (endLoad < goal - 0.001 ? ' Still short of the units asked for: no more classes fit their certificates, free times and the other teachers\' minimum loads.' : '');
   return { mode: 'new', teacher: fac.name, work, rows, summary, changed: rows.length > 0 };
+}
+
+// The open term's classes with only the chosen rows of an Add a Teacher plan
+function newTeacherWork(plan, rows) {
+  const work = activeTermClasses().map(c => ({ ...c }));
+  rows.forEach(r => {
+    if (r.kind === 'gap') work.push(...r.added.map(c => ({ ...c })));
+    else work.forEach(c => { if (r.ids.includes(c.id)) c.instructor = plan.teacher; });
+  });
+  return work;
 }
 
 /* ─── The dialog ─── */
@@ -248,7 +295,20 @@ function fillTeacherChangeSelects() {
   const levelTeachers = FACULTY.filter(f => facultyTeachesLevel(f, level)).sort((a, b) => load(a) - load(b) || byName(a, b));
   document.getElementById('tcNewTeacher').innerHTML = teacherChangeOptions(levelTeachers,
     f => `${f.name} (${formatUnits(load(f))} of ${formatUnits(facultyMinUnits(f))}–${formatUnits(facultyMaxUnits(f))} units)`);
+  fillTeacherChangeTarget();
 }
+
+// The units field starts at the chosen teacher's minimum load and can go up to their maximum
+window.fillTeacherChangeTarget = function() {
+  const fac = FACULTY.find(f => f.name === document.getElementById('tcNewTeacher').value);
+  const field = document.getElementById('tcTargetUnits');
+  if (fac) {
+    field.max = String(facultyMaxUnits(fac));
+    field.value = String(formatUnits(Math.min(facultyMinUnits(fac), facultyMaxUnits(fac))));
+  }
+  document.getElementById('tcTargetHint').textContent = fac ? `Minimum ${formatUnits(facultyMinUnits(fac))}, maximum ${formatUnits(facultyMaxUnits(fac))}` : '';
+  clearTeacherChangePreview();
+};
 
 window.fillTeacherChangeReplacements = function() {
   const { activeTerm } = getActiveAcademicContext();
@@ -277,16 +337,41 @@ window.clearTeacherChangePreview = function() {
   document.getElementById('btnTeacherChangesApply').disabled = true;
 };
 
-window.openTeacherChangesModal = function() {
+// mode and teacherName open it ready for one teacher (Faculty Profiles' "Give Classes" opens Add a Teacher)
+window.openTeacherChangesModal = function(mode = null, teacherName = '') {
   if (!canEditSchedule()) return;
   fillTeacherChangeSelects();
-  setTeacherChangeMode(teacherChangeMode);
+  setTeacherChangeMode(mode || teacherChangeMode);
+  const select = document.getElementById(teacherChangeMode === 'new' ? 'tcNewTeacher' : 'tcLeavingTeacher');
+  if (teacherName && [...select.options].some(o => o.value === teacherName)) {
+    select.value = teacherName;
+    if (teacherChangeMode === 'new') fillTeacherChangeTarget(); else fillTeacherChangeReplacements();
+  }
   document.getElementById('teacherChangesModal').style.display = 'flex';
 };
 
 window.closeTeacherChangesModal = function() {
   document.getElementById('teacherChangesModal').style.display = 'none';
   teacherChangePlan = null;
+};
+
+// Rows of an Add a Teacher plan that are ticked (all of them for Replace a Teacher)
+function chosenTeacherChangeRows(plan) {
+  if (plan.mode !== 'new') return plan.rows;
+  const boxes = [...document.querySelectorAll('#tcPreview input[data-tc-row]')];
+  return plan.rows.filter((r, i) => !boxes[i] || boxes[i].checked);
+}
+
+window.updateTeacherChangeChoice = function() {
+  const plan = teacherChangePlan;
+  if (!plan) return;
+  const rows = chosenTeacherChangeRows(plan);
+  document.getElementById('btnTeacherChangesApply').disabled = !plan.changed || rows.length === 0;
+  const note = document.getElementById('tcChoiceNote');
+  if (note && plan.mode === 'new') {
+    const ctx = teacherChangeContext(newTeacherWork(plan, rows));
+    note.textContent = `${rows.length} of ${plan.rows.length} changes ticked: ${plan.teacher} would have ${formatUnits(ctx.load(plan.teacher))} units.`;
+  }
 };
 
 window.previewTeacherChanges = function() {
@@ -300,16 +385,17 @@ window.previewTeacherChanges = function() {
   const signature = teacherChangeSignature();
   teacherChangePlan = teacherChangeMode === 'leaving'
     ? planTeacherLeaving(fac, document.getElementById('tcReplacement').value)
-    : planNewTeacher(fac);
+    : planNewTeacher(fac, parseFloat(document.getElementById('tcTargetUnits').value));
   teacherChangePlan.signature = signature;
+  const pick = teacherChangeMode === 'new';
   const tone = { same: 'tc-ok', gap: 'tc-ok', takeover: 'tc-ok', moved: 'tc-moved', off: 'tc-off', kept: 'tc-off' };
   box.innerHTML = `<p class="tc-summary">${escapeHtml(teacherChangePlan.summary)}</p>`
     + (teacherChangePlan.rows.length ? `
       <div class="data-table-wrapper"><table class="data-table">
-        <thead><tr><th>Class</th><th>${teacherChangeMode === 'leaving' ? 'Now' : 'Days, time and room'}</th><th>${teacherChangeMode === 'leaving' ? 'After the change' : 'Where it comes from'}</th></tr></thead>
-        <tbody>${teacherChangePlan.rows.map(r => `<tr><td>${escapeHtml(r.label)}</td><td>${escapeHtml(r.when)}</td><td class="${tone[r.kind] || ''}">${escapeHtml(r.result)}</td></tr>`).join('')}</tbody>
-      </table></div>` : '');
-  document.getElementById('btnTeacherChangesApply').disabled = !teacherChangePlan.changed;
+        <thead><tr>${pick ? '<th style="width:1%;" aria-label="Include"></th>' : ''}<th>Class</th><th>${pick ? 'Days, time and room' : 'Now'}</th><th>${pick ? 'Where it comes from' : 'After the change'}</th></tr></thead>
+        <tbody>${teacherChangePlan.rows.map((r, i) => `<tr>${pick ? `<td><input type="checkbox" data-tc-row="${i}" checked onchange="updateTeacherChangeChoice()" aria-label="Include ${escapeHtml(r.label)}"></td>` : ''}<td>${escapeHtml(r.label)}</td><td>${escapeHtml(r.when)}</td><td class="${tone[r.kind] || ''}">${escapeHtml(r.result)}</td></tr>`).join('')}</tbody>
+      </table></div>${pick ? '<p id="tcChoiceNote" class="rec-hint" style="margin-top:8px;"></p>' : ''}` : '');
+  updateTeacherChangeChoice();
 };
 
 // Puts the previewed change on the timetable as one change, saved and checked by the server like any other
@@ -318,16 +404,22 @@ window.applyTeacherChanges = function() {
   if (!plan || !plan.changed || !canEditSchedule()) return;
   if (plan.signature !== teacherChangeSignature()) {
     clearTeacherChangePreview();
-    alert('The schedule changed since this preview was made. Press Find again to see the changes for the schedule as it is now.');
+    alert('The schedule changed since this preview was made. Press Find Changes again to see the changes for the schedule as it is now.');
     return;
   }
+  const rows = chosenTeacherChangeRows(plan);
+  if (rows.length === 0) return;
+  const work = plan.mode === 'new' ? newTeacherWork(plan, rows) : plan.work;
+  const summary = plan.mode === 'new' && rows.length < plan.rows.length
+    ? `${plan.teacher}: ${rows.length} of ${plan.rows.length} changes applied, now ${formatUnits(teacherChangeContext(work).load(plan.teacher))} units.`
+    : plan.summary;
   const { activeTerm } = getActiveAcademicContext();
-  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.termId && c.termId !== activeTerm.id).concat(plan.work);
+  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.termId && c.termId !== activeTerm.id).concat(work);
   queueScheduleSave();
   saveStateToStorage();
   renderGrid();
   updateScheduleStats();
   if (typeof queueUnassignedBannerRefresh === 'function') queueUnassignedBannerRefresh();
   closeTeacherChangesModal();
-  alert(`Faculty reassigned. ${plan.summary}\n\nUndo Last Change takes it back.`);
+  alert(`Faculty reassigned. ${summary}\n\nUndo Last Change takes it back.`);
 };

@@ -224,6 +224,8 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             return ['Schedule', ($byAi ? 'Applied an AI-drafted schedule for ' : 'Generated the schedule for ') . activityTerm($db, $in['term_id'] ?? 0) . ' (' . activityCount(count($items), 'class') . ')'];
         case 'schedules:bulk_save_schedules': return ['Schedule', 'Saved timetable changes for ' . activityTerm($db, $in['term_id'] ?? 0)];
         case 'schedules:restore_schedule': return ['Schedule', 'Undid the last generate for ' . activityTerm($db, $in['term_id'] ?? 0)];
+        case 'schedules:publish_schedule': return ['Schedule', 'Published the timetable of ' . activityTerm($db, $in['term_id'] ?? 0)];
+        case 'schedules:discard_unpublished': return ['Schedule', 'Discarded the unpublished changes to ' . activityTerm($db, $in['term_id'] ?? 0)];
     }
     return null;
 }

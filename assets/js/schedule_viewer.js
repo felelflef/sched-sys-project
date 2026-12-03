@@ -62,7 +62,9 @@ function renderScheduleViewer() {
 
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  const termLabel = `${activeTerm.termName} ${activeSy.yearCode}`;
+  // Faculty see the published copy, so say when it was published
+  const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
+  const termLabel = `${activeTerm.termName} ${activeSy.yearCode}` + (publication ? ` • Published ${publishedAtLabel(publication)}` : '');
   const termClasses = MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === activeTerm.id);
 
   // A teacher first sees their own timetable; after that, their own choice is kept

@@ -268,7 +268,7 @@ function loadAvailability(PDO $db): array {
 // Managing scheduling data is for the System Administrator and Program Heads
 function requireAdminRole(): void {
     if (!in_array($_SESSION['role'] ?? '', ['admin', 'program-head'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Only the Head/Admin or a Program Head/Assistant Principal can do this.'], 403);
+        jsonResponse(['success' => false, 'message' => 'Only the Academic Head/Admin or a Program Head/Assistant Principal can do this.'], 403);
     }
 }
 
@@ -313,7 +313,7 @@ function requireProgramFitsTerm(PDO $db, int $termId, string $program, int $year
     }
 }
 
-/** A section code prefix: BSIT -> IT, HRS -> HRS, IT-MAWD -> IT-MAWD (codes allow only letters, numbers, spaces and hyphens). */
+/** A section code prefix: BSIT -> IT, HRS -> HRS, ICT-SCPT -> ICT-SCPT, B&E -> BE (codes allow only letters, numbers, spaces and hyphens). */
 function sectionCodePrefix(string $program): string {
     return str_starts_with($program, 'BS') ? substr($program, 2) : preg_replace('/[^A-Za-z0-9\-]/', '', $program);
 }
@@ -361,4 +361,60 @@ function insertScheduleRows(PDO $db, array $rows): void {
     foreach ($rows as $row) {
         $ins->execute(array_pad(array_slice($row, 0, 11), 11, 0));
     }
+}
+
+/* ─── Published timetables ───
+ * Editors change a term's live timetable (schedules); faculty see the copy last published (schedule_publications).
+ * A term has unpublished changes while its schedule_version is past the published_version. */
+
+/** A term's live classes as the app loads them, with room and teacher names: what gets published. */
+function termScheduleRows(PDO $db, int $termId): array {
+    $find = $db->prepare("SELECT s.*, c.room_name_number, CONCAT(u.first_name, ' ', u.last_name) AS faculty_name
+        FROM schedules s JOIN classrooms c ON s.room_id = c.room_id JOIN users u ON s.faculty_id = u.user_id
+        WHERE s.term_id = ? ORDER BY s.day_of_week, s.start_time");
+    $find->execute([$termId]);
+    return $find->fetchAll();
+}
+
+/** The classes last published for a term, or null when it was never published. */
+function publishedScheduleRows(PDO $db, int $termId): ?array {
+    $find = $db->prepare("SELECT schedule_json FROM schedule_publications WHERE term_id = ?");
+    $find->execute([$termId]);
+    $json = $find->fetchColumn();
+    return $json === false ? null : (json_decode((string)$json, true) ?: []);
+}
+
+/** Publishes a term's live timetable as it is now. Returns the classes published before (null if none) and now. */
+function publishTermSchedule(PDO $db, int $termId, string $by): array {
+    $before = publishedScheduleRows($db, $termId);
+    $rows = termScheduleRows($db, $termId);
+    $db->prepare("INSERT INTO schedule_publications (term_id, published_version, published_at, published_by, schedule_json)
+            SELECT term_id, schedule_version, NOW(), ?, ? FROM school_terms WHERE term_id = ?
+        ON CONFLICT (term_id) DO UPDATE SET published_version = EXCLUDED.published_version, published_at = EXCLUDED.published_at,
+            published_by = EXCLUDED.published_by, schedule_json = EXCLUDED.schedule_json")->execute([$by, json_encode($rows), $termId]);
+    return [$before, $rows];
+}
+
+/**
+ * How two versions of a term's classes differ: classes added and removed, and the teachers whose classes changed
+ * (faculty_id => name). A class is its subject, section, day, time, room and teacher.
+ */
+function scheduleDifference(array $before, array $after): array {
+    $sig = fn(array $r) => implode('|', [(int)$r['faculty_id'], $r['subject_code'], $r['section_name'], $r['day_of_week'],
+        substr((string)$r['start_time'], 0, 5), substr((string)$r['end_time'], 0, 5), (int)$r['room_id']]);
+    $count = [];
+    $names = [];
+    foreach ($before as $r) { $count[$sig($r)] = ($count[$sig($r)] ?? 0) - 1; $names[(int)$r['faculty_id']] = $r['faculty_name'] ?? ''; }
+    foreach ($after as $r) { $count[$sig($r)] = ($count[$sig($r)] ?? 0) + 1; $names[(int)$r['faculty_id']] = $r['faculty_name'] ?? ''; }
+    $added = 0;
+    $removed = 0;
+    $teachers = [];
+    foreach ($count as $key => $n) {
+        if ($n === 0) continue;
+        $n > 0 ? $added += $n : $removed -= $n;
+        $id = (int)strtok($key, '|');
+        $teachers[$id] = $names[$id] ?? '';
+    }
+    asort($teachers);
+    return ['added' => $added, 'removed' => $removed, 'teachers' => $teachers];
 }

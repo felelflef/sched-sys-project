@@ -148,27 +148,43 @@ function firstIncompleteStep() {
   return null;
 }
 
+// Why a step can't be opened yet, or '' when it can. Sections need Steps 1-3; Rooms & Teachers needs sections;
+// the timetable needs no critical shortages. The stepper greys these steps out and refuses clicks on them.
+function stepLockReason(step) {
+  if (step === 4 || step === 5) {
+    const incomplete = firstIncompleteStep();
+    return incomplete && incomplete.step < step ? `Locked: finish Step ${incomplete.step} first` : '';
+  }
+  if (step === 7) return evaluateResourceReadiness().hasCritical ? 'Locked: resolve the critical teacher and room shortages in Step 6 first' : '';
+  return '';
+}
+
 function updateStepLocks() {
-  const incomplete = firstIncompleteStep();
-  const hasCritical = evaluateResourceReadiness().hasCritical;
-  // Sections need Steps 1-3; Rooms & Teachers needs sections; the timetable needs no critical shortages
-  const lockReason = {
-    4: incomplete && incomplete.step < 4 ? `Locked: finish Step ${incomplete.step} first` : '',
-    5: incomplete && incomplete.step < 5 ? `Locked: finish Step ${incomplete.step} first` : '',
-    7: hasCritical ? 'Locked: resolve the critical teacher and room shortages in Step 6 first' : ''
-  };
   [4, 5, 7].forEach(step => {
     const btn = document.getElementById(`stepBtn-${step}`);
     if (!btn) return;
-    const locked = !!lockReason[step];
-    btn.classList.toggle('locked', locked);
-    if (locked) {
-      btn.title = lockReason[step];
+    const reason = stepLockReason(step);
+    btn.classList.toggle('locked', !!reason);
+    btn.setAttribute('aria-disabled', String(!!reason));
+    if (reason) {
+      btn.title = reason;
     } else {
       btn.removeAttribute('title');
     }
   });
 }
+
+// A click on a step in the stepper bar: a locked step says why and stays closed
+window.clickScheduleStep = function(stepNumber) {
+  const reason = canEditSchedule() ? stepLockReason(stepNumber) : '';
+  if (reason) {
+    const incomplete = firstIncompleteStep();
+    const detail = incomplete && (stepNumber !== 7 || incomplete.step === 6) ? `\n\n• ${incomplete.reason}` : '';
+    alert(`${reason.replace(/^Locked: (.)/, (_, c) => c.toUpperCase())}.${detail}`);
+    return;
+  }
+  goToScheduleStep(stepNumber);
+};
 
 function goToScheduleStep(stepNumber) {
   stepNumber = parseInt(stepNumber, 10);

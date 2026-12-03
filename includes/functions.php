@@ -14,14 +14,14 @@ set_exception_handler(function (Throwable $e): void {
 require_once __DIR__ . '/activity.php';
 
 // The three roles as people see them (the same names as ROLE_NAMES in assets/js/state.js). Saved values never change.
-const ROLE_NAMES = ['admin' => 'Head/Admin', 'program-head' => 'Program Head/Assistant Principal', 'faculty' => 'Faculty'];
+const ROLE_NAMES = ['admin' => 'Academic Head/Admin', 'program-head' => 'Program Head/Assistant Principal', 'faculty' => 'Faculty'];
 function roleName(string $role): string {
     return ROLE_NAMES[$role] ?? ROLE_NAMES['faculty'];
 }
 
 // STI's programs. College programs use Years 1-4 (HRS is a 2-year program); SHS strands use Grades 11-12.
-const TERTIARY_PROGRAMS = ['BSCS', 'BSIT', 'BSTM', 'HRS', 'TEM'];
-const SHS_STRANDS = ['IT-MAWD', 'CUART', 'TOPER'];
+const TERTIARY_PROGRAMS = ['BSCS', 'BSIT', 'BSTM', 'HRS'];
+const SHS_STRANDS = ['HTCUA', 'HTTO', 'ASSH', 'B&E', 'ICT-SCPT'];
 const VALID_PROGRAMS = [...TERTIARY_PROGRAMS, ...SHS_STRANDS];
 // Programs shorter than their level's usual years
 const PROGRAM_YEARS = ['HRS' => [1, 2]];

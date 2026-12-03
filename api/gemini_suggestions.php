@@ -53,6 +53,16 @@ try {
     // The term the person is working on, or the school's current term
     $stmtSched->execute([(int)($input['term_id'] ?? 0)]);
     $schedules = $stmtSched->fetchAll();
+    // Faculty only see a term's published timetable, so the assistant answers them from that copy
+    if (($_SESSION['role'] ?? '') === 'faculty') {
+        $published = $db->prepare("SELECT schedule_json FROM schedule_publications
+            WHERE term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))");
+        $published->execute([(int)($input['term_id'] ?? 0)]);
+        $schedules = array_map(function ($c) {
+            [$first, $last] = array_pad(explode(' ', (string)($c['faculty_name'] ?? ''), 2), 2, '');
+            return $c + ['first_name' => $first, 'last_name' => $last];
+        }, json_decode((string)$published->fetchColumn(), true) ?: []);
+    }
 
     foreach ($schedules as $sched) {
         $schedText .= "Room {$sched['room_name_number']} | Day: {$sched['day_of_week']} | Time: {$sched['start_time']}-{$sched['end_time']} | Subject: {$sched['subject_code']} | Section: {$sched['section_name']} | Faculty: {$sched['first_name']} {$sched['last_name']}\n";
@@ -75,7 +85,7 @@ CAMPUS ROOM DIRECTORY:
 " . (!empty($roomsText) ? $roomsText : "15 Lecture Rooms (LR-101 to LR-306), 4 Computer Labs (CL-101 to CL-104), Kitchen Lab, Tourism Lab.") . "
 
 CURRENT MASTER SCHEDULES:
-" . (!empty($schedText) ? $schedText : "Schedules across BSCS, BSIT, BSTM, HRS and TEM college sections and IT-MAWD, CUART and TOPER senior high sections.") . "
+" . (!empty($schedText) ? $schedText : "Schedules across BSCS, BSIT, BSTM and HRS college sections and HTCUA, HTTO, ASSH, B&E and ICT-SCPT senior high sections.") . "
 
 STRICT DOMAIN GUARDRAILS:
 1. You are an expert AI dedicated EXCLUSIVELY to STI College classroom scheduling, room space utilization, faculty timetable assignments, conflict detection, and academic scheduling logistics.

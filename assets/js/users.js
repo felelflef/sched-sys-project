@@ -529,7 +529,7 @@ window.promptDeleteUser = function(email) {
   // Deleting an account also deletes its classes, so they must be reassigned first
   const classCount = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name).length;
   if (!IS_STANDALONE && classCount > 0) {
-    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > More > Reassign Faculty > Replace a Teacher.`);
+    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > More > Reassign or Add Faculty > Replace a Teacher.`);
     return;
   }
 

@@ -106,3 +106,94 @@ if ($action === 'restore_schedule') {
         jsonResponse(['success' => false, 'message' => 'Could not restore the schedule. No changes were made.'], 500);
     }
 }
+
+// ─── Publishing: faculty see the published copy of a term's timetable ───
+if ($action === 'publish_schedule' || $action === 'discard_unpublished') {
+    if (($_SESSION['role'] ?? '') !== 'admin') {
+        jsonResponse(['success' => false, 'error' => 'Only the Academic Head/Admin can publish a timetable or discard its unpublished changes.'], 403);
+    }
+    $term_id = (int)($input['term_id'] ?? 0);
+    requireTermExists($db, $term_id);
+    $termLabel = activityTerm($db, $term_id);
+}
+
+if ($action === 'publish_schedule') {
+    $by = trim(($_SESSION['first_name'] ?? '') . ' ' . ($_SESSION['last_name'] ?? ''));
+    $db->beginTransaction();
+    try {
+        // Holds the term while it is copied, so a save can't land halfway
+        lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
+        [$before, $after] = publishTermSchedule($db, $term_id, $by);
+        $db->commit();
+    } catch (Exception $e) {
+        $db->rollBack();
+        error_log('schedules.php publish: ' . $e->getMessage());
+        jsonResponse(['success' => false, 'error' => 'Could not publish the timetable. Nothing was changed.'], 500);
+    }
+    $difference = scheduleDifference($before ?? [], $after);
+    $changed = $difference['teachers'];
+    setActivitySummary("Published the timetable of {$termLabel} (" . activityCount(count($after), 'class') . '; '
+        . ($before === null ? 'first publish' : activityCount(count($changed), 'teacher') . ' with changes') . ')');
+
+    // Each teacher whose classes changed can be told by email, with their classes as published now
+    $emailed = 0;
+    $emailErrors = [];
+    require_once __DIR__ . '/../mailer.php';
+    if (!empty($input['notify']) && $changed && mailConfigured()) {
+        $marks = implode(',', array_fill(0, count($changed), '?'));
+        $people = $db->prepare("SELECT user_id, first_name, last_name, email FROM users WHERE user_id IN ({$marks})");
+        $people->execute(array_keys($changed));
+        [$smtp, $openError] = smtpOpen();
+        if (!$smtp) {
+            $emailErrors[] = $openError;
+        } else {
+            foreach ($people->fetchAll() as $p) {
+                $theirs = array_values(array_filter($after, fn($c) => (int)$c['faculty_id'] === (int)$p['user_id']));
+                [$subject, $body] = timetableChangedEmail($p['first_name'], $termLabel, $theirs);
+                $error = smtpSendMessage($smtp, $p['email'], trim("{$p['first_name']} {$p['last_name']}"), $subject, $body);
+                if ($error === null) $emailed++; else $emailErrors[] = "{$p['email']}: {$error}";
+            }
+            smtpClose($smtp);
+        }
+    }
+    jsonResponse(['success' => true, 'data' => [
+        'classes' => count($after),
+        'teachersChanged' => array_values(array_filter($changed)),
+        'emailed' => $emailed,
+        'emailErrors' => $emailErrors,
+        'mailConfigured' => mailConfigured()
+    ]]);
+}
+
+// Puts the live timetable back to the published copy (rooms and teachers must still exist and qualify)
+if ($action === 'discard_unpublished') {
+    $published = publishedScheduleRows($db, $term_id);
+    if ($published === null) {
+        jsonResponse(['success' => false, 'error' => "{$termLabel} has never been published, so there is nothing to go back to."], 404);
+    }
+    $roomIds = array_flip($db->query("SELECT room_id FROM classrooms")->fetchAll(PDO::FETCH_COLUMN));
+    $userIds = array_flip($db->query("SELECT user_id FROM users")->fetchAll(PDO::FETCH_COLUMN));
+    $rows = [];
+    foreach ($published as $r) {
+        if (!isset($roomIds[$r['room_id']]) || !isset($userIds[$r['faculty_id']])) {
+            jsonResponse(['success' => false, 'error' => "The published timetable can't be brought back because the room or teacher of {$r['section_name']} {$r['subject_code']} no longer exists."], 409);
+        }
+        $rows[] = [$term_id, (int)$r['room_id'], (int)$r['faculty_id'], $r['subject_code'], $r['subject_category'], $r['section_name'], $r['day_of_week'], $r['start_time'], $r['end_time'], (int)$r['ai_generated'], (int)($r['is_locked'] ?? 0)];
+    }
+    $db->beginTransaction();
+    try {
+        lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
+        saveScheduleSnapshot($db, $term_id); // Undo Last Generate can bring the discarded changes back
+        $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL")->execute([$term_id]);
+        insertScheduleRows($db, $rows);
+        bumpScheduleVersion($db, $term_id);
+        // The live timetable matches the published one again
+        $db->prepare("UPDATE schedule_publications SET published_version = (SELECT schedule_version FROM school_terms WHERE term_id = ?) WHERE term_id = ?")->execute([$term_id, $term_id]);
+        $db->commit();
+    } catch (Exception $e) {
+        $db->rollBack();
+        error_log('schedules.php discard: ' . $e->getMessage());
+        jsonResponse(['success' => false, 'error' => 'Could not discard the changes. Nothing was changed.'], 500);
+    }
+    jsonResponse(['success' => true, 'data' => ['classes' => count($rows)]]);
+}
