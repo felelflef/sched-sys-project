@@ -5,8 +5,9 @@
 // the school day: classes run from 6:30 AM to 7:00 PM at the latest (the server checks the same: SCHOOL_DAY_START/END)
 const CLASS_DAY_START = 6 * 60 + 30;
 const CLASS_DAY_END = 19 * 60;
-// matches the server's SHIFT_WINDOWS, in minutes from midnight: AM 6:30 AM-1:00 PM, midshift 10:00 AM-4:00 PM, PM 1:00-7:00 PM
-const SHIFT_WINDOWS = { AM: [CLASS_DAY_START, 780], MIDSHIFT: [600, 960], PM: [780, CLASS_DAY_END] };
+// matches the server's SHIFT_WINDOWS, in minutes from midnight. every shift is 8.5 hours: AM 6:30 AM-3:00 PM,
+// midshift 8:30 AM-5:00 PM, PM 10:30 AM-7:00 PM
+const SHIFT_WINDOWS = { AM: [CLASS_DAY_START, 900], MIDSHIFT: [510, 1020], PM: [630, CLASS_DAY_END] };
 
 // generated classes finish by 7:00 PM
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;

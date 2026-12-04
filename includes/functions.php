@@ -30,10 +30,11 @@ const TEACHING_LEVELS = ['tertiary', 'shs', 'mixed'];
 // the school day: classes run from 6:30 AM to 7:00 PM at the latest (the browser checks the same in schedule/rules.js)
 const SCHOOL_DAY_START = '06:30:00';
 const SCHOOL_DAY_END = '19:00:00';
+// each section shift is 8.5 hours: AM 6:30 AM-3:00 PM, midshift 8:30 AM-5:00 PM, PM 10:30 AM-7:00 PM
 const SHIFT_WINDOWS = [
-    'AM' => ['06:30:00', '13:00:00'],
-    'MIDSHIFT' => ['10:00:00', '16:00:00'],
-    'PM' => ['13:00:00', '19:00:00'],
+    'AM' => ['06:30:00', '15:00:00'],
+    'MIDSHIFT' => ['08:30:00', '17:00:00'],
+    'PM' => ['10:30:00', '19:00:00'],
 ];
 
 function rejectInput(string $message): void {
