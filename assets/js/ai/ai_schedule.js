@@ -53,7 +53,7 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   if (!/^\d{2}:\d{2}$/.test(raw.start || '') || !/^\d{2}:\d{2}$/.test(raw.end || '')) return 'Invalid time';
   const start = timeToMinutes(raw.start);
   const end = timeToMinutes(raw.end);
-  if (start < 7 * 60 || end > 19 * 60 || end - start < 60 || end - start > 240) return 'Time is outside school hours or an invalid length';
+  if (start < CLASS_DAY_START || end > CLASS_DAY_END || end - start < 60 || end - start > 240) return 'Time is outside school hours or an invalid length';
 
   if (facultyAvailabilityProblem(raw.teacher, raw.day, raw.start, raw.end)) return 'Teacher is not available at that time';
 

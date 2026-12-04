@@ -27,12 +27,13 @@ const VALID_PROGRAMS = [...TERTIARY_PROGRAMS, ...SHS_STRANDS];
 const PROGRAM_YEARS = ['HRS' => [1, 2]];
 const SCHOOL_LEVELS = ['tertiary', 'shs'];
 const TEACHING_LEVELS = ['tertiary', 'shs', 'mixed'];
-const SCHOOL_DAY_START = '07:00:00';
-const SCHOOL_DAY_END = '20:30:00';
+// the school day: classes run from 6:30 AM to 7:00 PM at the latest (the browser checks the same in schedule/rules.js)
+const SCHOOL_DAY_START = '06:30:00';
+const SCHOOL_DAY_END = '19:00:00';
 const SHIFT_WINDOWS = [
-    'AM' => ['07:00:00', '13:00:00'],
+    'AM' => ['06:30:00', '13:00:00'],
     'MIDSHIFT' => ['10:00:00', '16:00:00'],
-    'PM' => ['13:00:00', '20:30:00'],
+    'PM' => ['13:00:00', '19:00:00'],
 ];
 
 function rejectInput(string $message): void {

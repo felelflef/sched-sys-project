@@ -163,9 +163,9 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     boxRight = boxX - 3;
   });
 
-  // rows every 30 minutes, from 7:00 AM to the last class (at least until noon)
+  // rows every 30 minutes, from 7:00 AM (or the first class, if earlier) to the last class (at least until noon)
   const times = classes.flatMap(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
-  const dayStart = Math.min(CLASS_DAY_START, times.length ? Math.floor(Math.min(...times) / 30) * 30 : CLASS_DAY_START);
+  const dayStart = Math.min(NORMAL_DAY_START_MINUTE, times.length ? Math.floor(Math.min(...times) / 30) * 30 : NORMAL_DAY_START_MINUTE);
   const dayEnd = Math.max(12 * 60, times.length ? Math.ceil(Math.max(...times) / 30) * 30 : 12 * 60);
   const slots = Math.max(1, (dayEnd - dayStart) / 30);
   const top = margin + 18;

@@ -2,8 +2,8 @@
 
 const AVAILABILITY_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // part-time hours must sit inside the school day (the server checks the same) and last at least an hour
-const AVAILABILITY_EARLIEST = '07:00';
-const AVAILABILITY_LATEST = '20:30';
+const AVAILABILITY_EARLIEST = '06:30';
+const AVAILABILITY_LATEST = '19:00';
 
 // draws the availability picker: days and one from-to time range
 function renderAvailabilityPicker(prefix, status, days = [], shifts = []) {
@@ -43,7 +43,7 @@ function readAvailabilityPicker(prefix) {
 function availabilityFormProblem(name, status, picked) {
   if (status !== 'Part-time') return null;
   if (!picked.days.length || !picked.from || !picked.to) return 'Choose at least one day and the available hours (From and To) for a part-time teacher.';
-  if (picked.from < AVAILABILITY_EARLIEST || picked.to > AVAILABILITY_LATEST) return 'Available hours must be between 7:00 AM and 8:30 PM.';
+  if (picked.from < AVAILABILITY_EARLIEST || picked.to > AVAILABILITY_LATEST) return 'Available hours must be between 6:30 AM and 7:00 PM.';
   if (timeToMinutes(picked.to) - timeToMinutes(picked.from) < 60) return 'The available hours must end at least 1 hour after they start.';
   // classes outside the new availability are handled by facultyChangeImpact, which asks before unscheduling them
   return null;

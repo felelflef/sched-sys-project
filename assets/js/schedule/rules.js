@@ -2,12 +2,17 @@
 // checks shared across the master schedule.
 
 // faculty qualification & department eligibility conflict checker
-// matches the server's SHIFT_WINDOWS, in minutes from midnight
-const SHIFT_WINDOWS = { AM: [420, 780], MIDSHIFT: [600, 960], PM: [780, 1230] };
+// the school day: classes run from 6:30 AM to 7:00 PM at the latest (the server checks the same: SCHOOL_DAY_START/END)
+const CLASS_DAY_START = 6 * 60 + 30;
+const CLASS_DAY_END = 19 * 60;
+// matches the server's SHIFT_WINDOWS, in minutes from midnight: AM 6:30 AM-1:00 PM, midshift 10:00 AM-4:00 PM, PM 1:00-7:00 PM
+const SHIFT_WINDOWS = { AM: [CLASS_DAY_START, 780], MIDSHIFT: [600, 960], PM: [780, CLASS_DAY_END] };
 
 // generated classes finish by 7:00 PM
-const LAST_GENERATED_MINUTE = 19 * 60;
-// college classes keep to 7:00 AM-5:00 PM; generate uses 5:00-7:00 PM only when nothing fits earlier
+const LAST_GENERATED_MINUTE = CLASS_DAY_END;
+// college classes keep to 5:00 PM; generate uses 5:00-7:00 PM only when nothing fits earlier. a room's normal day,
+// for the room use reports, is 7:00 AM-5:00 PM
+const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
 // each room in use should hold 48 to 60 class hours a week (monday to saturday, 7:00 AM-5:00 PM is 60 hours)
 const ROOM_WEEK_TARGET_HOURS = [48, 60];
@@ -254,10 +259,6 @@ function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
   return false;
 }
 
-// a part-time teacher with no days or shifts set has no limit yet
-const CLASS_DAY_START = 7 * 60;
-const CLASS_DAY_END = 20 * 60 + 30;
-
 // the curriculum subject a class teaches, for its section's program and year in that term
 function curriculumSubjectFor(sec, subjectCode, termId) {
   const code = (subjectCode || '').toUpperCase();
@@ -321,7 +322,7 @@ function placementProblem(cls, ignoreId = null) {
   const start = timeToMinutes(cls.startTime);
   const end = timeToMinutes(cls.endTime);
   if (start < CLASS_DAY_START || end > CLASS_DAY_END) {
-    return `Classes must be between 7:00 AM and 8:30 PM. This one would run ${formatTime12(cls.startTime)} to ${formatTime12(cls.endTime)}.`;
+    return `Classes must be between 6:30 AM and 7:00 PM. This one would run ${formatTime12(cls.startTime)} to ${formatTime12(cls.endTime)}.`;
   }
   const sec = ACADEMIC_SECTIONS.find(s => s.code === cls.section && s.termId === termId);
   if (!sec) return `Section ${cls.section} doesn't exist in this term.`;

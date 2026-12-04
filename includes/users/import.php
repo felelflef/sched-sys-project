@@ -89,7 +89,7 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
         } elseif ($from !== null && $to !== null) {
             $window = availabilityWindow("{$from}-{$to}");
             if ($window === null || $window[0] < SCHOOL_DAY_START || $window[1] > SCHOOL_DAY_END || strtotime("1970-01-01 {$window[1]}") - strtotime("1970-01-01 {$window[0]}") < 3600) {
-                $errors[] = 'Available hours must be between 7:00 AM and 8:30 PM and at least 1 hour long';
+                $errors[] = 'Available hours must be between 6:30 AM and 7:00 PM and at least 1 hour long';
             } else {
                 $shifts = ["{$from}-{$to}"];
             }

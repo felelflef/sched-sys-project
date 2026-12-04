@@ -175,9 +175,9 @@ function openEditClassScheduleModal(classId) {
 
   if (title) title.textContent = 'Edit Class Schedule';
 
-  // standard collegiate time options (30 min steps 7:00 AM - 8:30 PM)
+  // time options every 30 minutes through the school day (6:30 AM - 7:00 PM)
   const timeOptions = [];
-  for (let m = 7 * 60; m <= 20 * 60 + 30; m += 30) {
+  for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
     const tStr = minutesToTime(m);
     timeOptions.push({ value: tStr, label: formatTime12(tStr) });
   }
@@ -454,10 +454,10 @@ function openManualSlotModal(day, timeStr) {
 
   // target time & duration (default 1.5 hrs)
   const startMin = timeToMinutes(timeStr);
-  const endTimeStr = minutesToTime(Math.min(20 * 60 + 30, startMin + 90));
+  const endTimeStr = minutesToTime(Math.min(CLASS_DAY_END, startMin + 90));
 
   const timeOptions = [];
-  for (let m = 7 * 60; m <= 20 * 60 + 30; m += 30) {
+  for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
     const value = minutesToTime(m);
     timeOptions.push(`<option value="${value}">${formatTime12(value)}</option>`);
   }
