@@ -179,8 +179,8 @@ function classPartTag(item) {
 function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   // auto-trim used range: calculate earliest start & latest end
-  let minMinutes = 7 * 60; // 07:00
-  let maxMinutes = 19 * 60; // 19:00
+  let minMinutes = CLASS_DAY_START; // 6:30 AM
+  let maxMinutes = CLASS_DAY_END; // 7:00 PM
 
   if (filteredClasses.length > 0) {
     let earliest = 24 * 60;
@@ -193,8 +193,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
     });
 
     // round down to closest 30 min boundary, with 30 min buffer
-    minMinutes = Math.max(7 * 60, Math.floor((earliest - 30) / 30) * 30);
-    maxMinutes = Math.min(21 * 60, Math.ceil((latest + 30) / 30) * 30);
+    minMinutes = Math.max(CLASS_DAY_START, Math.floor((earliest - 30) / 30) * 30);
+    maxMinutes = Math.min(CLASS_DAY_END, Math.ceil((latest + 30) / 30) * 30);
   }
 
   // generate 30-min time slots within used range

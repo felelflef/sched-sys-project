@@ -109,7 +109,7 @@ if ($action === 'save_faculty_availability') {
             && strtotime("1970-01-01 {$window[1]}") - strtotime("1970-01-01 {$window[0]}") >= 3600;
     }));
     if (count($days) !== count($sentDays) || count($shifts) !== count($sentShifts) || strlen(implode(',', $shifts)) > 30) {
-        rejectInput('Please choose valid days and available hours (between 7:00 AM and 8:30 PM, at least 1 hour).');
+        rejectInput('Please choose valid days and available hours (between 6:30 AM and 7:00 PM, at least 1 hour).');
     }
     if ($status === 'Full-time') {
         $days = [];

@@ -60,6 +60,12 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         if (strlen($end) === 5) $end .= ':00';
 
         $validTimes = isValidClassTime($start, $end);
+        // a class outside the school day is named, so it can be moved (such as one placed until 8:30 PM before)
+        if ($validTimes === false && $subCode !== '' && $secName !== '' && preg_match('/^\d\d:\d\d:\d\d$/', $start) && preg_match('/^\d\d:\d\d:\d\d$/', $end)
+            && ($start < SCHOOL_DAY_START || $end > SCHOOL_DAY_END)) {
+            $time = fn(string $t) => date('g:i A', strtotime("1970-01-01 {$t}"));
+            jsonResponse(['success' => false, 'message' => "{$secName} {$subCode} on {$day} runs {$time($start)} to {$time($end)}, outside the school day ({$time(SCHOOL_DAY_START)} to {$time(SCHOOL_DAY_END)}). Move it inside those hours first. No changes were made."], 400);
+        }
         if ($subCode === '' || $secName === '' || !in_array($day, $validDays, true) || !$validTimes) {
             jsonResponse(['success' => false, 'message' => "Class '{$subCode}' for section '{$secName}' has invalid details. No changes were made."], 400);
         }

@@ -15,7 +15,7 @@ function withScheduleData(data, fn) {
 // where a class would land at that day and start time: { day, start, end, room, roomChanged } or { problem }
 function moveTarget(item, day, startMin) {
   const endMin = startMin + Math.max(30, timeToMinutes(item.endTime) - timeToMinutes(item.startTime));
-  if (endMin > CLASS_DAY_END) return { problem: `It would end at ${formatTime12(minutesToTime(endMin))}, after the 8:30 PM closing time` };
+  if (endMin > CLASS_DAY_END) return { problem: `It would end at ${formatTime12(minutesToTime(endMin))}, after the ${formatTime12(minutesToTime(CLASS_DAY_END))} closing time` };
   const moved = { ...item, day, startTime: minutesToTime(startMin), endTime: minutesToTime(endMin) };
   const availability = facultyAvailabilityProblem(item.instructor, day, moved.startTime, moved.endTime);
   if (availability) return { problem: availability };

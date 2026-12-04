@@ -3,7 +3,7 @@
 
 // a room's school day is 7:00 AM to 5:00 PM, monday to saturday: 10 hours a day, 60 a week (classes generate places
 // until 7:00 PM count as use too)
-const ROOM_DAY_HOURS = (NORMAL_DAY_END_MINUTE - CLASS_DAY_START) / 60;
+const ROOM_DAY_HOURS = (NORMAL_DAY_END_MINUTE - NORMAL_DAY_START_MINUTE) / 60;
 const ROOM_WEEKLY_HOURS = ROOM_DAY_HOURS * 6;
 
 function reportTable(headings, rows, emptyMessage) {
