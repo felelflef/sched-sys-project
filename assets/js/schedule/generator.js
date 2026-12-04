@@ -620,7 +620,7 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true, shuffle =
           : [...(meetingLengths.length === 2 ? [DAY_PAIRS[subjIdx % 2], DAY_PAIRS[(subjIdx + 1) % 2], ['Wed', 'Sat']] : orderedTriples), ...dayCombinations(workDays, meetingLengths.length)];
       if (sectionLevel === 'shs') dayPlans.sort((a, b) => a.includes('Sat') - b.includes('Sat'));
 
-      // start times inside the section's shift only (AM 6:30 AM-1:00 PM, midshift 10:00 AM-4:00 PM, PM 1:00-7:00 PM):
+      // start times inside the section's shift only (AM 6:30 AM-3:00 PM, midshift 8:30 AM-5:00 PM, PM 10:30 AM-7:00 PM):
       // a class never goes outside its shift. when nothing fits there, it is left unplaced with the reason.
       const firstLength = meetingLengths[0];
       const startsFor = (slots, fromMin, toMin) => {
