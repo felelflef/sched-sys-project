@@ -1,20 +1,18 @@
 <?php
-// Ensure session is started
+// ensure session is started
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-/**
- * Validates that this session is the single active instance registered in MySQL.
- * If another instance (e.g. phone or another browser) logged in, the active token
- * in the database will no longer match this session's token.
- */
+// validates that this session is the single active instance registered in MySQL.
+// if another instance (e.g. phone or another browser) logged in, the active token
+// in the database will no longer match this session's token.
 function validateActiveSession(): bool {
     if (!isset($_SESSION['user_id'])) {
         return false;
     }
 
-    // If session_token is not set in PHP session, it cannot be validated
+    // if session_token is not set in PHP session, it cannot be validated
     if (empty($_SESSION['session_token'])) {
         return true;
     }
@@ -26,10 +24,10 @@ function validateActiveSession(): bool {
         $stmt->execute([$_SESSION['user_id']]);
         $row = $stmt->fetch();
 
-        // If a token is recorded in DB and does not match this session, it was superseded
+        // if a token is recorded in DB and does not match this session, it was superseded
         if ($row && !empty($row['active_session_token'])) {
             if (!hash_equals($row['active_session_token'], $_SESSION['session_token'])) {
-                // Invalidate this superseded session
+                // invalidate this superseded session
                 $_SESSION = [];
                 if (session_status() === PHP_SESSION_ACTIVE) {
                     session_destroy();
@@ -38,7 +36,7 @@ function validateActiveSession(): bool {
             }
         }
     } catch (\Throwable $e) {
-        // If DB is temporarily unreachable, fallback to keeping session intact
+        // if DB is temporarily unreachable, fallback to keeping session intact
     }
 
     return true;
@@ -48,13 +46,13 @@ const LOGIN_ATTEMPT_LIMIT = 5;
 const LOGIN_IP_ATTEMPT_LIMIT = 30;
 const LOGIN_ATTEMPT_WINDOW = 900; // 15 minutes
 
-/** The address added by the hosting proxy; earlier forwarded entries can be faked by the client. */
+// the address added by the hosting proxy; earlier forwarded entries can be faked by the client.
 function clientIp(): string {
     $forwarded = array_map('trim', explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
     return end($forwarded) ?: ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
 }
 
-/** Returns the seconds left in a lockout, or 0 if attempts are allowed. */
+// returns the seconds left in a lockout, or 0 if attempts are allowed.
 function attemptLockSeconds(PDO $db, string $key, int $limit): int {
     $stmt = $db->prepare("SELECT attempts, window_start FROM login_attempts WHERE attempt_key = ?");
     $stmt->execute([$key]);
@@ -65,6 +63,7 @@ function attemptLockSeconds(PDO $db, string $key, int $limit): int {
     return max(0, (int)$row['window_start'] + LOGIN_ATTEMPT_WINDOW - time());
 }
 
+// counts a failed try under the given key (email + ip, the whole network, or a password change) in login_attempts; the count restarts after the time window
 function recordFailedAttempt(PDO $db, string $key): void {
     $now = time();
     $expired = $now - LOGIN_ATTEMPT_WINDOW;
@@ -81,6 +80,7 @@ function clearFailedAttempts(PDO $db, string $key): void {
     $db->prepare("DELETE FROM login_attempts WHERE attempt_key = ? OR window_start < ?")->execute([$key, time() - LOGIN_ATTEMPT_WINDOW]);
 }
 
+// stops the request unless someone is signed in: api calls get a 401 json answer, pages go to the sign-in page
 function requireLogin() {
     $isApi = str_contains($_SERVER['REQUEST_URI'] ?? '', '/api/') || 
              (isset($_SERVER['HTTP_ACCEPT']) && str_contains($_SERVER['HTTP_ACCEPT'], 'application/json'));
@@ -96,7 +96,7 @@ function requireLogin() {
         exit;
     }
 
-    // Verify single active instance
+    // verify single active instance
     if (!validateActiveSession()) {
         if ($isApi) {
             http_response_code(401);
@@ -112,7 +112,7 @@ function requireLogin() {
         exit;
     }
 
-    // An account signed in with a temporary password must choose its own before anything else. Only api/auth.php
+    // an account signed in with a temporary password must choose its own before anything else. only api/auth.php
     // (which changes the password and signs out) defines ALLOW_TEMPORARY_PASSWORD.
     if (!empty($_SESSION['must_change_password']) && !defined('ALLOW_TEMPORARY_PASSWORD')) {
         http_response_code(403);
@@ -122,6 +122,7 @@ function requireLogin() {
     }
 }
 
+// stops the request unless the signed-in user has this role (403 for api calls)
 function requireRole(string $role) {
     requireLogin();
     if (!isset($_SESSION['role']) || $_SESSION['role'] !== $role) {
@@ -148,6 +149,7 @@ function requireAnyRole(array $roles) {
     }
 }
 
+// the signed-in user from the session, or null
 function currentUser(): ?array {
     if (isset($_SESSION['user_id'])) {
         return [

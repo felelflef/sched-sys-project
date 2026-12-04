@@ -1,8 +1,6 @@
-/* ══════════════════════════════════════════════════════════════════════════
-   MODULE 1 — ACADEMIC SCHEDULING LIFECYCLE & MASTER TIMETABLE ARCHITECTURE
-   ══════════════════════════════════════════════════════════════════════════ */
+/* module 1 — academic scheduling lifecycle & master timetable architecture */
 
-/* ─── Lifecycle Stepper Bar ─── */
+/* lifecycle stepper bar */
 .schedule-stepper-container {
   background: #FFFFFF;
   border: 1px solid var(--border-subtle);
@@ -124,7 +122,7 @@
   flex-shrink: 0;
 }
 
-/* ─── Step Panels ─── */
+/* step panels */
 .step-panel {
   display: none;
 }
@@ -139,7 +137,7 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ─── Lifecycle Cards & Tables ─── */
+/* lifecycle cards & tables */
 .lifecycle-card {
   background: #FFFFFF;
   border: 1px solid var(--border-subtle);
@@ -196,7 +194,7 @@
   background: #F9FAFB;
 }
 
-/* ─── Grid Controls ─── */
+/* grid controls */
 .grid-controls {
   display: flex;
   align-items: center;
@@ -228,7 +226,7 @@ select:focus, input:focus {
   border-color: var(--accent-primary);
 }
 
-/* ─── Export Dropdown ─── */
+/* export dropdown */
 .export-dropdown-menu {
   position: absolute;
   top: 100%;
@@ -247,7 +245,7 @@ select:focus, input:focus {
   color: var(--accent-primary);
 }
 
-/* ─── Diagnostic Unassigned Classes Banner ─── */
+/* diagnostic unassigned classes banner */
 .unassigned-banner {
   background: #FFFBEB;
   border: 1.5px solid #F59E0B;
@@ -274,7 +272,7 @@ select:focus, input:focus {
   line-height: 1.6;
 }
 
-/* ─── Section Timetable Sheet Card ─── */
+/* section timetable sheet card */
 .timetable-sheet-card {
   background: #FFFFFF;
   border: 1px solid var(--border-subtle);
@@ -285,7 +283,7 @@ select:focus, input:focus {
   transition: all 0.2s ease;
 }
 
-/* ─── Sheet Header ─── */
+/* sheet header */
 .timetable-sheet-header {
   display: flex;
   justify-content: space-between;
@@ -347,19 +345,19 @@ select:focus, input:focus {
   align-items: flex-start;
 }
 
-/* ─── Spreadsheet Table Container ─── */
+/* spreadsheet table container */
 .timetable-table-container {
   overflow-x: auto;
   margin-bottom: 12px;
 }
 
-/* The day headers stay visible while scrolling a long week. The table fits at this width, so the container needn't scroll sideways. */
+/* the day headers stay visible while scrolling a long week. the table fits at this width, so the container needn't scroll sideways. */
 @media screen and (min-width: 1024px) {
   .timetable-table-container { overflow-x: visible; }
   .section-spreadsheet-table thead th { position: sticky; top: var(--timetable-head-top, 0px); z-index: 5; }
 }
 
-/* ─── Timetable (calendar view: soft grid, solid hour lines, dashed half-hour lines) ─── */
+/* timetable (calendar view: soft grid, solid hour lines, dashed half-hour lines) */
 .section-spreadsheet-table {
   --tt-line: #D5DCE6;
   --tt-line-soft: #E9EDF3;
@@ -401,7 +399,7 @@ select:focus, input:focus {
   height: 36px;
 }
 
-/* Every body cell draws only its top and left line, so each line is drawn once */
+/* every body cell draws only its top and left line, so each line is drawn once */
 .section-spreadsheet-table tbody td {
   border: none;
   border-left: 1px solid var(--tt-line);
@@ -432,7 +430,7 @@ select:focus, input:focus {
   white-space: nowrap;
   user-select: none;
 }
-/* The half-hour rows carry a quieter label so the hours stand out */
+/* the half-hour rows carry a quieter label so the hours stand out */
 .section-spreadsheet-table tbody tr.slot-half > td.time-col-cell {
   border-top-color: transparent;
 }
@@ -457,7 +455,7 @@ select:focus, input:focus {
   outline: 2px dashed #2563EB;
   outline-offset: -2px;
 }
-/* While a class is dragged: green where it fits, red where it can't go (hover a spot for the reason) */
+/* while a class is dragged: green where it fits, red where it can't go (hover a spot for the reason) */
 .section-spreadsheet-table td.empty-cell.drop-ok {
   background: #DCFCE7;
 }
@@ -476,7 +474,7 @@ select:focus, input:focus {
   outline-offset: -3px;
 }
 
-/* ─── Class Block (merged cell holding a rounded card) ─── */
+/* class block (merged cell holding a rounded card) */
 .section-spreadsheet-table td.class-block-cell {
   --block-bg: #EFF6FF;
   --block-accent: #1D4ED8;
@@ -495,7 +493,7 @@ select:focus, input:focus {
   cursor: grabbing;
 }
 
-/* Block colours by the room the class meets in (roomKindOf in state.js). Checked against WCAG 2.1 AA: each border is
+/* block colours by the room the class meets in (roomKindOf in core/state.js). checked against WCAG 2.1 AA: each border is
    at least 3:1 against white and against its fill (1.4.11), the words at least 4.5:1 against the fill (1.4.3), and
    every block also names its room type in words, so the colour is not the only cue (1.4.1). */
 .section-spreadsheet-table td.class-block-cell.room-lecture {
@@ -519,7 +517,7 @@ select:focus, input:focus {
   --block-time: #C2410C;
   --block-edge: #C2410C;
 }
-/* Clashes always show in red, whatever the room */
+/* clashes always show in red, whatever the room */
 .section-spreadsheet-table td.class-block-cell.has-conflict {
   --block-bg: #FEF2F2;      /* border 6.5:1 on white, words 9.2:1 */
   --block-accent: #B91C1C;
@@ -544,7 +542,7 @@ select:focus, input:focus {
   box-sizing: border-box;
   transition: box-shadow 0.12s ease, transform 0.12s ease;
 }
-/* Lines keep their height; a block too short for all of them hides the last ones instead of squeezing them */
+/* lines keep their height; a block too short for all of them hides the last ones instead of squeezing them */
 .class-cell-inner > * {
   flex-shrink: 0;
 }
@@ -568,8 +566,8 @@ select:focus, input:focus {
   50% { box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35); }
 }
 
-/* ─── Class Content Layout ─── */
-/* Time first, then the AI / Locked badges (they drop below the time when the block is narrow) */
+/* class content layout */
+/* time first, then the AI / locked badges (they drop below the time when the block is narrow) */
 .class-time-row {
   display: flex;
   flex-wrap: wrap;
@@ -590,19 +588,19 @@ select:focus, input:focus {
   margin-left: 0;
 }
 .has-conflict .class-time-range { color: #B91C1C; }
-/* The room type in words, in the block's own colour, so it reads without the colour too */
+/* the room type in words, in the block's own colour, so it reads without the colour too */
 .class-room-kind {
   font-weight: 700;
   color: var(--block-time);
 }
-/* The code and its room type wrap onto a second line in a narrow column instead of being cut off */
+/* the code and its room type wrap onto a second line in a narrow column instead of being cut off */
 .class-subj-title {
   font-size: 0.857rem;
   font-weight: 800;
   line-height: 1.25;
   overflow-wrap: break-word;
 }
-/* Full strength, so the room type beside the code keeps its 4.5:1 contrast */
+/* full strength, so the room type beside the code keeps its 4.5:1 contrast */
 .class-type-tag {
   font-weight: 600;
 }
@@ -635,7 +633,7 @@ select:focus, input:focus {
   font-weight: 800;
   line-height: 1.5;
 }
-/* Edit sits in the block's top corner and shows when the block is hovered or focused */
+/* edit sits in the block's top corner and shows when the block is hovered or focused */
 .cell-quick-edit-btn {
   position: absolute;
   top: 4px;
@@ -674,7 +672,7 @@ select:focus, input:focus {
   text-overflow: ellipsis;
 }
 
-/* ─── Footer Rows ─── */
+/* footer rows */
 .section-spreadsheet-table tfoot th.time-col-footer {
   background: #E5E7EB;
   color: #111827;
@@ -715,7 +713,7 @@ select:focus, input:focus {
   margin-left: 6px;
 }
 
-/* ─── Legend Bar ─── */
+/* legend bar */
 .timetable-legend-bar {
   display: flex;
   align-items: center;
@@ -740,7 +738,7 @@ select:focus, input:focus {
   color: var(--text-secondary);
 }
 
-/* ─── View Schedule (read-only timetable page) ─── */
+/* view schedule (read-only timetable page) */
 .viewer-controls {
   display: flex;
   flex-wrap: wrap;
@@ -814,7 +812,7 @@ select:focus, input:focus {
   border-left: 4px solid #B91C1C;
 }
 
-/* ─── Readiness Checklist & Badges ─── */
+/* readiness checklist & badges */
 .readiness-box {
   background: #F8FAFD;
   border: 1px solid var(--border-subtle);
@@ -856,7 +854,7 @@ select:focus, input:focus {
   color: #9B1C1C;
 }
 
-/* ─── Print Stylesheet (Strict Landscape, Crisp Borders & Colors) ─── */
+/* print stylesheet (strict landscape, crisp borders & colors) */
 @media print {
   @page {
     size: landscape;
@@ -897,7 +895,7 @@ select:focus, input:focus {
     padding: 0 !important;
     margin: 0 !important;
   }
-  /* Paper keeps the same calendar look, with grid lines a little darker so they survive printing */
+  /* paper keeps the same calendar look, with grid lines a little darker so they survive printing */
   .section-spreadsheet-table {
     --tt-line: #B8C2D0;
     --tt-line-soft: #DCE2EA;
@@ -916,7 +914,7 @@ select:focus, input:focus {
   }
 }
 
-/* Step 2: terms as boxes, one row per school level */
+/* step 2: terms as boxes, one row per school level */
 .term-level-group { margin-bottom: 18px; }
 .term-level-title { font-size: 0.857rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); margin-bottom: 8px; }
 .term-box-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
@@ -938,7 +936,7 @@ select:focus, input:focus {
 .term-status-draft { background: #FEF3C7; color: #92400E; font-weight: 700; font-size: 0.857rem; }
 .term-empty { text-align: center; padding: 24px; color: var(--text-secondary); }
 
-/* Step 4: a section's subjects */
+/* step 4: a section's subjects */
 .section-subjects summary { cursor: pointer; list-style: none; }
 .section-subjects summary::-webkit-details-marker { display: none; }
 .section-subjects ul, .section-subjects-list ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.9rem; line-height: 1.5; }
@@ -946,7 +944,7 @@ select:focus, input:focus {
 .section-subjects-list { background: #F8FAFD; border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; }
 .section-subjects-list p { margin: 0; color: var(--text-secondary); font-size: 0.9rem; }
 
-/* Step 5: Rooms & Instructors */
+/* step 5: rooms & instructors */
 .room-plan-picker { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 4px 0 14px; }
 .room-plan-picker-label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 320px; max-width: 560px; font-weight: 700; font-size: 0.9rem; }
 .room-plan-picker-nav { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--text-secondary); white-space: nowrap; }
@@ -960,26 +958,26 @@ select:focus, input:focus {
 .room-plan-table td { vertical-align: top; }
 .room-plan-warning { color: var(--danger); font-size: 0.85rem; margin-top: 4px; }
 
-/* Easier reading: a "What to do here" box on each Master Schedule step */
+/* easier reading: a "What to do here" box on each master schedule step */
 .step-help { display: flex; gap: 12px; align-items: flex-start; background: #EEF4FF; border: 1px solid #C7D7FE; border-radius: 10px; padding: 12px 16px; margin: 0 0 16px; color: #1E2A4A; }
 .step-help-icon { flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--accent-primary); color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; }
 .step-help-title { font-weight: 800; margin-bottom: 2px; }
 .step-help p { margin: 0; line-height: 1.5; }
 .step-help-body { flex: 1 1 auto; min-width: 0; }
 .step-help-toggle { flex: 0 0 auto; align-self: center; background: none; border: none; padding: 4px 6px; font: inherit; font-size: 0.857rem; font-weight: 700; color: var(--accent-primary); text-decoration: underline; cursor: pointer; }
-/* Folded: just the one-line title */
+/* folded: just the one-line title */
 .step-help.is-folded { align-items: center; padding: 6px 12px; margin-bottom: 12px; }
 .step-help.is-folded .step-help-icon { width: 1.4rem; height: 1.4rem; font-size: 0.857rem; }
 .step-help.is-folded .step-help-title { margin: 0; font-size: 0.929rem; }
 
-/* A locked class: Generate keeps it where it is */
+/* A locked class: generate keeps it where it is */
 .class-lock-badge { display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 4px; background: #1E293B; color: #fff; font-size: 0.75rem; font-weight: 700; vertical-align: middle; }
 
-/* Step 2: the school's current term, and making a term current for everyone */
+/* step 2: the school's current term, and making a term current for everyone */
 .term-box-school { font-size: 0.85rem; font-weight: 700; color: #047857; margin-top: 4px; }
 .term-box-make-current { margin-top: 6px; }
 
-/* Step 7: Section / Room / Teacher */
+/* step 7: section / room / teacher */
 .grid-mode-switch { display: inline-flex; gap: 4px; margin-right: 8px; flex-wrap: wrap; }
 .grid-pickers { display: contents; }
 .grid-pickers[hidden] { display: none; }

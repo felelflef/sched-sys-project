@@ -1,0 +1,92 @@
+<!-- curriculum subject modal -->
+<div class="modal-overlay" id="manualSubjectModal" style="display:none; z-index:1100;">
+  <div class="modal modal-wide dialog-card-480">
+    <div class="dialog-head-compact">
+      <h3 class="dialog-title" id="curricSubjModalTitle">Add Curriculum Subject</h3>
+      <button class="btn-close" onclick="closeAddSubjectModal()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-grid" style="padding:22px;">
+      <input type="hidden" id="curricSubjEditId" value="" />
+      <div class="form-group modal-full" id="curricSubjCatalogRow" style="margin-bottom:14px;">
+        <label class="form-label" for="curricSubjCatalogSelect" style="font-weight:700; font-size:0.857rem;">From Subject Catalog</label>
+        <select id="curricSubjCatalogSelect" onchange="fillCurriculumFromCatalog(this.value)" style="width:100%;"></select>
+        <span class="field-hint">Pick a subject to fill in the details, or leave this blank and type a new one. Adding a whole semester? <a href="#" onclick="closeAddSubjectModal(); openLoadSubjectSetModal(); return false;">Load a saved subject set</a>.</span>
+      </div>
+      <div class="grid-2col-tight">
+        <div>
+          <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Code</label>
+          <input type="text" id="curricSubjCode" list="curricSubjCodeList" oninput="handleCurriculumCodeInput()" autocomplete="off" placeholder="e.g. ITE 101" style="width:100%;" />
+          <datalist id="curricSubjCodeList"></datalist>
+        </div>
+        <div>
+          <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Type</label>
+          <select id="curricSubjType" style="width:100%;">
+            <option value="lecture">Lecture</option>
+            <option value="lab">Laboratory</option>
+            <option value="pe">PE</option>
+            <option value="special">Special / NSTP</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label class="form-label" for="curricSubjArea" style="font-weight:700; font-size:0.857rem;">Subject Area</label>
+        <select id="curricSubjArea" style="width:100%;"></select>
+        <span class="field-hint">IT, Hospitality, Tourism, Business and so on. Teachers with an FCC certificate for this area can teach the subject.</span>
+      </div>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label class="form-label" style="font-weight:700; font-size:0.857rem;">Subject Name</label>
+        <input type="text" id="curricSubjName" placeholder="e.g. Introduction to Computing" style="width:100%;" />
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:8px;">
+        <div>
+          <label class="form-label" for="curricSubjLecUnits" style="font-weight:700; font-size:0.857rem;">Lecture Units</label>
+          <input type="number" id="curricSubjLecUnits" value="3" min="0" max="6" oninput="syncCurriculumUnitHours()" style="width:100%;" />
+        </div>
+        <div>
+          <label class="form-label" for="curricSubjLabUnits" style="font-weight:700; font-size:0.857rem;">Lab Units</label>
+          <input type="number" id="curricSubjLabUnits" value="0" min="0" max="6" oninput="syncCurriculumUnitHours()" style="width:100%;" />
+        </div>
+        <div>
+          <label class="form-label" for="curricSubjUnits" style="font-weight:700; font-size:0.857rem;">Total Units</label>
+          <input type="number" id="curricSubjUnits" value="3" readonly tabindex="-1" style="width:100%;" />
+        </div>
+        <span id="curricSubjUnitsHint" style="grid-column:1 / -1; font-size:0.857rem; color:var(--text-secondary);"></span>
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:4px;">
+        <div>
+          <label class="form-label" for="curricSubjLecHrs" style="font-weight:700; font-size:0.857rem;">Lecture Hours / Week</label>
+          <input type="number" id="curricSubjLecHrs" value="3" min="0" max="6" step="0.5" style="width:100%;" />
+        </div>
+        <div>
+          <label class="form-label" for="curricSubjLabHrs" style="font-weight:700; font-size:0.857rem;">Lab Hours / Week</label>
+          <input type="number" id="curricSubjLabHrs" value="0" min="0" max="6" step="0.5" style="width:100%;" />
+        </div>
+      </div>
+      <span class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); display:block; margin-bottom:12px;">Filled in as 1 hour per lecture unit and 3 hours per lab unit for college, and 4.5 hours a week for SHS; change them if this subject differs. Lecture hours go in a lecture room and lab hours in a lab.</span>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:0;">
+        <div>
+          <label class="form-label" style="font-weight:700; font-size:0.857rem;">Program</label>
+          <select id="curricSubjProgram" onchange="refreshYearsForProgram('curricSubjProgram', 'curricSubjYear')" style="width:100%;">
+            <option value="BSCS">BSCS</option>
+            <option value="BSIT">BSIT</option>
+            <option value="BSTM">BSTM</option>
+            <option value="HRS">HRS</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" style="font-weight:700; font-size:0.857rem;">Year Level</label>
+          <select id="curricSubjYear" style="width:100%;">
+            <option value="1">1st Year</option>
+            <option value="2">2nd Year</option>
+            <option value="3">3rd Year</option>
+            <option value="4">4th Year</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-foot-compact">
+      <button class="btn btn-outline" onclick="closeAddSubjectModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAddSubjectModal()">Save Subject</button>
+    </div>
+  </div>
+</div>

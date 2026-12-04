@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="assets/css/layout.css" />
   <link rel="stylesheet" href="assets/css/schedule.css" />
   <link rel="stylesheet" href="assets/css/modules.css" />
-  <!-- Kept in the project (not loaded from the internet) so PDF and PNG export work on a school network without internet -->
+  <!-- kept in the project (not loaded from the internet) so PDF and PNG export work on a school network without internet -->
   <script src="assets/vendor/html2canvas-1.4.1.min.js"></script>
   <script src="assets/vendor/jspdf-4.2.1.umd.min.js" defer></script>
   <script>
@@ -25,10 +25,10 @@
   <div class="app" id="appShell">
     <!-- @include sidebar.html -->
 
-    <!-- ═══════════════════════ MAIN ═══════════════════════ -->
+    <!-- main -->
     <div class="main">
 
-      <!-- ─── PAGE HEADING (filled in by navigation.js) ─── -->
+      <!-- PAGE HEADING (filled in by core/navigation.js) -->
       <div class="page-heading">
         <div>
           <h2 id="headerTitle">Master Schedule</h2>
@@ -44,7 +44,7 @@
         </div>
       </div>
 
-      <!-- ─── CONTENT ─── -->
+      <!-- content -->
       <div class="content">
 
         <!-- @include pages/schedule_builder.html -->
@@ -69,107 +69,107 @@
   <!-- @include ai_panel.html -->
 
 
-  <!-- @include dialogs/faculty_departments.html -->
+  <!-- @include dialogs/faculty/departments.html -->
 
-  <!-- @include dialogs/faculty_default_loads.html -->
+  <!-- @include dialogs/faculty/default_loads.html -->
 
-  <!-- @include dialogs/faculty_certificates.html -->
+  <!-- @include dialogs/faculty/certificates.html -->
 
-  <!-- @include dialogs/faculty_add.html -->
+  <!-- @include dialogs/faculty/add.html -->
 
-  <!-- @include dialogs/rooms_room.html -->
+  <!-- @include dialogs/rooms/room.html -->
 
-  <!-- @include dialogs/subjects_import.html -->
+  <!-- @include dialogs/subjects/import.html -->
 
-  <!-- @include dialogs/faculty_import.html -->
+  <!-- @include dialogs/faculty/import.html -->
 
-  <!-- @include dialogs/users_add.html -->
+  <!-- @include dialogs/users/add.html -->
 
-  <!-- @include dialogs/users_remove.html -->
+  <!-- @include dialogs/users/remove.html -->
 
-  <!-- @include dialogs/schedule_reassign_faculty.html -->
+  <!-- @include dialogs/schedule/reassign_faculty.html -->
 
-  <!-- @include dialogs/users_password.html -->
+  <!-- @include dialogs/users/password.html -->
 
-  <!-- @include dialogs/users_edit.html -->
+  <!-- @include dialogs/users/edit.html -->
 
-  <!-- @include dialogs/faculty_profile.html -->
+  <!-- @include dialogs/faculty/profile.html -->
 
-  <!-- @include dialogs/faculty_remove.html -->
+  <!-- @include dialogs/faculty/remove.html -->
 
-  <!-- @include dialogs/rooms_remove.html -->
+  <!-- @include dialogs/rooms/remove.html -->
 
-  <!-- @include dialogs/subjects_subject.html -->
+  <!-- @include dialogs/subjects/subject.html -->
 
-  <!-- @include dialogs/subjects_remove.html -->
+  <!-- @include dialogs/subjects/remove.html -->
 
-  <!-- @include dialogs/schedule_add_class.html -->
+  <!-- @include dialogs/schedule/add_class.html -->
 
-  <!-- @include dialogs/schedule_class_details.html -->
+  <!-- @include dialogs/schedule/class_details.html -->
 
-  <!-- @include dialogs/setup_school_year.html -->
+  <!-- @include dialogs/setup/school_year.html -->
 
-  <!-- @include dialogs/setup_term.html -->
+  <!-- @include dialogs/setup/term.html -->
 
-  <!-- @include dialogs/subjects_subject_set.html -->
+  <!-- @include dialogs/subjects/subject_set.html -->
 
-  <!-- @include dialogs/setup_load_subject_set.html -->
+  <!-- @include dialogs/setup/load_subject_set.html -->
 
-  <!-- @include dialogs/setup_curriculum_subject.html -->
+  <!-- @include dialogs/setup/curriculum_subject.html -->
 
-  <!-- @include dialogs/setup_section.html -->
+  <!-- @include dialogs/setup/section.html -->
 
-  <!-- @include dialogs/setup_split_section.html -->
+  <!-- @include dialogs/setup/split_section.html -->
 
-  <!-- @include dialogs/schedule_ai_draft.html -->
+  <!-- @include dialogs/schedule/ai_draft.html -->
 
-  <!-- @include dialogs/schedule_confirm_generate.html -->
+  <!-- @include dialogs/schedule/confirm_generate.html -->
 
-  <!-- @include dialogs/schedule_lock_classes.html -->
+  <!-- @include dialogs/schedule/lock_classes.html -->
 
-  <!-- @include dialogs/schedule_publish.html -->
+  <!-- @include dialogs/schedule/publish.html -->
 
-  <!-- @include dialogs/setup_auto_sections.html -->
+  <!-- @include dialogs/setup/auto_sections.html -->
 
-  <!-- Scripts -->
-  <script src="assets/js/ui_helpers.js"></script>
-  <script src="assets/js/table_pager.js"></script>
-  <script src="assets/js/state.js"></script>
-  <script src="assets/js/state_storage.js"></script>
-  <script src="assets/js/auth.js"></script>
-  <script src="assets/js/navigation.js"></script>
-  <script src="assets/js/schedule_core.js"></script>
-  <script src="assets/js/schedule_years_terms.js"></script>
-  <script src="assets/js/schedule_subjects.js"></script>
-  <script src="assets/js/schedule_rooms_validate.js"></script>
-  <script src="assets/js/schedule_sections.js"></script>
-  <script src="assets/js/schedule_generator.js"></script>
-  <script src="assets/js/schedule_publish.js"></script>
-  <script src="assets/js/schedule_grid.js"></script>
-  <script src="assets/js/schedule_rules.js"></script>
-  <script src="assets/js/schedule_class_forms.js"></script>
-  <script src="assets/js/schedule_dragdrop.js"></script>
-  <script src="assets/js/schedule_export.js"></script>
-  <script src="assets/js/schedule_init.js"></script>
-  <script src="assets/js/schedule_viewer.js"></script>
-  <script src="assets/js/schedule_reports.js"></script>
-  <script src="assets/js/schedule_recommend.js"></script>
-  <script src="assets/js/teacher_changes.js"></script>
-  <script src="assets/js/rooms.js"></script>
-  <script src="assets/js/faculty.js"></script>
-  <script src="assets/js/faculty_certificates.js"></script>
-  <script src="assets/js/departments.js"></script>
-  <script src="assets/js/faculty_profile.js"></script>
-  <script src="assets/js/subjects.js"></script>
-  <script src="assets/js/subject_sets.js"></script>
-  <script src="assets/js/users.js"></script>
-  <script src="assets/js/faculty_import.js"></script>
-  <script src="assets/js/catalog_import.js"></script>
-  <script src="assets/js/activity.js"></script>
-  <script src="assets/js/ai.js"></script>
-  <script src="assets/js/sync.js"></script>
-  <script src="assets/js/ai_schedule.js"></script>
-  <script src="assets/js/search.js"></script>
-  <script src="assets/js/app.js"></script>
+  <!-- scripts -->
+  <script src="assets/js/core/ui_helpers.js"></script>
+  <script src="assets/js/core/table_pager.js"></script>
+  <script src="assets/js/core/state.js"></script>
+  <script src="assets/js/core/state_storage.js"></script>
+  <script src="assets/js/core/auth.js"></script>
+  <script src="assets/js/core/navigation.js"></script>
+  <script src="assets/js/schedule/core.js"></script>
+  <script src="assets/js/schedule/years_terms.js"></script>
+  <script src="assets/js/schedule/subjects.js"></script>
+  <script src="assets/js/schedule/rooms_validate.js"></script>
+  <script src="assets/js/schedule/sections.js"></script>
+  <script src="assets/js/schedule/generator.js"></script>
+  <script src="assets/js/schedule/publish.js"></script>
+  <script src="assets/js/schedule/grid.js"></script>
+  <script src="assets/js/schedule/rules.js"></script>
+  <script src="assets/js/schedule/class_forms.js"></script>
+  <script src="assets/js/schedule/dragdrop.js"></script>
+  <script src="assets/js/schedule/export.js"></script>
+  <script src="assets/js/schedule/init.js"></script>
+  <script src="assets/js/schedule/viewer.js"></script>
+  <script src="assets/js/schedule/reports.js"></script>
+  <script src="assets/js/schedule/recommend.js"></script>
+  <script src="assets/js/schedule/teacher_changes.js"></script>
+  <script src="assets/js/rooms/rooms.js"></script>
+  <script src="assets/js/faculty/faculty.js"></script>
+  <script src="assets/js/faculty/certificates.js"></script>
+  <script src="assets/js/faculty/departments.js"></script>
+  <script src="assets/js/faculty/profile.js"></script>
+  <script src="assets/js/subjects/subjects.js"></script>
+  <script src="assets/js/subjects/subject_sets.js"></script>
+  <script src="assets/js/users/users.js"></script>
+  <script src="assets/js/faculty/import.js"></script>
+  <script src="assets/js/subjects/catalog_import.js"></script>
+  <script src="assets/js/activity/activity.js"></script>
+  <script src="assets/js/ai/ai.js"></script>
+  <script src="assets/js/core/sync.js"></script>
+  <script src="assets/js/ai/ai_schedule.js"></script>
+  <script src="assets/js/core/search.js"></script>
+  <script src="assets/js/core/app.js"></script>
 </body>
 </html>

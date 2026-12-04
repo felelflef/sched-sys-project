@@ -1,0 +1,63 @@
+<!-- add faculty modal -->
+<div class="modal-overlay" id="addFacultyModal" style="display:none; z-index:1000;">
+  <div class="modal modal-wide dialog-card-460">
+    <div class="dialog-head">
+      <h3 class="dialog-title">Add Faculty Member</h3>
+      <button class="btn-close" onclick="closeAddFacultyModal()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-grid" style="padding:20px 24px;">
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Select Registered User Account (Faculty)</label>
+        <select id="newFacUserSelect" class="form-input" onchange="handleFacultyUserDropdownChange(this.value)">
+          <!-- populated dynamically from user management -->
+        </select>
+        <span style="font-size:0.857rem; color:var(--text-secondary); margin-top:4px; display:block;">Only accounts registered in User Management as faculty or academic staff can be assigned teaching profiles.</span>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Academic Department</label>
+        <select id="newFacDept" class="form-input"></select>
+      </div>
+      <div class="form-row grid-2col">
+        <div class="form-group" style="margin-bottom:0;">
+          <label class="form-label">Employment Status</label>
+          <select id="newFacStatus" class="form-input" onchange="toggleAvailabilityPicker('newFac', this.value); applyLoadDefaults('newFac', this.value)">
+            <option value="Full-time">Full-time</option>
+            <option value="Part-time">Part-time</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-bottom:0; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div>
+            <label class="form-label" for="newFacMinLoad">Min Load (units)</label>
+            <input type="number" id="newFacMinLoad" class="form-input" value="24" min="0" max="40" />
+          </div>
+          <div>
+            <label class="form-label" for="newFacMaxLoad">Max Load (units)</label>
+            <input type="number" id="newFacMaxLoad" class="form-input" value="30" min="3" max="40" />
+          </div>
+        </div>
+      </div>
+      <div id="newFacAvailability" class="availability-picker modal-full" style="display:none;"></div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="newFacLevel">Teaches</label>
+        <select id="newFacLevel" class="form-input">
+          <option value="tertiary">Tertiary (College)</option>
+          <option value="shs">SHS (Senior High School)</option>
+          <option value="mixed">Mixed (SHS and Tertiary)</option>
+        </select>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label style="display:flex; align-items:center; gap:8px; font-weight:600; font-size:0.893rem; cursor:pointer;"><input type="checkbox" id="newFacSeasoned" /> Seasoned teacher</label>
+        <span class="field-hint-tight">Preferred over teachers with a similar load when the generator hands out classes</span>
+      </div>
+      <div class="form-group modal-full" style="margin:0;">
+        <div class="form-label" style="font-weight:600; font-size:0.893rem;">FCC Certificates</div>
+        <div id="newFacCertPicker" class="availability-options"></div>
+        <span class="field-hint-tight">Lets this teacher teach every catalog subject in the certificate's areas</span>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeAddFacultyModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAddFaculty()">Save Faculty</button>
+    </div>
+  </div>
+</div>

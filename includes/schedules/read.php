@@ -1,8 +1,8 @@
 <?php
 // api/schedules.php, GET: the school setup and timetables the app loads when it opens.
-// Included by api/schedules.php, which has already checked the login and set $db and $action.
+// included by api/schedules.php, which has already checked the login and set $db and $action.
 
-// Full lifecycle fetch
+// full lifecycle fetch
 if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
     try {
         $years = $db->query("SELECT * FROM school_years ORDER BY created_at DESC")->fetchAll();
@@ -18,7 +18,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
                 JOIN users u ON s.faculty_id = u.user_id
                 ORDER BY s.day_of_week, s.start_time
             ")->fetchAll();
-        // Faculty see each term's published timetable; editors see the live one and when it was last published
+        // faculty see each term's published timetable; editors see the live one and when it was last published
         $publications = $db->query("SELECT term_id, published_version, published_at, published_by FROM schedule_publications")->fetchAll();
         if (($_SESSION['role'] ?? '') === 'faculty') {
             $schedules = [];
@@ -41,7 +41,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
         try {
             $subjectSets = $db->query("SELECT set_id, set_name, items_json FROM subject_sets ORDER BY set_name")->fetchAll();
         } catch (Exception $e) {
-            $subjectSets = []; // The table could not be created, so there are no sets
+            $subjectSets = []; // the table could not be created, so there are no sets
         }
 
         jsonResponse([
@@ -71,7 +71,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
     }
 }
 
-// What publishing a term would change for faculty: classes added and removed, and whose timetables change
+// what publishing a term would change for faculty: classes added and removed, and whose timetables change
 if ($action === 'publish_preview') {
     if (!in_array($_SESSION['role'] ?? '', ['admin', 'program-head'], true)) {
         jsonResponse(['success' => false, 'error' => 'Only the Academic Head/Admin or a Program Head can see unpublished changes.'], 403);

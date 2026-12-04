@@ -1,0 +1,22 @@
+<!-- remove subject confirmation modal -->
+<div class="modal-overlay" id="deleteSubjectModal" style="display:none; z-index:1000;">
+  <div class="modal dialog-card-440">
+    <div class="dialog-head-danger">
+      <h3 class="dialog-title-danger">Delete Subject</h3>
+      <button class="btn-close" onclick="closeDeleteSubjectModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 24px;">
+      <input type="hidden" id="deleteSubjectTargetCode" value="" />
+      <p class="dialog-message">Are you sure you want to delete the following subject?</p>
+      <div class="info-panel">
+        <div id="deleteSubjectCodeDisplay" class="remove-target-name"></div>
+        <div id="deleteSubjectTitleDisplay" class="text-hint-mt2"></div>
+      </div>
+      <p class="text-hint-m0">This subject will be deleted from the Subject Catalog.</p>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeDeleteSubjectModal()">Cancel</button>
+      <button class="btn btn-danger-solid" onclick="confirmDeleteSubject()">Delete Subject</button>
+    </div>
+  </div>
+</div>

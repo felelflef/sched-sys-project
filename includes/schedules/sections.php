@@ -1,9 +1,9 @@
 <?php
-// api/schedules.php actions: default loads, Rooms & Instructors, and sections.
-// Included by api/schedules.php, which has already checked the login and set $db, $input and $action.
+// api/schedules.php actions: default loads, rooms & instructors, and sections.
+// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
 // ─── 4. SECTION BUILDER ACTIONS ───
-// School-wide default loads in units, used for new teachers and teachers without their own minimum or maximum
+// school-wide default loads in units, used for new teachers and teachers without their own minimum or maximum
 if ($action === 'save_default_loads') {
     requireAdminRole();
     $loads = [];
@@ -20,7 +20,7 @@ if ($action === 'save_default_loads') {
     jsonResponse(['success' => true, 'message' => 'Default loads saved']);
 }
 
-// Rooms & Instructors: a section's room and the instructor chosen for each of its subjects (blank = automatic)
+// rooms & instructors: a section's room and the instructor chosen for each of its subjects (blank = automatic)
 if ($action === 'save_section_plan') {
     requireAdminRole();
     $find = $db->prepare("SELECT section_id, term_id, section_code, student_count FROM academic_sections WHERE section_id = ?");
@@ -69,6 +69,7 @@ if ($action === 'save_section_plan') {
     jsonResponse(['success' => true, 'message' => 'Rooms and instructors saved']);
 }
 
+// save a section: insert or update it in academic_sections after checking its code, program, year and room
 if ($action === 'save_section') {
     $section_id = (int)($input['section_id'] ?? 0);
     $term_id = (int)($input['term_id'] ?? 1);
@@ -92,14 +93,14 @@ if ($action === 'save_section') {
     if ($section_id <= 0) {
         requireTermExists($db, $term_id);
     } else {
-        // An edit stays in the section's own term
+        // an edit stays in the section's own term
         $sectionTerm = $db->prepare("SELECT term_id FROM academic_sections WHERE section_id = ?");
         $sectionTerm->execute([$section_id]);
         $term_id = (int)$sectionTerm->fetchColumn() ?: $term_id;
     }
     requireProgramFitsTerm($db, $term_id, $program, $year_level);
 
-    // The home room must exist and seat the whole section
+    // the home room must exist and seat the whole section
     $homeRoom = trim((string)($input['home_room'] ?? ''));
     if ($homeRoom !== '') {
         $roomSeats = $db->prepare("SELECT capacity FROM classrooms WHERE room_name_number = ?");
@@ -114,7 +115,7 @@ if ($action === 'save_section') {
     }
     $homeRoom = $homeRoom !== '' ? $homeRoom : null;
 
-    // The adviser is a teacher's account email, and they must be set to teach this term's level
+    // the adviser is a teacher's account email, and they must be set to teach this term's level
     $adviser = trim((string)($input['adviser'] ?? ''));
     if ($adviser !== '') {
         $findAdviser = $db->prepare("SELECT CONCAT(first_name, ' ', last_name) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
@@ -146,7 +147,7 @@ if ($action === 'save_section') {
         $db->beginTransaction();
         $stmt = $db->prepare("UPDATE academic_sections SET section_code=?, section_name=?, program=?, year_level=?, student_count=?, adviser=?, shift=?, home_room=? WHERE section_id=?");
         $stmt->execute([$section_code, $section_name, $program, $year_level, $student_count, $adviser, $shift, $homeRoom, $section_id]);
-        // Classes are matched by section code, so they follow a rename
+        // classes are matched by section code, so they follow a rename
         if ($previousCode !== '' && $previousCode !== $section_code) {
             $db->prepare("UPDATE schedules SET section_name = ? WHERE section_name = ? AND term_id = ?")->execute([$section_code, $previousCode, $term_id]);
             bumpScheduleVersion($db, $term_id);
@@ -160,6 +161,7 @@ if ($action === 'save_section') {
     }
 }
 
+// split a section: moves some students into a new section with the same program and year
 if ($action === 'split_section') {
     $sec_id = (int)($input['section_id'] ?? 0);
     $split_count = (int)($input['split_student_count'] ?? 0);
@@ -198,6 +200,7 @@ if ($action === 'split_section') {
     jsonResponse(['success' => true, 'message' => "Section split into {$sec['section_code']} ({$remaining}) and {$new_code} ({$split_count})"]);
 }
 
+// auto-create sections for each program and year of the term
 if ($action === 'auto_generate_sections') {
     $programs = is_array($input['programs'] ?? null) ? $input['programs'] : ['BSIT'];
     $years = is_array($input['years'] ?? null) ? $input['years'] : [1];
@@ -212,7 +215,7 @@ if ($action === 'auto_generate_sections') {
         requireValidProgram($prog);
     }
     requireTermExists($db, $term_id);
-    // A program shorter than its level (such as 2-year HRS) gets sections only for its own years
+    // a program shorter than its level (such as 2-year HRS) gets sections only for its own years
     $offers = fn($prog, $yr) => !isset(PROGRAM_YEARS[$prog]) || in_array((int)$yr, PROGRAM_YEARS[$prog], true);
     foreach ($programs as $prog) {
         foreach ($years as $yr) {
@@ -254,6 +257,7 @@ if ($action === 'auto_generate_sections') {
     jsonResponse(['success' => true, 'message' => "Auto-generation completed ({$created} sections created)"]);
 }
 
+// delete a section and its classes, and bump the term's schedule version
 if ($action === 'delete_section') {
     $section_id = (int)($input['section_id'] ?? 0);
     $findSection = $db->prepare("SELECT section_code, term_id FROM academic_sections WHERE section_id = ?");

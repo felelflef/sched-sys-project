@@ -1,0 +1,22 @@
+<!-- remove user confirmation modal -->
+<div class="modal-overlay" id="deleteUserModal" style="display:none; z-index:1000;">
+  <div class="modal dialog-card-440">
+    <div class="dialog-head-danger">
+      <h3 class="dialog-title-danger">Delete User Account</h3>
+      <button class="btn-close" onclick="closeDeleteUserModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 24px;">
+      <input type="hidden" id="deleteUserTargetEmail" value="" />
+      <p class="dialog-message">Are you sure you want to delete the following account?</p>
+      <div class="info-panel">
+        <div id="deleteUserNameDisplay" class="remove-target-name"></div>
+        <div id="deleteUserEmailDisplay" class="text-hint-mt2"></div>
+      </div>
+      <p class="text-hint-m0">This user will no longer be able to log in or manage faculty schedules.</p>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeDeleteUserModal()">Cancel</button>
+      <button class="btn btn-danger-solid" id="confirmDeleteUserBtn" onclick="confirmDeleteUser()">Delete Account</button>
+    </div>
+  </div>
+</div>

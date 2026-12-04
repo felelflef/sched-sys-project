@@ -1,9 +1,9 @@
 <?php
-// api/schedules.php actions: Subject Catalog (import, save, remove), departments, saved subject sets.
-// Included by api/schedules.php, which has already checked the login and set $db, $input and $action.
+// api/schedules.php actions: subject catalog (import, save, remove), departments, saved subject sets.
+// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
-// Course catalog import: "check" validates every row and saves nothing; "save" checks again and adds only the
-// ready rows, in one transaction. Codes already in the catalog are skipped, never changed.
+// course catalog import: "check" validates every row and saves nothing; "save" checks again and adds only the
+// ready rows, in one transaction. codes already in the catalog are skipped, never changed.
 if ($action === 'import_catalog') {
     requireAdminRole();
     $rows = $input['rows'] ?? null;
@@ -51,7 +51,7 @@ if ($action === 'import_catalog') {
         };
         if ($level === null) $errors[] = 'Level must be College, SHS or Both';
         $status = $errors ? 'error' : 'ready';
-        // A skipped row only needs the reason it is skipped
+        // a skipped row only needs the reason it is skipped
         if ($code !== '' && isset($existing[$code])) {
             $status = 'duplicate';
             $errors = [];
@@ -100,6 +100,7 @@ if ($action === 'import_catalog') {
     jsonResponse(['success' => true, 'data' => ['added' => $added, 'counts' => $counts]]);
 }
 
+// save a catalog subject: insert or update it in subject_catalog; refused if teachers would lose classes it moves away from
 if ($action === 'save_catalog_subject') {
     requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
@@ -117,7 +118,7 @@ if ($action === 'save_catalog_subject') {
     if ($lost) {
         jsonResponse(['success' => false, 'message' => "Moving {$code} to {$department} would leave teachers who are certified for its current area unqualified for its classes. Reassign those classes first. No changes were made."], 409);
     }
-    // College, SHS or both; a page that doesn't send it keeps the subject's current level
+    // college, SHS or both; a page that doesn't send it keeps the subject's current level
     $level = in_array($input['level'] ?? '', ['tertiary', 'shs', 'both'], true) ? $input['level'] : null;
     $stmt = $db->prepare("
             INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES (?, ?, ?, ?, ?, ?)
@@ -128,6 +129,7 @@ if ($action === 'save_catalog_subject') {
     jsonResponse(['success' => true, 'message' => 'Subject saved']);
 }
 
+// delete a catalog subject; refused while a teacher's certificate is what lets them teach its classes
 if ($action === 'delete_catalog_subject') {
     requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
@@ -140,6 +142,7 @@ if ($action === 'delete_catalog_subject') {
     jsonResponse(['success' => true, 'message' => 'Subject removed']);
 }
 
+// save the department list: removed departments move their subjects, teachers and certificate areas to the first one left
 if ($action === 'save_departments') {
     requireAdminRole();
     $names = array_values(array_unique(array_filter(array_map('trim', is_array($input['departments'] ?? null) ? $input['departments'] : []))));
@@ -151,7 +154,7 @@ if ($action === 'save_departments') {
     }
 
     $existing = $db->query("SELECT department_name FROM departments")->fetchAll(PDO::FETCH_COLUMN);
-    // Only new names are checked, so an older department can't block other changes
+    // only new names are checked, so an older department can't block other changes
     foreach (array_diff($names, $existing) as $name) {
         requireFieldLengths(['Department' => [$name, 50]]);
         requireValidText('Department', $name);
@@ -166,7 +169,7 @@ if ($action === 'save_departments') {
         $moveUsers->execute([$names[0], $removed]);
         $remove->execute([$removed]);
     }
-    // Certificates follow their subjects to the department they moved to
+    // certificates follow their subjects to the department they moved to
     if ($removedDepartments) {
         try {
             $updateCert = $db->prepare("UPDATE fcc_certificates SET areas_json = ? WHERE cert_id = ?");
@@ -176,7 +179,7 @@ if ($action === 'save_departments') {
                 if ($moved !== $areas) $updateCert->execute([json_encode($moved), (int)$cert['cert_id']]);
             }
         } catch (\Throwable $e) {
-            // No certificate table yet
+            // no certificate table yet
         }
     }
     $add = $db->prepare("INSERT INTO departments (department_name) VALUES (?) ON CONFLICT DO NOTHING");
@@ -224,13 +227,14 @@ if ($action === 'save_subject_set') {
     jsonResponse(['success' => true, 'message' => 'Subject set saved', 'set_id' => $setId]);
 }
 
+// delete a saved subject set from subject_sets
 if ($action === 'delete_subject_set') {
     requireAdminRole();
     $db->prepare("DELETE FROM subject_sets WHERE set_id = ?")->execute([(int)($input['set_id'] ?? 0)]);
     jsonResponse(['success' => true, 'message' => 'Subject set removed']);
 }
 
-// Loads chosen subjects of a saved set into a term, skipping any the term already offers
+// loads chosen subjects of a saved set into a term, skipping any the term already offers
 if ($action === 'add_term_subjects') {
     $termId = (int)($input['term_id'] ?? 0);
     requireTermExists($db, $termId);

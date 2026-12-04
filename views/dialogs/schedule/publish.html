@@ -1,0 +1,25 @@
+<!-- publish the timetable: faculty see the published copy (schedule/publish.js) -->
+<div class="modal-overlay" id="publishModal" style="display:none; z-index:1100;">
+  <div class="modal dialog-card-480">
+    <div class="dialog-head-compact">
+      <h3 class="dialog-title">Publish <span id="publishTermName"></span></h3>
+      <button class="btn-close" onclick="closePublishModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 22px; font-size:0.929rem; color:var(--text-primary); line-height:1.6;">
+      <p style="margin:0 0 10px;">Faculty see this term's timetable as it was last published. Publishing shows them the timetable as it is now.</p>
+      <p id="publishSummary" style="margin:0;"></p>
+      <div id="publishTeachers"></div>
+      <label class="row-inline" style="margin-top:14px; align-items:flex-start;">
+        <input type="checkbox" id="publishNotify" style="margin-top:4px;">
+        <span id="publishNotifyLabel">Email the teachers whose classes changed</span>
+      </label>
+    </div>
+    <div class="dialog-foot-compact" style="justify-content:space-between; flex-wrap:wrap;">
+      <button class="btn btn-outline" id="btnDiscardUnpublished" onclick="discardUnpublished()" title="Undo every change since the last publish">Discard Unpublished Changes</button>
+      <div class="row-inline" style="margin-left:auto;">
+        <button class="btn btn-outline" onclick="closePublishModal()">Cancel</button>
+        <button class="btn btn-primary" id="btnConfirmPublish" onclick="confirmPublish()">Publish</button>
+      </div>
+    </div>
+  </div>
+</div>

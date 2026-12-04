@@ -5,12 +5,12 @@ require_once __DIR__ . '/../includes/functions.php';
 
 header('Content-Type: application/json');
 
-// A user with a temporary password may still change it and sign out here (includes/auth.php blocks everything else)
+// a user with a temporary password may still change it and sign out here (includes/auth.php blocks everything else)
 const ALLOW_TEMPORARY_PASSWORD = true;
 const LOGIN_ATTEMPTS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS login_attempts (attempt_key CHAR(64) PRIMARY KEY, attempts INT NOT NULL, window_start INT NOT NULL)";
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    // If user is currently flagged as logged in in PHP session, check if active token in DB is valid
+    // if user is currently flagged as logged in in PHP session, check if active token in DB is valid
     if (isset($_SESSION['user_id'])) {
         if (!validateActiveSession()) {
             jsonResponse([
@@ -58,6 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = $input['action'] ?? 'login';
 
+    // sign out: clears the session token in users so it can't be reused, then destroys the php session
     if ($action === 'logout') {
         expectActivity(null, 'auth', 'logout'); // noted before the session is cleared
         try {
@@ -67,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $clearStmt->execute([$_SESSION['user_id']]);
             }
         } catch (\Throwable $e) {
-            // Ignore DB errors during logout cleanup
+            // ignore DB errors during logout cleanup
         }
 
         $_SESSION = [];
@@ -82,6 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         jsonResponse(['success' => true, 'message' => 'Logged out successfully']);
     }
 
+    // password changes: your own needs the current password; an admin reset sets a temporary one the user must change at next sign-in
     if ($action === 'change_password' || $action === 'admin_reset_password') {
         $db = getDB();
         $db->exec(LOGIN_ATTEMPTS_TABLE_SQL);
@@ -112,7 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 jsonResponse(['success' => false, 'message' => 'Choose a password different from the temporary one.'], 400);
             }
 
-            // The new password replaces any temporary one, so the account is no longer asked to change it
+            // the new password replaces any temporary one, so the account is no longer asked to change it
             $sessionToken = bin2hex(random_bytes(32));
             $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ?, must_change_password = FALSE WHERE user_id = ?");
             $update->execute([password_hash($newPassword, PASSWORD_BCRYPT), $sessionToken, $_SESSION['user_id']]);
@@ -134,7 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonResponse(['success' => false, 'message' => $problem], 400);
         }
 
-        // The new token signs the user out of any device they were using
+        // the new token signs the user out of any device they were using
         $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ? WHERE email = ?");
         $update->execute([password_hash($newPassword, PASSWORD_BCRYPT), bin2hex(random_bytes(32)), $target]);
         if ($update->rowCount() === 0) {
@@ -172,15 +174,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($user && password_verify($password, $user['password_hash'])) {
             clearFailedAttempts($db, $accountKey);
 
-            // Generate a fresh unique session token for this new login instance
+            // generate a fresh unique session token for this new login instance
             $sessionToken = bin2hex(random_bytes(32));
 
-            // Set this session token in MySQL as the single active instance.
-            // Any prior active instance (e.g. desktop) will now fail validation and log out.
+            // save this session token in users as the only active session for this account
+            // any prior active instance (e.g. desktop) will now fail validation and log out.
             $updateTokenStmt = $db->prepare("UPDATE users SET active_session_token = ? WHERE user_id = ?");
             $updateTokenStmt->execute([$sessionToken, $user['user_id']]);
 
-            // Issue a new session ID at login to prevent session fixation.
+            // issue a new session ID at login to prevent session fixation.
             session_regenerate_id(true);
 
             $_SESSION['user_id'] = $user['user_id'];

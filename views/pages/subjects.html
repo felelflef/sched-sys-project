@@ -1,6 +1,4 @@
-<!-- ══════════════════════════════════════════════
-     MODULE: SUBJECT CATALOG & CURRICULUM
-     ══════════════════════════════════════════════ -->
+<!-- module: subject catalog & curriculum -->
 <div class="module-page" id="page-subjects">
   <div class="stats-row">
     <div class="stat-card">
@@ -21,7 +19,7 @@
     </div>
   </div>
 
-  <!-- Subjects and saved subject sets are tabs, so neither is far down the page -->
+  <!-- subjects and saved subject sets are tabs, so neither is far down the page -->
   <div role="tablist" aria-label="Subject Catalog sections" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
     <button type="button" role="tab" class="btn btn-primary" id="catalogTabSubjects" aria-selected="true" aria-controls="subjectCatalogCard" onclick="showCatalogTab('subjects')">Subjects</button>
     <button type="button" role="tab" class="btn btn-outline" id="catalogTabSets" aria-selected="false" aria-controls="subjectSetsCard" onclick="showCatalogTab('sets')">
@@ -45,7 +43,7 @@
           <label for="subjectDeptFilter">Department:</label>
           <select id="subjectDeptFilter" onchange="renderSubjectTable()">
             <option value="all">All Departments & Subjects</option>
-            <!-- Populated dynamically with DEPARTMENTS -->
+            <!-- populated dynamically with DEPARTMENTS -->
           </select>
         </div>
         <div class="filter-group">
@@ -86,14 +84,14 @@
             </tr>
           </thead>
           <tbody id="subjectTableBody">
-            <!-- Populated by JS -->
+            <!-- populated by JS -->
           </tbody>
         </table>
       </div>
     </div>
   </div>
 
-  <!-- Saved subject sets, loaded into a term in Step 3 of the Schedule Builder -->
+  <!-- saved subject sets, loaded into a term in step 3 of the schedule builder -->
   <div class="card" id="subjectSetsCard" role="tabpanel" aria-labelledby="catalogTabSets" style="display:none;">
     <div class="card-header">
       <div>
@@ -116,7 +114,7 @@
             </tr>
           </thead>
           <tbody id="subjectSetTableBody">
-            <!-- Populated by JS -->
+            <!-- populated by JS -->
           </tbody>
         </table>
       </div>

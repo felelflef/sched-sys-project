@@ -1,9 +1,9 @@
 <?php
 // api/schedules.php actions: a teacher's FCC certificates, the certificate list, and available days and hours.
-// Included by api/schedules.php, which has already checked the login and set $db, $input and $action.
+// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
 // ─── 0b. QUALIFICATIONS, SUBJECT CATALOG, DEPARTMENTS ───
-// A teacher's FCC certificates, which decide every subject they may teach
+// a teacher's FCC certificates, which decide every subject they may teach
 if ($action === 'save_faculty_qualifications') {
     requireAdminRole();
 
@@ -20,8 +20,8 @@ if ($action === 'save_faculty_qualifications') {
         jsonResponse(['success' => false, 'message' => 'One of those FCC certificates no longer exists. Please reload and try again.'], 400);
     }
 
-    // The page sends this with every profile save: unchanged certificates (unless this is Remove Profile) need no
-    // writes and no Activity Log entry
+    // the page sends this with every profile save: unchanged certificates (unless this is remove profile) need no
+    // writes and no activity log entry
     $held = $db->prepare("SELECT cert_id FROM faculty_certificates WHERE user_id = ?");
     $held->execute([$userId]);
     $heldIds = array_map('intval', $held->fetchAll(PDO::FETCH_COLUMN));
@@ -30,14 +30,14 @@ if ($action === 'save_faculty_qualifications') {
         jsonResponse(['success' => true, 'message' => 'FCC certificates saved']);
     }
 
-    // A certificate can't be taken away while this teacher still teaches a subject only it covers this term
+    // a certificate can't be taken away while this teacher still teaches a subject only it covers this term
     $blocked = classesLosingQualification($db, ['userCerts' => [$userId => $certIds]]);
     if ($blocked && empty($input['remove_classes'])) {
         jsonResponse(['success' => false, 'message' => 'This teacher still has ' . lostClassCodes($blocked) . ' classes this term. Reassign them first. No changes were made.'], 409);
     }
 
     $db->beginTransaction();
-    // The user confirmed removing those classes too, so they never stay with an unqualified teacher
+    // the user confirmed removing those classes too, so they never stay with an unqualified teacher
     removeScheduleRows($db, $blocked);
     $db->prepare("DELETE FROM faculty_certificates WHERE user_id = ?")->execute([$userId]);
     $insertCert = $db->prepare("INSERT INTO faculty_certificates (user_id, cert_id) VALUES (?, ?)");
@@ -58,7 +58,7 @@ if ($action === 'save_certificate') {
     if ((int)$dupe->fetchColumn()) {
         jsonResponse(['success' => false, 'message' => 'Another certificate already has that name.'], 409);
     }
-    // Narrowing a certificate's areas or subjects can't leave its holders teaching subjects it no longer covers
+    // narrowing a certificate's areas or subjects can't leave its holders teaching subjects it no longer covers
     $blocked = $certId > 0 ? classesLosingQualification($db, ['certAreas' => [$certId => $areas], 'certSubjects' => [$certId => $subjects]]) : [];
     if ($blocked && empty($input['remove_classes'])) {
         jsonResponse(['success' => false, 'message' => 'Teachers holding this certificate still have ' . lostClassCodes($blocked) . ' classes this term that it would no longer cover. No changes were made.'], 409);
@@ -75,6 +75,7 @@ if ($action === 'save_certificate') {
     jsonResponse(['success' => true, 'message' => 'Certificate saved', 'cert_id' => $certId]);
 }
 
+// delete a certificate: refused if teachers still rely on it, unless remove_classes says to drop those classes
 if ($action === 'delete_certificate') {
     requireAdminRole();
     $certId = (int)($input['cert_id'] ?? 0);
@@ -90,6 +91,7 @@ if ($action === 'delete_certificate') {
     jsonResponse(['success' => true, 'message' => 'Certificate deleted']);
 }
 
+// save a teacher's status, availability, load limits and teaching level
 if ($action === 'save_faculty_availability') {
     requireAdminRole();
     $status = $input['status'] ?? '';
@@ -100,7 +102,7 @@ if ($action === 'save_faculty_availability') {
     $sentDays = is_array($input['days'] ?? null) ? $input['days'] : [];
     $sentShifts = is_array($input['shifts'] ?? null) ? $input['shifts'] : [];
     $days = array_values(array_intersect(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], $sentDays));
-    // Available hours: a time range within the school day, at least an hour long (or a shift name saved before ranges)
+    // available hours: a time range within the school day, at least an hour long (or a shift name saved before ranges)
     $shifts = array_values(array_filter($sentShifts, function ($entry) {
         $window = availabilityWindow($entry);
         return $window !== null && $window[0] >= SCHOOL_DAY_START && $window[1] <= SCHOOL_DAY_END
@@ -123,7 +125,7 @@ if ($action === 'save_faculty_availability') {
         jsonResponse(['success' => false, 'message' => 'That teacher has no user account in the database.'], 404);
     }
 
-    // Availability can't be narrowed past classes in the active term or a term running alongside it
+    // availability can't be narrowed past classes in the active term or a term running alongside it
     if ($days) {
         $classes = $db->prepare("SELECT s.subject_code, s.day_of_week, s.start_time, s.end_time FROM schedules s JOIN school_terms t ON s.term_id = t.term_id WHERE s.faculty_id = ? AND " . CURRENT_TERMS_SQL);
         $classes->execute([$userId]);
@@ -134,7 +136,7 @@ if ($action === 'save_faculty_availability') {
         }
     }
 
-    // Loads are in units
+    // loads are in units
     $maxLoad = requireIntInRange('Maximum load', $input['max_load'] ?? 30, 3, 40);
     $minLoad = isset($input['min_load']) && $input['min_load'] !== '' ? requireIntInRange('Minimum load', $input['min_load'], 0, 40) : null;
     if ($minLoad !== null && $minLoad > $maxLoad) {
@@ -143,7 +145,7 @@ if ($action === 'save_faculty_availability') {
     $teachingLevel = in_array($input['teaching_level'] ?? '', TEACHING_LEVELS, true) ? $input['teaching_level'] : 'tertiary';
     $seasoned = !empty($input['seasoned']) ? 1 : 0;
     $values = [$status, implode(',', $days), implode(',', $shifts), $maxLoad, $minLoad, $teachingLevel, $seasoned];
-    // The page sends this with every profile save; a save that changes nothing writes nothing and isn't logged
+    // the page sends this with every profile save; a save that changes nothing writes nothing and isn't logged
     $update = $db->prepare("UPDATE users SET employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?, seasoned = ?
             WHERE user_id = ? AND (employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned) IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?)");
     $update->execute([...$values, $userId, ...$values]);

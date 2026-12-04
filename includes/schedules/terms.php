@@ -1,6 +1,6 @@
 <?php
 // api/schedules.php actions: school years, terms, and each term's subjects.
-// Included by api/schedules.php, which has already checked the login and set $db, $input and $action.
+// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
 // ─── 1. SCHOOL YEAR ACTIONS ───
 if ($action === 'save_school_year') {
@@ -16,7 +16,7 @@ if ($action === 'save_school_year') {
 
     requireFieldLengths(['School year code' => [$year_code, 50]]);
     requireValidSchoolYear($year_code);
-    // Each term is College or SHS; a name is used once per level
+    // each term is college or SHS; a name is used once per level
     $seenTermNames = [];
     foreach ($terms as $i => $t) {
         $terms[$i]['termName'] = requireValidTermName($t['termName'] ?? '');
@@ -65,6 +65,7 @@ if ($action === 'save_school_year') {
     }
 }
 
+// make a school year the active one for everyone
 if ($action === 'set_active_year') {
     $year_id = (int)($input['year_id'] ?? 0);
     if (!$year_id) jsonResponse(['success' => false, 'message' => 'year_id required'], 400);
@@ -73,7 +74,7 @@ if ($action === 'set_active_year') {
     $db->exec("UPDATE school_years SET is_active = 0");
     $stmt = $db->prepare("UPDATE school_years SET is_active = 1 WHERE year_id = ?");
     $stmt->execute([$year_id]);
-    // The year's first term becomes the working term, matching the frontend
+    // the year's first term becomes the working term, matching the frontend
     $db->exec("UPDATE school_terms SET is_active = 0");
     $stmt = $db->prepare("UPDATE school_terms SET is_active = 1 WHERE term_id = (SELECT term_id FROM school_terms WHERE year_id = ? ORDER BY start_date, term_id LIMIT 1)");
     $stmt->execute([$year_id]);
@@ -81,9 +82,10 @@ if ($action === 'set_active_year') {
     jsonResponse(['success' => true, 'message' => 'Active school year updated']);
 }
 
+// delete a school year with its terms and everything in them (classes, snapshots, sections, subjects)
 if ($action === 'delete_school_year') {
     $year_id = (int)($input['year_id'] ?? 0);
-    // The year's terms and everything in them go too. Databases made without the foreign key would
+    // the year's terms and everything in them go too. databases made without the foreign key would
     // otherwise keep those terms, sections and classes after the year is gone.
     $db->beginTransaction();
     try {
@@ -114,7 +116,7 @@ if ($action === 'save_term') {
     $levelName = $level === 'shs' ? 'Senior High School' : 'College';
 
     $term_name = requireValidTermName($term_name);
-    // An edit stays in the term's own year, and keeps its level unless sent
+    // an edit stays in the term's own year, and keeps its level unless sent
     if ($term_id > 0) {
         $own = $db->prepare("SELECT year_id, level FROM school_terms WHERE term_id = ?");
         $own->execute([$term_id]);
@@ -124,7 +126,7 @@ if ($action === 'save_term') {
             $level = ($ownRow['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
             $levelName = $level === 'shs' ? 'Senior High School' : 'College';
         }
-        // Sections and subjects follow their term's level, so a term that has them keeps it
+        // sections and subjects follow their term's level, so a term that has them keeps it
         if ($ownRow && ($ownRow['level'] ?: 'tertiary') !== $level) {
             $used = $db->prepare("SELECT (SELECT COUNT(*) FROM academic_sections WHERE term_id = ?) + (SELECT COUNT(*) FROM term_subjects WHERE term_id = ?)");
             $used->execute([$term_id, $term_id]);
@@ -154,7 +156,7 @@ if ($action === 'save_term') {
     }
 
     if ($term_id > 0) {
-        // Status and date edits don't send is_active, so only change it when provided.
+        // status and date edits don't send is_active, so only change it when provided.
         if (array_key_exists('is_active', $input)) {
             $stmt = $db->prepare("UPDATE school_terms SET term_name=?, level=?, start_date=?, end_date=?, status=?, is_active=? WHERE term_id=?");
             $stmt->execute([$term_name, $level, $start_date, $end_date, $status, $is_active, $term_id]);
@@ -170,7 +172,7 @@ if ($action === 'save_term') {
     }
 }
 
-// A term can be deleted while it has no sections or classes; its subjects go with it
+// a term can be deleted while it has no sections or classes; its subjects go with it
 if ($action === 'delete_term') {
     $term_id = (int)($input['term_id'] ?? 0);
     $find = $db->prepare("SELECT year_id, is_active FROM school_terms WHERE term_id = ?");
@@ -200,6 +202,7 @@ if ($action === 'delete_term') {
     jsonResponse(['success' => true, 'message' => 'Term deleted']);
 }
 
+// make a term the active one for everyone; its school year becomes active too
 if ($action === 'set_active_term') {
     $term_id = (int)($input['term_id'] ?? 0);
     if (!$term_id) jsonResponse(['success' => false, 'message' => 'term_id required'], 400);
@@ -208,7 +211,7 @@ if ($action === 'set_active_term') {
     $db->exec("UPDATE school_terms SET is_active = 0");
     $stmt = $db->prepare("UPDATE school_terms SET is_active = 1 WHERE term_id = ?");
     $stmt->execute([$term_id]);
-    // The term's parent year must be the active year, matching the frontend
+    // the term's parent year must be the active year, matching the frontend
     $db->exec("UPDATE school_years SET is_active = 0");
     $stmt = $db->prepare("UPDATE school_years SET is_active = 1 WHERE year_id = (SELECT year_id FROM school_terms WHERE term_id = ?)");
     $stmt->execute([$term_id]);
@@ -270,10 +273,11 @@ if ($action === 'save_term_subject') {
     }
 }
 
+// include or exclude one subject from a term
 if ($action === 'toggle_term_subject') {
     $subject_id = (int)($input['subject_id'] ?? 0);
     if (isset($input['is_included'])) {
-        // Save the value the user sees, so a missed or repeated click can't flip it the wrong way
+        // save the value the user sees, so a missed or repeated click can't flip it the wrong way
         $stmt = $db->prepare("UPDATE term_subjects SET is_included = ? WHERE subject_id = ?");
         $stmt->execute([$input['is_included'] ? 1 : 0, $subject_id]);
     } else {
@@ -283,8 +287,9 @@ if ($action === 'toggle_term_subject') {
     jsonResponse(['success' => true, 'message' => 'Subject inclusion toggled']);
 }
 
+// include or exclude every subject of a term at once
 if ($action === 'set_all_subjects_included') {
-    // Only the subjects the user had listed, so other terms are never changed
+    // only the subjects the user had listed, so other terms are never changed
     $ids = array_values(array_unique(array_filter(array_map('intval', (array)($input['subject_ids'] ?? [])), fn($id) => $id > 0)));
     if (!$ids) {
         jsonResponse(['success' => false, 'message' => 'No subjects were selected. No changes were made.'], 400);
@@ -295,6 +300,7 @@ if ($action === 'set_all_subjects_included') {
     jsonResponse(['success' => true, 'message' => 'Subject inclusion updated']);
 }
 
+// remove a subject from a term
 if ($action === 'delete_term_subject') {
     $subject_id = (int)($input['subject_id'] ?? 0);
     $stmt = $db->prepare("DELETE FROM term_subjects WHERE subject_id = ?");
