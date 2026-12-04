@@ -1,6 +1,4 @@
-/* ─────────────────────────────────────────────
-   DESIGN TOKENS — Psychological Color Palette
-   ───────────────────────────────────────────── */
+/* DESIGN TOKENS — psychological color palette */
 :root {
   --bg-primary: #F5F7FB;
   --bg-secondary: #FFFFFF;
@@ -13,7 +11,7 @@
   --border-subtle: #E3E7EF;
   --shadow-float: 0 1px 3px rgba(28, 54, 100, 0.06);
 
-  /* Extended palette */
+  /* extended palette */
   --success: #2E7D5B;
   --success-bg: #E8F5EE;
   --warning: #C27A1A;
@@ -29,9 +27,9 @@
   --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ─────────── RESET & BASE ─────────── */
+/* reset & base */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-/* Every font size is in rem, relative to this 16px base */
+/* every font size is in rem, relative to this 16px base */
 html { font-size: 16px; -webkit-font-smoothing: antialiased; }
 body {
   font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;

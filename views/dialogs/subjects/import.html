@@ -1,0 +1,49 @@
+<!-- import subjects: upload course codes, titles and units to the subject catalog, review the checked rows, then save -->
+<div class="modal-overlay" id="catalogImportModal" style="display:none; z-index:1000;">
+  <div class="modal modal-wide" style="background:#fff; border-radius:12px; width:100%; max-width:920px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+    <div class="dialog-head">
+      <h3 class="dialog-title">Import Subjects into the Catalog</h3>
+      <button class="btn-close" onclick="closeCatalogImportModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 24px; overflow:auto;">
+      <div id="catalogImportError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+
+      <div id="catalogImportStepFile">
+        <p style="font-size:0.929rem; margin:0 0 10px;">Add many subjects at once from an Excel (.xlsx, .xls) or CSV file. Every row is checked before anything is saved. Once a subject is in the catalog, typing or picking its code when loading a term fills in its title, units and subject area.</p>
+        <ul style="font-size:0.857rem; color:var(--text-secondary); margin:0 0 14px 18px; padding:0; line-height:1.6;">
+          <li><strong>Required:</strong> Course Code, Subject Title, Subject Area and Units (1 to 6).</li>
+          <li><strong>Optional:</strong> Level (College, SHS or Both; blank means Both).</li>
+          <li>Codes already in the catalog, or repeated in the file, are skipped; existing subjects are never changed.</li>
+        </ul>
+        <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+          <button class="btn btn-outline" onclick="downloadCatalogImportTemplate()">Download Template</button>
+          <label class="btn btn-primary" style="cursor:pointer; margin:0;">Choose File
+            <input type="file" id="catalogImportFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleCatalogImportFile(this)" />
+          </label>
+          <span id="catalogImportFileLabel" class="text-hint"></span>
+        </div>
+      </div>
+
+      <div id="catalogImportStepCheck" style="display:none;">
+        <p id="catalogImportSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+        <div class="data-table-wrapper" style="max-height:48vh; overflow:auto;">
+          <table class="data-table">
+            <thead><tr><th>Row</th><th>Course Code</th><th>Subject Title</th><th>Units</th><th>Status</th><th>Notes</th></tr></thead>
+            <tbody id="catalogImportTableBody"></tbody>
+          </table>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn btn-outline" onclick="backToCatalogImportFile()">Choose Another File</button>
+          <button class="btn btn-primary" id="btnCatalogImportSave" onclick="saveCatalogImport()">Import Ready Rows</button>
+        </div>
+      </div>
+
+      <div id="catalogImportStepDone" style="display:none;">
+        <p id="catalogImportDoneSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+        <div class="dialog-actions">
+          <button class="btn btn-primary" onclick="closeCatalogImportModal()">Done</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

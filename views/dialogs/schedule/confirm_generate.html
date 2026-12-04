@@ -1,0 +1,20 @@
+<!-- confirm regenerate modal -->
+<div class="modal-overlay" id="confirmRegenerateModal" style="display:none; z-index:1100;">
+  <div class="modal dialog-card-440">
+    <div style="padding:16px 22px; border-bottom:1px solid var(--border-subtle); display:flex; justify-content:space-between; align-items:center; background:#FFFBEB;">
+      <div class="row-inline">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D97706" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        <h3 class="dialog-title">Generate the Timetable?</h3>
+      </div>
+      <button class="btn-close" onclick="closeConfirmRegenerateModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:22px; font-size:0.929rem; color:var(--text-primary); line-height:1.6;">
+      <p>This action will auto-assign day, time, room, and teacher per section, honoring room type, capacity, faculty qualification, and zero overlap constraints.</p>
+      <p style="margin-top:10px; font-weight:700; color:#B45309;">&#9888; Please note: This replaces this term's timetable. Classes you have locked stay where they are (use the Lock button).</p>
+    </div>
+    <div class="dialog-foot-compact">
+      <button class="btn btn-outline" onclick="closeConfirmRegenerateModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="executeGenerateBaseline()">Yes, Generate</button>
+    </div>
+  </div>
+</div>

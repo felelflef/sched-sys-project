@@ -1,8 +1,8 @@
 <?php
-// Any unexpected failure still returns JSON the app can show, with details kept in the log
+// any unexpected failure still returns JSON the app can show, with details kept in the log
 set_exception_handler(function (Throwable $e): void {
     error_log('Unhandled error: ' . $e->getMessage());
-    // A wrong value type, such as a list where text belongs, is bad input rather than a server fault
+    // a wrong value type, such as a list where text belongs, is bad input rather than a server fault
     $badInput = $e instanceof TypeError;
     if (!headers_sent()) {
         http_response_code($badInput ? 400 : 500);
@@ -13,17 +13,17 @@ set_exception_handler(function (Throwable $e): void {
 
 require_once __DIR__ . '/activity.php';
 
-// The three roles as people see them (the same names as ROLE_NAMES in assets/js/state.js). Saved values never change.
+// the three roles as people see them (the same names as ROLE_NAMES in assets/js/core/state.js). saved values never change.
 const ROLE_NAMES = ['admin' => 'Academic Head/Admin', 'program-head' => 'Program Head/Assistant Principal', 'faculty' => 'Faculty'];
 function roleName(string $role): string {
     return ROLE_NAMES[$role] ?? ROLE_NAMES['faculty'];
 }
 
-// STI's programs. College programs use Years 1-4 (HRS is a 2-year program); SHS strands use Grades 11-12.
+// STI's programs. college programs use years 1-4 (HRS is a 2-year program); SHS strands use grades 11-12.
 const TERTIARY_PROGRAMS = ['BSCS', 'BSIT', 'BSTM', 'HRS'];
 const SHS_STRANDS = ['HTCUA', 'HTTO', 'ASSH', 'B&E', 'ICT-SCPT'];
 const VALID_PROGRAMS = [...TERTIARY_PROGRAMS, ...SHS_STRANDS];
-// Programs shorter than their level's usual years
+// programs shorter than their level's usual years
 const PROGRAM_YEARS = ['HRS' => [1, 2]];
 const SCHOOL_LEVELS = ['tertiary', 'shs'];
 const TEACHING_LEVELS = ['tertiary', 'shs', 'mixed'];
@@ -39,7 +39,7 @@ function rejectInput(string $message): void {
     jsonResponse(['success' => false, 'message' => $message], 400);
 }
 
-/** Letters (including accents), spaces and . ' - only, so titles like "Prof." still pass. */
+// letters (including accents), spaces and . ' - only, so titles like "Prof." still pass.
 function requireValidName(string $label, string $value): void {
     if (!preg_match("/^\p{L}[\p{L}\p{M} .'\-]*$/u", $value)) {
         rejectInput("{$label} can only contain letters, spaces, periods, apostrophes and hyphens.");
@@ -52,7 +52,7 @@ function requireValidCode(string $label, string $value): void {
     }
 }
 
-/** For titles and labels, which may use ordinary punctuation but must contain a letter. */
+// for titles and labels, which may use ordinary punctuation but must contain a letter.
 function requireValidText(string $label, string $value): void {
     if (!preg_match("/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,:;&\/()'+#\-]*$/u", $value) || !preg_match('/\p{L}/u', $value)) {
         rejectInput("{$label} must contain a letter and only ordinary punctuation.");
@@ -80,7 +80,7 @@ function requireValidProgram($program): void {
     }
 }
 
-/** Year 1-4 for college, Grade 11-12 for Senior High School. */
+// year 1-4 for college, grade 11-12 for senior high school.
 function requireValidYearLevel($value): int {
     $year = filter_var($value, FILTER_VALIDATE_INT);
     if ($year === false || !in_array($year, [1, 2, 3, 4, 11, 12], true)) {
@@ -89,7 +89,7 @@ function requireValidYearLevel($value): int {
     return $year;
 }
 
-/** A term's own name, such as "1st Sem" or "3rd Term". */
+// a term's own name, such as "1st Sem" or "3rd Term".
 function requireValidTermName($name): string {
     $name = preg_replace('/\s+/', ' ', trim((string)$name));
     if ($name === '' || mb_strlen($name) > 30 || !preg_match('/^[\p{L}\p{N}][\p{L}\p{N} .\'\-]*$/u', $name)) {
@@ -104,15 +104,15 @@ function requireValidSchoolYear(string $code): void {
     }
 }
 
-/** Times must be HH:MM:SS, in order, and inside the school day. */
+// times must be HH:MM:SS, in order, and inside the school day.
 function isValidClassTime(string $start, string $end): bool {
     $format = '/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/';
     return preg_match($format, $start) && preg_match($format, $end) && $start < $end
         && $start >= SCHOOL_DAY_START && $end <= SCHOOL_DAY_END;
 }
 
-/** An availability entry is a time range such as "13:00-17:00", or a shift name (AM, MIDSHIFT, PM) saved before
- *  ranges existed. Returns [start, end] as HH:MM:SS, or null when the entry is neither. */
+// an availability entry is a time range such as "13:00-17:00", or a shift name (AM, MIDSHIFT, PM) saved before
+// ranges existed. returns [start, end] as HH:MM:SS, or null when the entry is neither.
 function availabilityWindow($entry): ?array {
     if (!is_string($entry)) {
         return null;
@@ -126,7 +126,7 @@ function availabilityWindow($entry): ?array {
     return null;
 }
 
-/** The school's default loads in units (Faculty Profiles > Default Loads), or the built-in ones */
+// the school's default loads in units (faculty profiles > default loads), or the built-in ones
 function loadDefaultLoads(PDO $db): array {
     $loads = ['Full-time' => ['min' => 24, 'max' => 30], 'Part-time' => ['min' => 15, 'max' => 24]];
     try {
@@ -137,12 +137,12 @@ function loadDefaultLoads(PDO $db): array {
             if (isset($saved[$status]['min'], $saved[$status]['max'])) $loads[$status] = ['min' => (int)$saved[$status]['min'], 'max' => (int)$saved[$status]['max']];
         }
     } catch (\Throwable $e) {
-        // Before the settings table exists the built-in defaults apply
+        // before the settings table exists the built-in defaults apply
     }
     return $loads;
 }
 
-/** An empty department list means the shared data isn't set up yet, so there is nothing to check against. */
+// an empty department list means the shared data isn't set up yet, so there is nothing to check against.
 function requireKnownDepartment(PDO $db, string $department, array $alsoAllowed = []): void {
     if (in_array($department, $alsoAllowed, true)) {
         return;
@@ -159,7 +159,7 @@ function requireKnownDepartment(PDO $db, string $department, array $alsoAllowed 
     }
 }
 
-/** Stops the request with a clear message if a field is too long for its column. */
+// stops the request with a clear message if a field is too long for its column.
 function requireFieldLengths(array $fields): void {
     foreach ($fields as $label => [$value, $max]) {
         if (mb_strlen((string)$value) > $max) {
@@ -176,7 +176,7 @@ function isValidDate($date): bool {
     return $parsed !== false && $parsed->format('Y-m-d') === $date;
 }
 
-/** Returns an error message, or null if the new password is acceptable. */
+// returns an error message, or null if the new password is acceptable.
 function passwordProblem(string $password): ?string {
     if (strlen($password) < 8) {
         return 'Password must be at least 8 characters.';
@@ -216,8 +216,9 @@ function requireCSRF(): void {
     }
 }
 
+// sends the json answer and ends the request; a successful change is written to the activity log first
 function jsonResponse(array $data, int $code = 200): never {
-    // A change that succeeded goes into the activity log
+    // a change that succeeded goes into the activity log
     if ($code < 400 && !empty($data['success'])) {
         recordPendingActivity();
     }
@@ -227,24 +228,22 @@ function jsonResponse(array $data, int $code = 200): never {
     exit;
 }
 
-/** The FCC certificates with their areas and chosen subjects (works before the subjects_json column is added). */
+// the FCC certificates with their areas and chosen subjects (works before the subjects_json column is added).
 function loadCertificateRows(PDO $db): array {
     try {
         return $db->query("SELECT cert_id, cert_name, areas_json, subjects_json FROM fcc_certificates ORDER BY cert_name")->fetchAll();
     } catch (\Throwable $e) {
-        // A database not yet upgraded has no subjects_json: every certificate covers its whole areas
+        // a database not yet upgraded has no subjects_json: every certificate covers its whole areas
         return array_map(fn($r) => $r + ['subjects_json' => '[]'], $db->query("SELECT cert_id, cert_name, areas_json FROM fcc_certificates ORDER BY cert_name")->fetchAll());
     }
 }
 
-/**
- * [user_id][SUBJECT CODE] => true for what each teacher may teach: the catalog subjects in the areas (departments)
- * of their FCC certificates; a certificate with chosen subjects covers only those of them that are in its areas.
- * $override tests a change before it is saved:
- *   'userCerts' => [user_id => cert ids], 'certAreas' => [cert_id => areas, or null when deleted],
- *   'certSubjects' => [cert_id => subject codes, empty for every subject in its areas],
- *   'catalogArea' => [code => area, or null when removed]
- */
+// [user_id][SUBJECT CODE] => true for what each teacher may teach: the catalog subjects in the areas (departments)
+// of their FCC certificates; a certificate with chosen subjects covers only those of them that are in its areas.
+// $override tests a change before it is saved:
+// 'userCerts' => [user_id => cert ids], 'certAreas' => [cert_id => areas, or null when deleted],
+// 'certSubjects' => [cert_id => subject codes, empty for every subject in its areas],
+// 'catalogArea' => [code => area, or null when removed]
 function loadQualifications(PDO $db, array $override = []): array {
     $map = [];
     try {
@@ -291,15 +290,15 @@ function loadQualifications(PDO $db, array $override = []): array {
             }
         }
     } catch (\Throwable $e) {
-        // Before the certificate tables exist, no one is qualified yet
+        // before the certificate tables exist, no one is qualified yet
     }
     return $map;
 }
 
-/** The active term and the terms running alongside it (their dates overlap), such as College 1st Sem and SHS 1st Term. */
+// the active term and the terms running alongside it (their dates overlap), such as college 1st sem and SHS 1st term.
 const CURRENT_TERMS_SQL = "(t.is_active = 1 OR EXISTS (SELECT 1 FROM school_terms a WHERE a.is_active = 1 AND t.start_date <= a.end_date AND t.end_date >= a.start_date))";
 
-/** Current classes (active term and terms running alongside it) whose teacher would no longer be qualified after the change. */
+// current classes (active term and terms running alongside it) whose teacher would no longer be qualified after the change.
 function classesLosingQualification(PDO $db, array $override): array {
     $before = loadQualifications($db);
     $after = loadQualifications($db, $override);
@@ -311,7 +310,7 @@ function lostClassCodes(array $rows): string {
     return implode(', ', array_unique(array_column($rows, 'code')));
 }
 
-/** Times are HH:MM:SS. Available hours that touch or overlap count as one continuous window. */
+// times are HH:MM:SS. available hours that touch or overlap count as one continuous window.
 function isWithinAvailability(array $availability, string $day, string $start, string $end): bool {
     if (!in_array($day, $availability['days'], true)) {
         return false;
@@ -337,10 +336,8 @@ function isWithinAvailability(array $availability, string $day, string $start, s
     return $from !== null && $start >= $from && $end <= $to;
 }
 
-/**
- * A teacher's units now, the way the schedule counts them: each class carries its share of the subject's units
- * (SHS: 1 unit per teaching hour), and of the current terms the busiest one of each level counts.
- */
+// a teacher's units now, the way the schedule counts them: each class carries its share of the subject's units
+// (SHS: 1 unit per teaching hour), and of the current terms the busiest one of each level counts.
 function teacherUnitsNow(PDO $db, int $userId): float {
     try {
         $find = $db->prepare("SELECT s.term_id, s.start_time, s.end_time, t.level, ts.units, ts.lecture_hours, ts.lab_hours
@@ -373,7 +370,7 @@ function teacherUnitsNow(PDO $db, int $userId): float {
     }
 }
 
-/** 'shs' or 'tertiary', from the term itself. Terms saved before levels existed are college terms. */
+// 'shs' or 'tertiary', from the term itself. terms saved before levels existed are college terms.
 function termSchoolLevel(PDO $db, int $termId): string {
     try {
         $find = $db->prepare("SELECT level FROM school_terms WHERE term_id = ?");

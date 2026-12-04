@@ -19,8 +19,8 @@ $input = json_decode(file_get_contents('php://input'), true);
 $action = $input['action'] ?? '';
 expectActivity($db, 'rooms', (string)$action, is_array($input) ? $input : []);
 
-// The fields add and edit share, checked: [room_id, room_name_number, room_type, floor_level, capacity].
-// A missing or bad value ends the request with its message. needsId: edit also needs the room's id.
+// the fields add and edit share, checked: [room_id, room_name_number, room_type, floor_level, capacity].
+// a missing or bad value ends the request with its message. needsId: edit also needs the room's id.
 function readRoomFields(array $input, bool $needsId): array {
     $room_id = (int)($input['room_id'] ?? 0);
     $room_name_number = trim($input['room_name_number'] ?? '');
@@ -42,10 +42,11 @@ function readRoomFields(array $input, bool $needsId): array {
     return [$room_id, $room_name_number, $room_type, $floor_level, $capacity];
 }
 
+// add a room: checks the code is unused, then inserts it into classrooms
 if ($action === 'add') {
     [, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, false);
 
-    // Check duplicate room name
+    // check duplicate room name
     $checkStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ?");
     $checkStmt->execute([$room_name_number]);
     if ($checkStmt->fetch()) {
@@ -58,16 +59,17 @@ if ($action === 'add') {
     jsonResponse(['success' => true, 'message' => 'Room added successfully', 'room_id' => $db->lastInsertId()]);
 
 } elseif ($action === 'edit') {
+    // edit a room: updates its code, type, seats and floor in classrooms
     [$room_id, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, true);
 
-    // Verify room exists
+    // verify room exists
     $checkStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_id = ?");
     $checkStmt->execute([$room_id]);
     if (!$checkStmt->fetch()) {
         jsonResponse(['success' => false, 'message' => 'Room not found'], 404);
     }
 
-    // Check duplicate name for other rooms
+    // check duplicate name for other rooms
     $dupStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ? AND room_id != ?");
     $dupStmt->execute([$room_name_number, $room_id]);
     if ($dupStmt->fetch()) {
@@ -80,23 +82,24 @@ if ($action === 'add') {
     jsonResponse(['success' => true, 'message' => 'Room updated successfully']);
 
 } elseif ($action === 'delete') {
+    // delete a room: refused while classes still use it, since deleting it would delete them too
     $room_id = (int)($input['room_id'] ?? 0);
     if (!$room_id) {
         jsonResponse(['success' => false, 'message' => 'Room ID is required'], 400);
     }
 
-    // Deleting a room cascades to its classes, so a room in use must be cleared first
+    // deleting a room cascades to its classes, so a room in use must be cleared first
     $useStmt = $db->prepare("SELECT COUNT(*) FROM schedules WHERE room_id = ?");
     $useStmt->execute([$room_id]);
     if ($useStmt->fetchColumn() > 0) {
         jsonResponse(['success' => false, 'message' => 'This room still has scheduled classes. Move them to another room first.'], 409);
     }
 
-    // Sections that used this room as their home room go back to an automatic room
+    // sections that used this room as their home room go back to an automatic room
     try {
         $db->prepare("UPDATE academic_sections SET home_room = NULL WHERE home_room = (SELECT room_name_number FROM classrooms WHERE room_id = ?)")->execute([$room_id]);
     } catch (\Throwable $e) {
-        // No home_room column yet
+        // no home_room column yet
     }
     $stmt = $db->prepare("DELETE FROM classrooms WHERE room_id = ?");
     $stmt->execute([$room_id]);

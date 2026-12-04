@@ -1,0 +1,68 @@
+<!-- add user account modal -->
+<div class="modal-overlay" id="addUserModal" style="display:none; z-index:1000;">
+  <div class="modal modal-wide dialog-card-460">
+    <div class="dialog-head">
+      <h3 class="dialog-title">Create User / Faculty Account</h3>
+      <button class="btn-close" onclick="closeAddUserModal()" aria-label="Close">&times;</button>
+    </div>
+    <div class="modal-grid" style="padding:20px 24px;">
+      <div class="modal-full" id="addUserError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+      <p class="modal-full" style="font-size:0.857rem; color:var(--text-secondary); margin-bottom:14px;">Only the Academic Head/Admin can create accounts.</p>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="newUserName" class="form-input" placeholder="e.g. Prof. Maria Santos" />
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Institutional Email</label>
+        <input type="email" id="newUserEmail" class="form-input" placeholder="e.g. maria.santos@sti.edu" />
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.929rem; cursor:pointer;">
+          <input type="checkbox" id="newUserSendEmail" onchange="updateNewUserPasswordField()" style="margin-top:3px;" />
+          <span>Email the sign-in details to this person<br><small id="newUserSendEmailNote" style="color:var(--text-secondary);"></small></span>
+        </label>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;" id="newUserSendToGroup">
+        <label class="form-label" for="newUserSendTo">Send the sign-in details to <span style="font-size:0.857rem; color:var(--text-secondary); font-weight:normal;">(optional)</span></label>
+        <input type="email" id="newUserSendTo" class="form-input" maxlength="100" placeholder="e.g. maria.santos@gmail.com" />
+        <span class="field-hint">Any email address they can open. Leave blank to send to the @sti.edu email above. They still sign in with the @sti.edu email.</span>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;" id="newUserPasswordGroup">
+        <label class="form-label">Account Password <span style="font-size:0.857rem; color:var(--text-secondary); font-weight:normal;">(at least 8 characters)</span></label>
+        <input type="password" id="newUserPassword" class="form-input" placeholder="Enter a password for this account" />
+      </div>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Account Role</label>
+        <select id="newUserRole" class="form-input" onchange="updateNewUserRoleFields()">
+          <option value="faculty" selected>Faculty</option>
+          <option value="program-head">Program Head/Assistant Principal</option>
+          <option value="admin">Academic Head/Admin</option>
+        </select>
+        <span id="newUserRoleHint" class="field-hint"></span>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;" id="newUserStatusGroup">
+        <label class="form-label">Employment Status</label>
+        <select id="newUserStatus" class="form-input">
+          <option value="Full-time" selected>Full-time</option>
+          <option value="Part-time">Part-time</option>
+        </select>
+      </div>
+      <div class="form-group" style="margin-bottom:14px;" id="newUserLevelGroup">
+        <label class="form-label" for="newUserLevel">Teaches</label>
+        <select id="newUserLevel" class="form-input">
+          <option value="tertiary" selected>Tertiary (College)</option>
+          <option value="shs">SHS (Senior High School)</option>
+          <option value="mixed">Mixed (SHS and Tertiary)</option>
+        </select>
+      </div>
+      <div class="form-group" style="margin-bottom:0;" id="newUserDeptGroup">
+        <label class="form-label">Academic Department</label>
+        <select id="newUserDept" class="form-input"></select>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeAddUserModal()">Cancel</button>
+      <button class="btn btn-primary" id="btnSubmitAddUser" onclick="submitAddUser()">Create Account</button>
+    </div>
+  </div>
+</div>

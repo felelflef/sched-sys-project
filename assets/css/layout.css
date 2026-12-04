@@ -1,4 +1,4 @@
-/* ─────────── ACTIVE SESSION RESTORATION OVERRIDES ─────────── */
+/* active session restoration overrides */
 html.has-active-session #loginPage,
 html.has-active-session .login-page {
   display: none !important;
@@ -8,7 +8,7 @@ html.has-active-session .app {
   display: flex !important;
 }
 
-/* ─────────── LOGIN PAGE ─────────── */
+/* login page */
 .login-page {
   position: fixed;
   inset: 0;
@@ -177,10 +177,10 @@ html.has-active-session .app {
 }
 .login-error.show { display: flex; }
 
-/* ─────────── LAYOUT SHELL ─────────── */
+/* layout shell */
 .app { display: flex; height: 100vh; display: none; }
 
-/* ─── SIDEBAR ─── */
+/* sidebar */
 .sidebar {
   width: var(--sidebar-w);
   min-width: var(--sidebar-w);
@@ -257,7 +257,7 @@ html.has-active-session .app {
 .sidebar-footer .user-name { font-size: 0.893rem; font-weight: 600; color: var(--text-primary); }
 .sidebar-footer .user-role { font-size: 0.857rem; color: var(--text-secondary); }
 
-/* ─── MAIN AREA ─── */
+/* main area */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 
 
@@ -296,7 +296,7 @@ html.has-active-session .app {
 }
 .btn-icon:hover { border-color: var(--accent-primary); color: var(--accent-primary); }
 
-/* ─── CONTENT AREA ─── */
+/* content area */
 .content {
   flex: 1;
   overflow-y: auto;
@@ -306,7 +306,7 @@ html.has-active-session .app {
 .content::-webkit-scrollbar-track { background: transparent; }
 .content::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 3px; }
 
-/* ─── CARDS (Antigravity Elevation) ─── */
+/* CARDS (antigravity elevation) */
 .card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
@@ -337,11 +337,11 @@ html.has-active-session .app {
 }
 .card-body { padding: 20px 22px; }
 
-/* ─── MODULE PAGES ─── */
+/* module pages */
 .module-page { display: none; }
 .module-page.active { display: block; }
 
-/* ─── STAT CARDS ROW ─── */
+/* stat cards row */
 .stats-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

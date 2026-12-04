@@ -9,7 +9,7 @@ $db = getDB();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     requireAnyRole(['admin', 'program-head']);
-    // Whether new accounts can be emailed their sign-in details (MAIL_* settings in .env)
+    // whether new accounts can be emailed their sign-in details (MAIL_* settings in .env)
     if (($_GET['action'] ?? '') === 'mail_status') {
         jsonResponse(['success' => true, 'data' => ['configured' => mailConfigured()]]);
     }
@@ -37,8 +37,8 @@ if (!$input || !isset($input['action'])) {
 
 $action = $input['action'];
 
-// User Management is for the System Administrator. A Program Head may only update a teacher's
-// name and department from Faculty Profiles, and never a System Administrator's account.
+// user management is for the system administrator. A program head may only update a teacher's
+// name and department from faculty profiles, and never a system administrator's account.
 if (($_SESSION['role'] ?? '') !== 'admin') {
     $target = $db->prepare("SELECT role FROM users WHERE email = ?");
     $target->execute([trim((string)($input['email'] ?? ''))]);
@@ -48,7 +48,7 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
 }
 expectActivity($db, 'users', (string)$action, $input);
 
-/** A random temporary password that passes passwordProblem(): 10 characters with letters and digits, no look-alikes. */
+// a random temporary password that passes passwordProblem(): 10 characters with letters and digits, no look-alikes.
 function temporaryPassword(): string {
     $letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ';
     $digits = '23456789';
@@ -62,9 +62,10 @@ function temporaryPassword(): string {
     return $password;
 }
 
-// Import Faculty: the import_faculty action and its row checks
-require __DIR__ . '/../includes/users_import.php';
+// import faculty: the import_faculty action and its row checks
+require __DIR__ . '/../includes/users/import.php';
 
+// create an account: checks the fields, saves a hashed password, and emails it or returns it once
 if ($action === 'add') {
     $firstName = trim($input['first_name'] ?? '');
     $lastName = trim($input['last_name'] ?? '');
@@ -73,13 +74,13 @@ if ($action === 'add') {
     $role = $input['role'] ?? 'faculty';
     $subjectRole = trim($input['subject_role'] ?? 'IT / Computing');
 
-    // Validate required fields
+    // validate required fields
     if (empty($firstName) || empty($lastName) || empty($email)) {
         jsonResponse(['success' => false, 'message' => 'First name, last name, and email are required'], 400);
     }
     requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Email' => [$email, 100], 'Department' => [$subjectRole, 50]]);
 
-    // Validate email format
+    // validate email format
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         jsonResponse(['success' => false, 'message' => 'Invalid email format'], 400);
     }
@@ -89,12 +90,12 @@ if ($action === 'add') {
     requireValidName('First name', $firstName);
     requireValidName('Last name', $lastName);
 
-    // The roles: Academic Head/Admin, Program Head/Assistant Principal and Faculty
+    // the roles: academic Head/Admin, program Head/Assistant principal and faculty
     if (!in_array($role, ['admin', 'program-head', 'faculty'], true)) {
         jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Academic Head/Admin.'], 400);
     }
 
-    // Program Heads and faculty belong to a department; the System Administrator doesn't
+    // program heads and faculty belong to a department; the system administrator doesn't
     if ($role === 'admin') {
         $subjectRole = null;
     } else {
@@ -104,26 +105,32 @@ if ($action === 'add') {
         requireKnownDepartment($db, $subjectRole, ['IT', 'IT / Computing']);
     }
 
-    // Emailing the sign-in details: the system makes a temporary password, which the person must replace with
-    // their own at the first sign-in. Otherwise the admin chooses the password, as before.
+    // emailing the sign-in details: the system makes a temporary password, which the person must replace with
+    // their own at the first sign-in. otherwise the admin chooses the password, as before.
     $sendEmail = !empty($input['send_email']);
+    // the address the email goes to: any address typed in "send to" (such as a gmail one), or the @sti.edu sign-in email
+    $sendTo = trim((string)($input['send_to'] ?? ''));
+    if ($sendTo === '') $sendTo = $email;
     if ($sendEmail) {
         if (!mailConfigured()) {
             jsonResponse(['success' => false, 'message' => 'Email is not set up on this server yet (MAIL_HOST and MAIL_FROM in .env). Untick "Email the sign-in details" and enter a password instead.'], 400);
+        }
+        if (strlen($sendTo) > 100 || !filter_var($sendTo, FILTER_VALIDATE_EMAIL)) {
+            jsonResponse(['success' => false, 'message' => 'The "send to" email address is not valid. Check it, or leave it blank to use the @sti.edu email.'], 400);
         }
         $password = temporaryPassword();
     } elseif ($passwordError = passwordProblem($password)) {
         jsonResponse(['success' => false, 'message' => $passwordError], 400);
     }
 
-    // Check if email already exists
+    // check if email already exists
     $stmt = $db->prepare("SELECT user_id FROM users WHERE email = ?");
     $stmt->execute([$email]);
     if ($stmt->fetch()) {
         jsonResponse(['success' => false, 'message' => 'A user with this email already exists'], 400);
     }
 
-    // Hash password and insert
+    // hash password and insert
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
     try {
@@ -134,23 +141,24 @@ if ($action === 'add') {
         try {
             $db->prepare("UPDATE users SET teaching_level = ? WHERE email = ?")->execute([$teachingLevel, $email]);
         } catch (\Throwable $e) {
-            // Before the column exists, the teacher counts as college
+            // before the column exists, the teacher counts as college
         }
 
         $response = ['success' => true, 'message' => 'User created successfully', 'user_id' => $userId];
         if ($sendEmail) {
-            // The account exists either way; when the email can't be sent, the admin is shown the temporary password
+            // the account exists either way; when the email can't be sent, the admin is shown the temporary password
             // once, to give it to the person another way
             [$subject, $body] = accountEmail(['first_name' => $firstName, 'role' => $role, 'department' => $subjectRole, 'email' => $email], $password);
-            $mailError = sendMail($email, "{$firstName} {$lastName}", $subject, $body);
+            $mailError = sendMail($sendTo, "{$firstName} {$lastName}", $subject, $body);
             $response['email_sent'] = $mailError === null;
+            $response['email_sent_to'] = $sendTo;
             if ($mailError !== null) {
-                error_log('users.php email to ' . $email . ': ' . $mailError);
+                error_log('users.php email to ' . $sendTo . ': ' . $mailError);
                 $response['email_error'] = $mailError;
                 $response['temporary_password'] = $password;
             }
             setActivitySummary("Created a " . roleName($role)
-                . " account for {$firstName} {$lastName} ({$email})" . ($mailError === null ? ' and emailed the sign-in details' : '; the sign-in email could not be sent'));
+                . " account for {$firstName} {$lastName} ({$email})" . ($mailError === null ? " and emailed the sign-in details to {$sendTo}" : "; the sign-in email to {$sendTo} could not be sent"));
         }
         jsonResponse($response);
     } catch (PDOException $e) {
@@ -158,6 +166,7 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }
 } elseif ($action === 'edit_user') {
+    // edit an account: updates name, role and department
     $email = trim($input['email'] ?? '');
     $firstName = trim($input['first_name'] ?? '');
     $lastName = trim($input['last_name'] ?? '');
@@ -192,6 +201,7 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }
 } elseif ($action === 'delete' || $action === 'delete_by_email') {
+    // delete an account (by id or email); the main admin and your own account can't be deleted
     $userId = (int)($input['user_id'] ?? 0);
     $email = trim($input['email'] ?? '');
     $current = currentUser();
@@ -210,7 +220,7 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'Cannot delete your own account'], 400);
     }
 
-    // The schedules table cascades, so deleting a teacher would silently delete their classes
+    // the schedules table cascades, so deleting a teacher would silently delete their classes
     $classCheck = $db->prepare("SELECT COUNT(*) FROM schedules s JOIN users u ON s.faculty_id = u.user_id WHERE u.email = ?");
     $classCheck->execute([$email]);
     $classCount = (int)$classCheck->fetchColumn();

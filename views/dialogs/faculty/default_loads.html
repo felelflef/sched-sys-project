@@ -1,0 +1,29 @@
+<!-- school default loads -->
+<div class="modal-overlay" id="defaultLoadsModal" style="display:none; z-index:1000;">
+  <div class="modal dialog-card-460" role="dialog" aria-labelledby="defaultLoadsTitle">
+    <div class="dialog-head">
+      <h3 id="defaultLoadsTitle" class="dialog-title">Default Loads</h3>
+      <button class="btn-close" onclick="closeDefaultLoadsModal()" aria-label="Close">&times;</button>
+    </div>
+    <div style="padding:20px 24px;">
+      <p style="margin:0 0 14px; font-size:0.929rem; color:var(--text-secondary);">The school's usual teaching load per term, in units (SHS classes count 1 unit per teaching hour). New teachers start with these, and you can still change any teacher's own load in Edit Profile.</p>
+      <div id="defaultLoadsError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:12px;"></div>
+      <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; align-items:end;">
+        <strong>Full-time</strong>
+        <label class="form-label">Minimum<input type="number" id="defLoadFullMin" class="form-input" min="0" max="40" /></label>
+        <label class="form-label">Maximum<input type="number" id="defLoadFullMax" class="form-input" min="3" max="40" /></label>
+        <strong>Part-time</strong>
+        <label class="form-label">Minimum<input type="number" id="defLoadPartMin" class="form-input" min="0" max="40" /></label>
+        <label class="form-label">Maximum<input type="number" id="defLoadPartMax" class="form-input" min="3" max="40" /></label>
+      </div>
+      <label style="display:flex; gap:8px; align-items:flex-start; margin-top:14px; font-size:0.929rem; cursor:pointer;">
+        <input type="checkbox" id="defLoadApplyExisting" />
+        <span>Also give these loads to current teachers who still have the old default loads (teachers whose load was set by hand keep it)</span>
+      </label>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-outline" onclick="closeDefaultLoadsModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitDefaultLoads()">Save Default Loads</button>
+    </div>
+  </div>
+</div>

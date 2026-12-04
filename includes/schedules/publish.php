@@ -1,6 +1,6 @@
 <?php
 // api/schedules.php action: publish_state, the one-time publish of an admin browser's data.
-// Included by api/schedules.php, which has already checked the login and set $db, $input and $action.
+// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
 // ─── 0. ONE-TIME PUBLISH OF AN ADMIN BROWSER'S DATA ───
 if ($action === 'publish_state') {
