@@ -56,6 +56,22 @@ function renderScheduleViewer() {
   if (!body) return;
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
+  const { currentTerms } = getSchoolCurrentContext();
+  const termSelect = document.getElementById('viewerTermSelect');
+  const showTermSelect = currentTerms.length > 0 && (currentTerms.length > 1 || currentTerms[0].id !== activeTerm.id);
+  termSelect.hidden = !showTermSelect;
+  document.getElementById('viewerTermLabel').hidden = !showTermSelect;
+  if (showTermSelect) {
+    const options = currentTerms.map(t => {
+      const label = schoolLevelOfTerm(t) === 'shs' ? 'Current SHS' : 'Current Tertiary';
+      return `<option value="${t.id}">${label} · ${escapeHtml(termLabelFor(t.id))}</option>`;
+    });
+    if (!currentTerms.some(t => t.id === activeTerm.id)) {
+      options.unshift(`<option value="${activeTerm.id}">${escapeHtml(termLabelFor(activeTerm.id))}</option>`);
+    }
+    termSelect.innerHTML = options.join('');
+    termSelect.value = String(activeTerm.id);
+  }
   const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
   const termLabel = `${activeTerm.termName} ${activeSy.yearCode}` + (publication ? ` • Published ${publishedAtLabel(publication)}` : '');
   const termClasses = MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === activeTerm.id);

@@ -46,13 +46,20 @@ if ($action === 'publish_state') {
         }
 
         $insYear = $db->prepare("INSERT INTO school_years (year_id, year_code, is_active) VALUES (?, ?, ?)");
+        $currentYearId = null;
         foreach ($years as $y) {
-            $insYear->execute([(int)$y['id'], $y['yearCode'], !empty($y['isActive']) ? 1 : 0]);
+            $isCurrent = $currentYearId === null && !empty($y['isActive']);
+            if ($isCurrent) $currentYearId = (int)$y['id'];
+            $insYear->execute([(int)$y['id'], $y['yearCode'], (int)$isCurrent]);
         }
 
         $insTerm = $db->prepare("INSERT INTO school_terms (term_id, year_id, term_name, level, start_date, end_date, status, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $currentLevels = [];
         foreach ($terms as $t) {
-            $insTerm->execute([(int)$t['id'], (int)$t['yearId'], $t['termName'], ($t['level'] ?? '') === 'shs' ? 'shs' : 'tertiary', $t['startDate'], $t['endDate'], $t['status'] ?? 'draft', !empty($t['isActive']) ? 1 : 0]);
+            $level = ($t['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
+            $isCurrent = (int)$t['yearId'] === $currentYearId && !empty($t['isActive']) && !isset($currentLevels[$level]);
+            if ($isCurrent) $currentLevels[$level] = true;
+            $insTerm->execute([(int)$t['id'], (int)$t['yearId'], $t['termName'], $level, $t['startDate'], $t['endDate'], $t['status'] ?? 'draft', (int)$isCurrent]);
         }
 
         $insSubject = $db->prepare("INSERT INTO term_subjects (subject_id, term_id, subject_code, subject_name, units, lab_units, lecture_hours, lab_hours, subject_type, program, year_level, curriculum, is_included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
