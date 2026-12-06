@@ -113,7 +113,7 @@ function subjectCertificatesHtml(code, area) {
 function renderSubjectCertLink() {
   const box = document.getElementById('subjectCertLink');
   const area = document.getElementById('subjectDeptSelect')?.value || '';
-  const code = document.getElementById('subjectCodeInput')?.value || '';
+  const code = document.getElementById('subjectEditOriginalCode')?.value || document.getElementById('subjectCodeInput')?.value || '';
   if (!box) return;
   const certs = certificatesCoveringSubject(code, area);
   box.innerHTML = certs.length === 0
@@ -172,7 +172,7 @@ window.openEditSubjectModal = function(code) {
   document.getElementById('subjectModalTitle').textContent = `Edit Subject (${subj.code})`;
   document.getElementById('subjectEditOriginalCode').value = subj.code;
   document.getElementById('subjectCodeInput').value = subj.code;
-  document.getElementById('subjectCodeInput').disabled = true;
+  document.getElementById('subjectCodeInput').disabled = false;
   document.getElementById('subjectTitleInput').value = subj.title;
   document.getElementById('subjectUnitsInput').value = subj.units || 3;
   document.getElementById('subjectLevelSelect').value = catalogLevel(subj);
@@ -215,33 +215,44 @@ window.submitSubjectForm = async function() {
     return;
   }
 
+  const subj = origCode ? SUBJECTS.find(s => s.code.toLowerCase() === origCode.toLowerCase()) : null;
+  if (origCode && !subj) return;
+  if (SUBJECTS.some(s => s !== subj && s.code.toUpperCase() === code)) {
+    alert(`Subject code ${code} already exists in the catalog.`);
+    return;
+  }
   const areaProblem = origCode ? areaChangeProblem(origCode, dept) : null;
   if (areaProblem) {
     alert(areaProblem);
     return;
   }
-  if (origCode) {
-    const subj = SUBJECTS.find(s => s.code.toLowerCase() === origCode.toLowerCase());
-    if (subj) {
-      subj.title = title;
-      subj.units = units;
-      subj.dept = dept;
-      subj.level = level;
-      saveCatalogSubject(subj);
+  const updated = { ...subj, code, title, units, dept, level };
+  if (!IS_STANDALONE) {
+    await flushScheduleSave();
+    const res = await saveCatalogSubject(updated, origCode);
+    if (!res?.ok) return;
+  }
+  if (subj) {
+    Object.assign(subj, updated);
+    if (origCode !== code) {
+      const matches = value => String(value || '').toUpperCase() === origCode.toUpperCase();
+      CURRICULUM_SUBJECTS.forEach(s => { if (matches(s.code)) s.code = code; });
+      MASTER_SCHEDULE_DATA.forEach(c => { if (matches(c.subjectCode)) c.subjectCode = code; });
+      SUBJECT_SETS.forEach(set => set.items.forEach(s => { if (matches(s.code)) s.code = code; }));
+      FCC_CERTIFICATES.forEach(cert => {
+        cert.subjects = [...new Set((cert.subjects || []).map(s => matches(s) ? code : s))];
+      });
+      ACADEMIC_SECTIONS.forEach(section => {
+        const plan = section.subjectTeachers || {};
+        Object.keys(plan).filter(matches).forEach(key => {
+          if (key === code) return;
+          plan[code] = plan[key];
+          delete plan[key];
+        });
+      });
     }
   } else {
-    if (SUBJECTS.some(s => s.code.toLowerCase() === code.toLowerCase())) {
-      alert(`Subject code ${code} already exists in the catalog.`);
-      return;
-    }
-    SUBJECTS.push({
-      code,
-      title,
-      dept,
-      units,
-      level
-    });
-    saveCatalogSubject(SUBJECTS[SUBJECTS.length - 1]);
+    SUBJECTS.push(updated);
   }
 
   saveStateToStorage();

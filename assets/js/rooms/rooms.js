@@ -8,7 +8,7 @@ function saveRoomToServer(action, room) {
     capacity: room.cap,
     floor_level: parseInt(room.floor, 10)
   });
-  flushScheduleSave()
+  return flushScheduleSave()
     .then(() => fetch('api/rooms.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }))
     .catch(() => {});
 }
@@ -98,7 +98,7 @@ window.openEditRoomModal = function(code) {
   document.getElementById('roomModalTitle').textContent = `Edit Room (${room.code})`;
   document.getElementById('roomEditOriginalCode').value = room.code;
   document.getElementById('roomCodeInput').value = room.code;
-  document.getElementById('roomCodeInput').disabled = true;
+  document.getElementById('roomCodeInput').disabled = false;
   document.getElementById('roomFloorInput').value = room.floor;
   document.getElementById('roomTypeInput').value = room.type;
   document.getElementById('roomCapInput').value = room.cap;
@@ -115,7 +115,8 @@ window.submitRoomForm = async function() {
     return;
   }
   const origCode = document.getElementById('roomEditOriginalCode').value;
-  const code = document.getElementById('roomCodeInput').value.trim().toUpperCase();
+  const typedCode = document.getElementById('roomCodeInput').value.trim();
+  const code = typedCode === origCode ? origCode : typedCode.toUpperCase();
   const floor = document.getElementById('roomFloorInput').value;
   const type = document.getElementById('roomTypeInput').value;
   const cap = parseInt(document.getElementById('roomCapInput').value, 10);
@@ -130,35 +131,42 @@ window.submitRoomForm = async function() {
     alert(roomProblem);
     return;
   }
+  if (ROOMS.some(r => r.code !== origCode && r.code.toUpperCase() === code.toUpperCase())) {
+    alert(`Room ${code} already exists.`);
+    return;
+  }
 
   if (origCode) {
     const room = ROOMS.find(r => r.code === origCode);
     if (room) {
-      const updated = { ...room, floor, type, cap };
+      const updated = { ...room, code, floor, type, cap };
       const broken = MASTER_SCHEDULE_DATA.filter(c => {
         if (c.room !== origCode) return false;
         const { sec, subj } = classSectionAndSubject(c);
         return !!(sec && subj && roomFitProblem(updated, subj, sec));
       });
+      if (code !== origCode && broken.length) {
+        alert('This change would make the room unsuitable for some of its classes. Move those classes first or keep the room suitable for them.');
+        return;
+      }
       if (!(await askToUnscheduleBroken(broken, `Change ${origCode}?`, `As a ${type} room with ${cap} seats, ${origCode} no longer fits some of its classes.`))) return;
       removeClassesAndSave(broken);
-      room.floor = floor;
-      room.type = type;
-      room.cap = cap;
-      saveRoomToServer('edit', room);
+      if (!IS_STANDALONE && !(await saveRoomToServer('edit', updated))?.ok) return;
+      Object.assign(room, updated);
+      if (code !== origCode) {
+        MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === origCode) c.room = code; });
+        ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === origCode) s.homeRoom = code; });
+        if (viewerSelection.room === origCode) viewerSelection.room = code;
+      }
     }
   } else {
-    if (ROOMS.some(r => r.code === code)) {
-      alert(`Room ${code} already exists.`);
-      return;
+    const room = { code, floor, type, cap };
+    if (!IS_STANDALONE) {
+      const res = await saveRoomToServer('add', room);
+      if (!res?.ok) return;
+      room.dbId = Number((await res.json()).room_id);
     }
-    ROOMS.push({
-      code,
-      floor,
-      type,
-      cap
-    });
-    saveRoomToServer('add', ROOMS[ROOMS.length - 1]);
+    ROOMS.push(room);
   }
 
   saveStateToStorage();
