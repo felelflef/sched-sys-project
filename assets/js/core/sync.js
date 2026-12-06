@@ -438,8 +438,8 @@ function saveFacultyAvailability(fac) {
   return flushScheduleSave().then(() => postScheduleAction(body));
 }
 
-function saveCatalogSubject(subj) {
-  return postScheduleAction({ action: 'save_catalog_subject', subject_code: subj.code, subject_title: subj.title, department: subj.dept, units: subj.units, level: catalogLevel(subj) });
+function saveCatalogSubject(subj, originalCode) {
+  return postScheduleAction({ action: 'save_catalog_subject', original_code: originalCode, subject_code: subj.code, subject_title: subj.title, department: subj.dept, units: subj.units, level: catalogLevel(subj) });
 }
 
 function deleteCatalogSubject(code) {

@@ -1,5 +1,70 @@
 <?php
 
+function renameCatalogReferences(PDO $db, string $old, string $code): void {
+    $matches = fn(string $value): bool => strcasecmp($value, $old) === 0;
+    $affected = "SELECT term_id FROM term_subjects WHERE UPPER(subject_code) = UPPER(?)
+        UNION SELECT term_id FROM schedules WHERE UPPER(subject_code) = UPPER(?)";
+    // Keep clean publications clean and invalidate stale schedule edits.
+    $db->prepare("UPDATE schedule_publications SET published_version = published_version + 1
+        WHERE term_id IN ({$affected})
+        AND published_version = (SELECT schedule_version FROM school_terms WHERE school_terms.term_id = schedule_publications.term_id)")
+        ->execute([$old, $old]);
+    $db->prepare("UPDATE school_terms SET schedule_version = schedule_version + 1 WHERE term_id IN ({$affected})")
+        ->execute([$old, $old]);
+    $db->prepare("UPDATE term_subjects SET subject_code = ? WHERE UPPER(subject_code) = UPPER(?)")->execute([$code, $old]);
+    $db->prepare("UPDATE schedules SET subject_code = ? WHERE UPPER(subject_code) = UPPER(?)")->execute([$code, $old]);
+
+    $legacy = $db->prepare("DELETE FROM faculty_qualifications WHERE UPPER(subject_code) = UPPER(?) RETURNING user_id");
+    $legacy->execute([$old]);
+    $saveLegacy = $db->prepare("INSERT INTO faculty_qualifications (user_id, subject_code) VALUES (?, ?) ON CONFLICT DO NOTHING");
+    foreach (array_unique($legacy->fetchAll(PDO::FETCH_COLUMN)) as $userId) {
+        $saveLegacy->execute([$userId, $code]);
+    }
+
+    $updateCertificate = $db->prepare("UPDATE fcc_certificates SET subjects_json = ? WHERE cert_id = ?");
+    foreach (loadCertificateRows($db) as $cert) {
+        $subjects = json_decode($cert['subjects_json'], true, 512, JSON_THROW_ON_ERROR);
+        $updated = array_values(array_unique(array_map(fn($item) => $matches($item) ? $code : $item, $subjects)));
+        if ($updated !== $subjects) $updateCertificate->execute([json_encode($updated, JSON_THROW_ON_ERROR), $cert['cert_id']]);
+    }
+
+    $updatePlan = $db->prepare("UPDATE academic_sections SET subject_teachers = ? WHERE section_id = ?");
+    foreach ($db->query("SELECT section_id, subject_teachers FROM academic_sections WHERE subject_teachers IS NOT NULL")->fetchAll() as $section) {
+        $plan = json_decode($section['subject_teachers'], true, 512, JSON_THROW_ON_ERROR);
+        $before = $plan;
+        foreach ($before as $key => $teacher) {
+            if ($key === $code || !$matches($key)) continue;
+            $plan[$code] ??= $teacher;
+            unset($plan[$key]);
+        }
+        if ($plan !== $before) $updatePlan->execute([json_encode($plan, JSON_THROW_ON_ERROR), $section['section_id']]);
+    }
+
+    $updateSet = $db->prepare("UPDATE subject_sets SET items_json = ? WHERE set_id = ?");
+    foreach ($db->query("SELECT set_id, items_json FROM subject_sets")->fetchAll() as $set) {
+        $items = json_decode($set['items_json'], true, 512, JSON_THROW_ON_ERROR);
+        $before = $items;
+        foreach ($items as &$item) {
+            if ($matches($item['code'])) $item['code'] = $code;
+        }
+        unset($item);
+        if ($items !== $before) $updateSet->execute([json_encode($items, JSON_THROW_ON_ERROR), $set['set_id']]);
+    }
+
+    foreach (['schedule_snapshots', 'schedule_publications'] as $table) {
+        $save = $db->prepare("UPDATE {$table} SET schedule_json = ? WHERE term_id = ?");
+        foreach ($db->query("SELECT term_id, schedule_json FROM {$table}")->fetchAll() as $saved) {
+            $rows = json_decode($saved['schedule_json'], true, 512, JSON_THROW_ON_ERROR);
+            $before = $rows;
+            foreach ($rows as &$row) {
+                if ($matches($row['subject_code'])) $row['subject_code'] = $code;
+            }
+            unset($row);
+            if ($rows !== $before) $save->execute([json_encode($rows, JSON_THROW_ON_ERROR), $saved['term_id']]);
+        }
+    }
+}
+
 if ($action === 'import_catalog') {
     requireAdminRole();
     $rows = $input['rows'] ?? null;
@@ -98,6 +163,7 @@ if ($action === 'import_catalog') {
 if ($action === 'save_catalog_subject') {
     requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
+    $original = array_key_exists('original_code', $input) ? trim($input['original_code']) : null;
     $title = trim($input['subject_title'] ?? '');
     $department = trim($input['department'] ?? '');
     if ($code === '' || $title === '' || $department === '') {
@@ -108,17 +174,59 @@ if ($action === 'save_catalog_subject') {
     requireValidText('Subject title', $title);
     requireKnownDepartment($db, $department);
     requireIntInRange('Units', $input['units'] ?? 3, 1, 6);
-    $lost = classesLosingQualification($db, ['catalogArea' => [$code => $department]]);
+    $db->beginTransaction();
+    $db->exec("LOCK TABLE subject_catalog IN SHARE ROW EXCLUSIVE MODE");
+    if ($original !== null) {
+        $find = $db->prepare("SELECT subject_code FROM subject_catalog WHERE subject_code = ?");
+        if ($original !== '') {
+            $find->execute([$original]);
+            if ($find->fetchColumn() === false) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => 'This subject no longer exists. Reload the catalog and try again.'], 404);
+            }
+        }
+        $duplicate = $db->prepare("SELECT subject_code FROM subject_catalog WHERE UPPER(subject_code) = ? AND subject_code <> ?");
+        $duplicate->execute([$code, $original]);
+        if ($duplicate->fetchColumn() !== false) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'message' => "Course code {$code} already exists in the catalog."], 409);
+        }
+    }
+    $isRename = $original !== null && $original !== '' && $original !== $code;
+    if ($isRename) {
+        $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
+        if (strcasecmp($original, $code) !== 0) {
+            $existing = $db->prepare("SELECT 1 FROM term_subjects WHERE UPPER(subject_code) = ?
+                UNION ALL SELECT 1 FROM schedules WHERE UPPER(subject_code) = ? LIMIT 1");
+            $existing->execute([$code, $code]);
+            if ($existing->fetchColumn() !== false) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => "Course code {$code} is already used in a curriculum or timetable."], 409);
+            }
+        }
+    }
+    $qualificationCode = $isRename ? strtoupper($original) : $code;
+    $lost = classesLosingQualification($db, ['catalogArea' => [$qualificationCode => $department]]);
     if ($lost) {
+        $db->rollBack();
         jsonResponse(['success' => false, 'message' => "Moving {$code} to {$department} would leave teachers who are certified for its current area unqualified for its classes. Reassign those classes first. No changes were made."], 409);
     }
     $level = in_array($input['level'] ?? '', ['tertiary', 'shs', 'both'], true) ? $input['level'] : null;
+    if ($isRename) {
+        $db->prepare("UPDATE subject_catalog SET subject_code = ?, subject_title = ?, department = ?, units = ?,
+            level = COALESCE(?, level) WHERE subject_code = ?")
+            ->execute([$code, $title, $department, (int)($input['units'] ?? 3), $level, $original]);
+        renameCatalogReferences($db, $original, $code);
+        $db->commit();
+        jsonResponse(['success' => true, 'message' => 'Course code updated']);
+    }
     $stmt = $db->prepare("
             INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (subject_code) DO UPDATE SET subject_title = EXCLUDED.subject_title, department = EXCLUDED.department, it_only = EXCLUDED.it_only, units = EXCLUDED.units,
                 level = CASE WHEN CAST(? AS TEXT) IS NULL THEN subject_catalog.level ELSE EXCLUDED.level END
         ");
     $stmt->execute([$code, $title, $department, !empty($input['it_only']) ? 1 : 0, (int)($input['units'] ?? 3), $level ?? 'both', $level]);
+    $db->commit();
     jsonResponse(['success' => true, 'message' => 'Subject saved']);
 }
 
