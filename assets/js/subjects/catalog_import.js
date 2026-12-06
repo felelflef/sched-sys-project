@@ -1,10 +1,4 @@
-// subject catalog import (admin and program heads)
-// reads course codes, titles, subject areas and units from an Excel or CSV file, has the server check every row
-// (missing details, invalid values, codes already in the catalog or repeated) and shows the result before saving.
-// uses the spreadsheet reader and file helpers from faculty/import.js.
-
 const CATALOG_IMPORT_COLUMNS = [
-  // [field sent to the server, template header, other header spellings accepted]
   ['subject_code', 'Course Code', ['subjectcode', 'code', 'coursecode']],
   ['subject_title', 'Subject Title', ['title', 'subjectname', 'coursetitle', 'description', 'descriptivetitle', 'name']],
   ['department', 'Subject Area', ['area', 'department', 'dept']],
@@ -38,9 +32,7 @@ window.openCatalogImportModal = function() {
   document.getElementById('catalogImportModal').style.display = 'flex';
 };
 
-window.closeCatalogImportModal = function() {
-  document.getElementById('catalogImportModal').style.display = 'none';
-};
+window.closeCatalogImportModal = () => closeModal('catalogImportModal');
 
 window.backToCatalogImportFile = function() {
   showCatalogImportError('');
@@ -56,11 +48,6 @@ window.downloadCatalogImportTemplate = function() {
   downloadTextFile('subject-catalog-template.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-async function postCatalogImport(mode) {
-  return postImport('api/schedules.php', { action: 'import_catalog', mode, rows: catalogImportRows });
-}
-
-// reads the chosen spreadsheet and asks api/schedules.php (import_catalog, check) which subjects are ready, duplicates or wrong
 window.handleCatalogImportFile = async function(input) {
   showCatalogImportError('');
   const file = input.files && input.files[0];
@@ -75,7 +62,7 @@ window.handleCatalogImportFile = async function(input) {
   if (label) label.textContent = `Checking ${file.name}…`;
   try {
     catalogImportRows = await readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
-    renderCatalogImportCheck(await postCatalogImport('check'), file.name);
+    renderCatalogImportCheck(await postImport('api/schedules.php', { action: 'import_catalog', mode: 'check', rows: catalogImportRows }), file.name);
     setCatalogImportStep('catalogImportStepCheck');
   } catch (e) {
     showCatalogImportError(e.message || String(e));
@@ -85,7 +72,6 @@ window.handleCatalogImportFile = async function(input) {
   }
 };
 
-// shows the catalog import check row by row
 function renderCatalogImportCheck(result, fileName) {
   const c = result.counts;
   const statusBadge = {
@@ -110,13 +96,12 @@ function renderCatalogImportCheck(result, fileName) {
   button.textContent = c.ready === 1 ? 'Import 1 Ready Row' : `Import ${c.ready} Ready Rows`;
 }
 
-// saves the catalog import (import_catalog, save) and reloads the subject catalog
 window.saveCatalogImport = async function() {
   const button = document.getElementById('btnCatalogImportSave');
   button.disabled = true;
   showCatalogImportError('');
   try {
-    const result = await postCatalogImport('save');
+    const result = await postImport('api/schedules.php', { action: 'import_catalog', mode: 'save', rows: catalogImportRows });
     const skipped = result.counts.error + result.counts.duplicate;
     document.getElementById('catalogImportDoneSummary').textContent =
       `Added ${result.added} subject${result.added === 1 ? '' : 's'} to the Subject Catalog${skipped ? `; ${skipped} row${skipped === 1 ? ' was' : 's were'} skipped` : ''}. `

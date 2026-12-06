@@ -1,12 +1,8 @@
-// view schedule
-// read-only weekly timetables by section, teacher or room.
-
-let viewerMode = 'section'; // 'section' | 'teacher' | 'room'
+let viewerMode = 'section';
 const viewerSelection = { section: '', teacher: '', room: '' };
 const VIEWER_LABELS = { section: 'Section', teacher: 'Teacher', room: 'Room' };
-let viewerDefaultedFor = null; // email of the faculty member already shown their own timetable
+let viewerDefaultedFor = null;
 
-// the choices for view schedule's dropdown: sections, teachers or rooms of the open term
 function viewerOptions(activeTerm, termClasses) {
   const byLabel = (a, b) => a.label.localeCompare(b.label);
 
@@ -30,7 +26,6 @@ function viewerOptions(activeTerm, termClasses) {
   }).sort(byLabel);
 }
 
-// the header details of a timetable sheet: name, program or department, units and weekly hours
 function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
   const totalUnits = totalSubjectUnits(classes);
   const weeklyHours = classes.reduce((sum, c) => sum + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)), 0) / 60;
@@ -56,19 +51,15 @@ function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
   };
 }
 
-// draws view schedule: faculty see the published copy, editors see the live one, for the chosen section, teacher or room
 function renderScheduleViewer() {
   const body = document.getElementById('viewerGridBody');
   if (!body) return;
 
-
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  // faculty see the published copy, so say when it was published
   const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
   const termLabel = `${activeTerm.termName} ${activeSy.yearCode}` + (publication ? ` • Published ${publishedAtLabel(publication)}` : '');
   const termClasses = MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === activeTerm.id);
 
-  // a teacher first sees their own timetable; after that, their own choice is kept
   if (CURRENT_USER && CURRENT_USER.role === 'faculty' && viewerDefaultedFor !== CURRENT_USER.email) {
     const own = FACULTY.find(f => f.email && f.email.toLowerCase() === (CURRENT_USER.email || '').toLowerCase());
     if (own) {
@@ -117,9 +108,7 @@ function renderScheduleViewer() {
   renderViewerDayList(classes);
 }
 
-// on phones the week shows as a list, one day at a time, instead of a wide grid
 const VIEWER_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
-// draws the day by day list version of the timetable (used on phones)
 function renderViewerDayList(classes) {
   const box = document.getElementById('viewerDayList');
   if (!box) return;
@@ -138,19 +127,14 @@ function renderViewerDayList(classes) {
   box.innerHTML = days || '<p class="viewer-day-empty">No classes this week.</p>';
 }
 
-// every timetable shows only the open term's classes, also for rooms and teachers shared by college and SHS
 function viewerClassesFor(selected, termClasses) {
   return termClasses.filter(c => viewerMode === 'section' ? c.section === selected : viewerMode === 'room' ? c.room === selected : c.instructor === selected);
-}
-
-function viewerSelectedClasses() {
-  return viewerClassesFor(viewerSelection[viewerMode], activeTermClasses());
 }
 
 window.exportViewerPdf = function() {
   const selected = viewerSelection[viewerMode];
   if (!selected) return;
-  saveTimetableSheetPdf(document.querySelector('#page-viewer .schedule-viewer-sheet'), selected, viewerSelectedClasses(), viewerMode);
+  saveTimetableSheetPdf(document.querySelector('#page-viewer .schedule-viewer-sheet'), selected, viewerClassesFor(selected, activeTermClasses()), viewerMode);
 };
 
 window.setViewerMode = function(mode) {
@@ -163,7 +147,6 @@ window.setViewerSelection = function(value) {
   renderScheduleViewer();
 };
 
-// opens view schedule on one room, from the rooms page or a class's details
 window.viewRoomSchedule = function(roomCode) {
   if (typeof closeClassDetailModal === 'function') closeClassDetailModal();
   viewerMode = 'room';

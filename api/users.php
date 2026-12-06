@@ -1,15 +1,11 @@
 <?php
-require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/api.php';
 require_once __DIR__ . '/../includes/mailer.php';
-header('Content-Type: application/json');
 requireLogin();
 $db = getDB();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     requireAnyRole(['admin', 'program-head']);
-    // whether new accounts can be emailed their sign-in details (MAIL_* settings in .env)
     if (($_GET['action'] ?? '') === 'mail_status') {
         jsonResponse(['success' => true, 'data' => ['configured' => mailConfigured()]]);
     }
@@ -37,8 +33,6 @@ if (!$input || !isset($input['action'])) {
 
 $action = $input['action'];
 
-// user management is for the system administrator. A program head may only update a teacher's
-// name and department from faculty profiles, and never a system administrator's account.
 if (($_SESSION['role'] ?? '') !== 'admin') {
     $target = $db->prepare("SELECT role FROM users WHERE email = ?");
     $target->execute([trim((string)($input['email'] ?? ''))]);
@@ -48,7 +42,6 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
 }
 expectActivity($db, 'users', (string)$action, $input);
 
-// a random temporary password that passes passwordProblem(): 10 characters with letters and digits, no look-alikes.
 function temporaryPassword(): string {
     $letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ';
     $digits = '23456789';
@@ -62,10 +55,8 @@ function temporaryPassword(): string {
     return $password;
 }
 
-// import faculty: the import_faculty action and its row checks
 require __DIR__ . '/../includes/users/import.php';
 
-// create an account: checks the fields, saves a hashed password, and emails it or returns it once
 if ($action === 'add') {
     $firstName = trim($input['first_name'] ?? '');
     $lastName = trim($input['last_name'] ?? '');
@@ -74,13 +65,11 @@ if ($action === 'add') {
     $role = $input['role'] ?? 'faculty';
     $subjectRole = trim($input['subject_role'] ?? 'IT / Computing');
 
-    // validate required fields
     if (empty($firstName) || empty($lastName) || empty($email)) {
         jsonResponse(['success' => false, 'message' => 'First name, last name, and email are required'], 400);
     }
     requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Email' => [$email, 100], 'Department' => [$subjectRole, 50]]);
 
-    // validate email format
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         jsonResponse(['success' => false, 'message' => 'Invalid email format'], 400);
     }
@@ -90,12 +79,10 @@ if ($action === 'add') {
     requireValidName('First name', $firstName);
     requireValidName('Last name', $lastName);
 
-    // the roles: academic Head/Admin, program Head/Assistant principal and faculty
     if (!in_array($role, ['admin', 'program-head', 'faculty'], true)) {
         jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Academic Head/Admin.'], 400);
     }
 
-    // program heads and faculty belong to a department; the system administrator doesn't
     if ($role === 'admin') {
         $subjectRole = null;
     } else {
@@ -105,10 +92,7 @@ if ($action === 'add') {
         requireKnownDepartment($db, $subjectRole, ['IT', 'IT / Computing']);
     }
 
-    // emailing the sign-in details: the system makes a temporary password, which the person must replace with
-    // their own at the first sign-in. otherwise the admin chooses the password, as before.
     $sendEmail = !empty($input['send_email']);
-    // the address the email goes to: any address typed in "send to" (such as a gmail one), or the @sti.edu sign-in email
     $sendTo = trim((string)($input['send_to'] ?? ''));
     if ($sendTo === '') $sendTo = $email;
     if ($sendEmail) {
@@ -123,14 +107,12 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => $passwordError], 400);
     }
 
-    // check if email already exists
     $stmt = $db->prepare("SELECT user_id FROM users WHERE email = ?");
     $stmt->execute([$email]);
     if ($stmt->fetch()) {
         jsonResponse(['success' => false, 'message' => 'A user with this email already exists'], 400);
     }
 
-    // hash password and insert
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
     try {
@@ -141,13 +123,10 @@ if ($action === 'add') {
         try {
             $db->prepare("UPDATE users SET teaching_level = ? WHERE email = ?")->execute([$teachingLevel, $email]);
         } catch (\Throwable $e) {
-            // before the column exists, the teacher counts as college
         }
 
         $response = ['success' => true, 'message' => 'User created successfully', 'user_id' => $userId];
         if ($sendEmail) {
-            // the account exists either way; when the email can't be sent, the admin is shown the temporary password
-            // once, to give it to the person another way
             [$subject, $body] = accountEmail(['first_name' => $firstName, 'role' => $role, 'department' => $subjectRole, 'email' => $email], $password);
             $mailError = sendMail($sendTo, "{$firstName} {$lastName}", $subject, $body);
             $response['email_sent'] = $mailError === null;
@@ -166,7 +145,6 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }
 } elseif ($action === 'edit_user') {
-    // edit an account: updates name, role and department
     $email = trim($input['email'] ?? '');
     $firstName = trim($input['first_name'] ?? '');
     $lastName = trim($input['last_name'] ?? '');
@@ -201,7 +179,6 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }
 } elseif ($action === 'delete' || $action === 'delete_by_email') {
-    // delete an account (by id or email); the main admin and your own account can't be deleted
     $userId = (int)($input['user_id'] ?? 0);
     $email = trim($input['email'] ?? '');
     $current = currentUser();
@@ -220,19 +197,26 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'Cannot delete your own account'], 400);
     }
 
-    // the schedules table cascades, so deleting a teacher would silently delete their classes
     $classCheck = $db->prepare("SELECT COUNT(*) FROM schedules s JOIN users u ON s.faculty_id = u.user_id WHERE u.email = ?");
     $classCheck->execute([$email]);
     $classCount = (int)$classCheck->fetchColumn();
     if ($classCount > 0) {
-        jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign Faculty)."], 409);
+        jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign or Add Faculty)."], 409);
     }
 
     try {
         if (!empty($email)) {
+            $db->beginTransaction();
             $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE adviser = ?")->execute([$email]);
+            $updatePlan = $db->prepare("UPDATE academic_sections SET subject_teachers = ? WHERE section_id = ?");
+            foreach ($db->query("SELECT section_id, subject_teachers FROM academic_sections WHERE subject_teachers IS NOT NULL")->fetchAll() as $section) {
+                $plan = json_decode((string)$section['subject_teachers'], true) ?: [];
+                $kept = array_filter($plan, fn($teacher) => strcasecmp((string)$teacher, $email) !== 0);
+                if (count($kept) !== count($plan)) $updatePlan->execute([$kept ? json_encode($kept) : null, (int)$section['section_id']]);
+            }
             $stmt = $db->prepare("DELETE FROM users WHERE email = ?");
             $stmt->execute([$email]);
+            $db->commit();
         } elseif ($userId > 0) {
             $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE adviser = (SELECT email FROM users WHERE user_id = ?)")->execute([$userId]);
             $stmt = $db->prepare("DELETE FROM users WHERE user_id = ?");

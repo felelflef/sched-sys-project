@@ -1,19 +1,15 @@
-// module 4 — faculty profiles: list, teaching loads, add and remove
-
 function renderDeptFilterOptions() {
   const select = document.getElementById('facultyDeptFilter');
   if (!select) return;
   fillDepartmentSelect(select, select.value, '<option value="all">All Departments</option>');
 }
 
-// draws the faculty profiles table: department, certificates, load, availability and level of each teacher
 function renderFacultyCards() {
   const tbody = document.getElementById('facultyTableBody');
   if (!tbody) return;
   tbody.innerHTML = '';
 
   const isAdmin = canManageData();
-  // give classes needs a timetable in the open term to fit the teacher into
   const termLevel = termSchoolLevel(getActiveAcademicContext().activeTerm.id);
   const hasTermTimetable = activeTermClasses().length > 0;
   const btnAddFac = document.getElementById('btnAddFaculty');
@@ -44,7 +40,6 @@ function renderFacultyCards() {
   setText('statPartTimeFaculty', FACULTY.length - fullTime);
   setText('statFccCertificates', FCC_CERTIFICATES.length);
 
-  // sorted A–Z by name unless another order is picked; first added follows the list's own order
   const filtered = sortByChoice(FACULTY.filter(fac => {
     const matchDept = deptFilter === 'all' || fac.dept === deptFilter;
     const matchStatus = statusFilter === 'all' || fac.status === statusFilter;
@@ -70,7 +65,6 @@ function renderFacultyCards() {
       return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="${(c.subjects || []).length ? `Can teach only ${escapeHtml(c.subjects.join(', '))}` : `Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog`}">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(certificateScopeLabel(c))})</span>${removeBtn}</span>`;
     }).join('') || `<span style="font-size:0.857rem; color:var(--danger); font-style:italic;">None: cannot be assigned any classes</span>`;
 
-    // a qualified teacher under their minimum load can be given classes on a timetable that is already made
     const giveBtn = isAdmin && hasTermTimetable && facultyCertificates(fac).length > 0 && facultyTeachesLevel(fac, termLevel)
       && facultyLoadUnits(fac.name) < facultyMinUnits(fac) - 0.001
       ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="giveTeacherClasses(${jsArg(fac.email)})" title="Give ${escapeHtml(fac.name)} classes on this term's timetable (${formatUnits(facultyLoadUnits(fac.name))} of ${formatUnits(facultyMinUnits(fac))} minimum units)">Give Classes</button>`
@@ -118,7 +112,6 @@ function renderFacultyCards() {
   });
 }
 
-// opens the master schedule's add a teacher, ready for this teacher
 window.giveTeacherClasses = function(email) {
   const fac = FACULTY.find(f => f.email === email);
   if (!fac) return;
@@ -127,9 +120,6 @@ window.giveTeacherClasses = function(email) {
   openTeacherChangesModal('new', fac.name);
 };
 
-// asks before removing qualifications a teacher still teaches this term. if the user agrees,
-// those classes come off the schedule with the qualification, so generate can reassign them.
-// returns null if cancelled, otherwise whether classes were removed.
 async function confirmClassRemoval(affected) {
   if (affected.length === 0) return { removeClasses: false };
   const teacherNames = [...new Set(affected.map(c => c.instructor))];
@@ -142,14 +132,11 @@ async function confirmClassRemoval(affected) {
   return { removeClasses: true };
 }
 
-// checks a profile change against the teacher's scheduled classes.
-// a lowered max load below what they already teach is refused; classes outside new availability are returned.
 function facultyChangeImpact(fac, status, days, shifts, maxLoad) {
   const theirs = MASTER_SCHEDULE_DATA.filter(c => c.instructor === fac.name);
   const limited = status === 'Part-time' && days.length > 0 && shifts.length > 0;
   const broken = limited ? theirs.filter(c => !isWithinAvailability(days, shifts, c.day, c.startTime, c.endTime)) : [];
   if (maxLoad < facultyMaxUnits(fac)) {
-    // each term's units plus the busiest overlapping term of each other level, as the scheduler counts them
     const unitsIn = id => facultyLoadUnits(fac.name, theirs.filter(c => c.termId === id && !broken.includes(c)));
     for (const termId of new Set(theirs.map(c => c.termId))) {
       const busiest = {};
@@ -168,12 +155,10 @@ function facultyChangeImpact(fac, status, days, shifts, maxLoad) {
   return { broken };
 }
 
-// min and max load inputs (units). changing the status fills in that status's usual range.
 function setLoadInputs(prefix, min, max) {
   document.getElementById(`${prefix}MinLoad`).value = min;
   document.getElementById(`${prefix}MaxLoad`).value = max;
 }
-// faculty profiles > default loads: the school's usual loads for full-time and part-time teachers
 window.openDefaultLoadsModal = function() {
   document.getElementById('defLoadFullMin').value = DEFAULT_LOAD_UNITS['Full-time'].min;
   document.getElementById('defLoadFullMax').value = DEFAULT_LOAD_UNITS['Full-time'].max;
@@ -183,10 +168,7 @@ window.openDefaultLoadsModal = function() {
   document.getElementById('defaultLoadsError').style.display = 'none';
   document.getElementById('defaultLoadsModal').style.display = 'flex';
 };
-window.closeDefaultLoadsModal = function() {
-  document.getElementById('defaultLoadsModal').style.display = 'none';
-};
-// saves the default min and max teaching loads for full-time and part-time teachers (save_default_loads)
+window.closeDefaultLoadsModal = () => closeModal('defaultLoadsModal');
 window.submitDefaultLoads = async function() {
   const read = id => document.getElementById(id).value;
   const errorBox = document.getElementById('defaultLoadsError');
@@ -203,13 +185,11 @@ window.submitDefaultLoads = async function() {
     const body = res ? await res.json().catch(() => ({})) : {};
     if (!res || !res.ok || !body.success) return showError(body.message || "Couldn't reach the server, so the default loads weren't saved.");
   }
-  // who is on the old defaults is decided before the defaults change (a teacher with no minimum saved follows them)
   const onOldDefaults = FACULTY.filter(f => {
     const status = f.status === 'Part-time' ? 'Part-time' : 'Full-time';
     return facultyMinUnits(f) === old[status].min && facultyMaxUnits(f) === old[status].max;
   });
   setDefaultLoadUnits({ 'Full-time': { min: n.full_min, max: n.full_max }, 'Part-time': { min: n.part_min, max: n.part_max } });
-  // teachers still on the old defaults move to the new ones; a load set by hand stays as it is
   let moved = 0;
   if (document.getElementById('defLoadApplyExisting').checked) {
     onOldDefaults.forEach(f => {
@@ -230,7 +210,6 @@ function applyLoadDefaults(prefix, status) {
   const range = defaultLoadUnits(status);
   setLoadInputs(prefix, range.min, range.max);
 }
-// reads and checks the min and max load boxes of a form
 function readLoadInputs(prefix) {
   const minRaw = document.getElementById(`${prefix}MinLoad`).value;
   const maxRaw = document.getElementById(`${prefix}MaxLoad`).value;
@@ -242,7 +221,6 @@ function readLoadInputs(prefix) {
   return { min, max };
 }
 
-// classes a teacher would no longer be allowed to teach under a new teaching level
 function teachingLevelBroken(fac, newLevel) {
   if (newLevel === 'mixed') return [];
   return MASTER_SCHEDULE_DATA.filter(c => c.instructor === fac.name && c.termId && termSchoolLevel(c.termId) !== newLevel);
@@ -256,8 +234,6 @@ function askAvailabilityUnschedule(fac, broken) {
   return askToUnscheduleBroken(broken, 'Change availability?', `${fac.name}'s new available days and shifts don't cover some of their classes.`);
 }
 
-// current classes (active term and terms running alongside it) whose teacher stops being qualified after a change.
-// change.certs is the certificate list after the change; change.fac holds one teacher's new certificates.
 function classesLosingQualification(change) {
   const certs = change.certs || FCC_CERTIFICATES;
   return currentAndOverlappingClasses().filter(c => {
@@ -273,7 +249,6 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('facultyStatusFilter')?.addEventListener('change', renderFacultyCards);
 });
 
-// add faculty modal functions
 window.openAddFacultyModal = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add faculty profiles.');
@@ -282,7 +257,6 @@ window.openAddFacultyModal = function() {
   const userSelect = document.getElementById('newFacUserSelect');
   if (userSelect) {
     userSelect.innerHTML = '';
-    // registered accounts in user management eligible for teaching
     const registeredFacultyUsers = USERS.filter(u => u.role === 'faculty' || u.role === 'program-head');
     
     if (registeredFacultyUsers.length === 0) {
@@ -317,11 +291,8 @@ window.openAddFacultyModal = function() {
   document.getElementById('addFacultyModal').style.display = 'flex';
 };
 
-window.closeAddFacultyModal = function() {
-  document.getElementById('addFacultyModal').style.display = 'none';
-};
+window.closeAddFacultyModal = () => closeModal('addFacultyModal');
 
-// add faculty form: picking an account fills in its department
 window.handleFacultyUserDropdownChange = function(email) {
   if (!email) return;
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
@@ -347,7 +318,6 @@ window.handleFacultyUserDropdownChange = function(email) {
   }
 };
 
-// saves a new faculty profile: availability and load (save_faculty_availability) and certificates (save_faculty_qualifications)
 window.submitAddFaculty = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save faculty profiles.');
@@ -407,7 +377,6 @@ window.submitAddFaculty = async function() {
   const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
 
   if (existingFacIndex >= 0) {
-    // update profile
     FACULTY[existingFacIndex].dept = dept;
     FACULTY[existingFacIndex].status = status;
     FACULTY[existingFacIndex].maxLoad = maxLoad;
@@ -418,7 +387,6 @@ window.submitAddFaculty = async function() {
     FACULTY[existingFacIndex].availableDays = availableDays;
     FACULTY[existingFacIndex].availableShifts = availableShifts;
   } else {
-    // create profile
     FACULTY.push({
       name: user.name,
       email: user.email,
@@ -455,7 +423,6 @@ window.submitAddFaculty = async function() {
   }
 };
 
-// opens the remove faculty window, listing the classes the teacher still has
 window.promptDeleteFaculty = function(identifier) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
@@ -470,11 +437,8 @@ window.promptDeleteFaculty = function(identifier) {
   document.getElementById('deleteFacultyModal').style.display = 'flex';
 };
 
-window.closeDeleteFacultyModal = function() {
-  document.getElementById('deleteFacultyModal').style.display = 'none';
-};
+window.closeDeleteFacultyModal = () => closeModal('deleteFacultyModal');
 
-// "19 classes: 9 in 1st Sem AY 2026-2027 and 10 in 2nd Sem AY 2026-2027"
 function classesByTermText(classes) {
   const counts = new Map();
   classes.forEach(c => counts.set(c.termId, (counts.get(c.termId) || 0) + 1));
@@ -484,7 +448,6 @@ function classesByTermText(classes) {
   return `${classes.length} class${classes.length === 1 ? '' : 'es'}: ${list}`;
 }
 
-// removes a faculty profile: their certificates and classes are taken off and the change is saved
 window.confirmDeleteFacultyProfile = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
@@ -493,8 +456,6 @@ window.confirmDeleteFacultyProfile = async function() {
   const email = document.getElementById('deleteFacultyTargetEmail').value;
   const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
   const facName = fac ? fac.name : null;
-  // classes in any term count, so the message says where they are. taking them off the timetable lets
-  // generate give them to other teachers; otherwise nothing changes.
   const theirClasses = IS_STANDALONE || !facName ? [] : MASTER_SCHEDULE_DATA.filter(c => c.instructor === facName);
   if (theirClasses.length) {
     closeDeleteFacultyModal();
@@ -502,8 +463,6 @@ window.confirmDeleteFacultyProfile = async function() {
     const ok = await askConfirm(`${facName} still teaches ${classesByTermText(theirClasses)}.\n\nReassign ${count === 1 ? 'it' : 'them'} first, or take ${count === 1 ? 'it' : 'them'} off the timetable now and remove this profile. You can then run Generate in ${new Set(theirClasses.map(c => c.termId)).size === 1 ? 'that term' : 'each term'} to give the classes to other teachers.`,
       { title: 'This teacher still has classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} and Remove`, danger: true });
     if (!ok) return;
-    // every affected term is saved, and all must succeed, before the certificates go: the server refuses to take
-    // certificates from a teacher who still has classes
     const termIds = [...new Set(theirClasses.map(c => c.termId))];
     MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !theirClasses.includes(c));
     saveStateToStorage();

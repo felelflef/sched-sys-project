@@ -1,9 +1,6 @@
-// navigation & app shell controller
-
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.nav-item[data-module]').forEach(item => {
     item.addEventListener('click', () => {
-      // a page hidden from this role, such as user management, opens the role's home page instead, even from a saved page
       const role = CURRENT_USER && CURRENT_USER.role;
       const home = homePageForRole(role);
       const hiddenForRole = getComputedStyle(item).display === 'none'
@@ -14,15 +11,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const mod = item.dataset.module;
-      // toggle nav active
       document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
       item.classList.add('active');
       syncMobileSection(item);
-      // toggle page
       document.querySelectorAll('.module-page').forEach(p => p.classList.remove('active'));
       const pageEl = document.getElementById(`page-${mod}`);
       if (pageEl) pageEl.classList.add('active');
-      // update header
       const info = MODULE_TITLES[mod];
       if (info) {
         const hTitle = document.getElementById('headerTitle');
@@ -30,15 +24,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const hSub = document.getElementById('headerSubtitle');
         if (hSub) hSub.textContent = info.sub;
       }
-      // the AI assistant button shows only where the side panel belongs
       const aiToggle = document.getElementById('aiPanelToggle');
       if (aiToggle) aiToggle.hidden = !(mod === 'schedule' || mod === 'viewer');
-      if (mod !== 'schedule' && mod !== 'viewer' && typeof closeAiPanel === 'function') closeAiPanel();
+      if (mod !== 'schedule' && mod !== 'viewer' && typeof setAiPanelOpen === 'function') setAiPanelOpen(false);
       try {
         localStorage.setItem('sti_active_page', mod);
       } catch (e) {}
 
-      // freshly evaluate and render modules based on active role
       if (mod === 'rooms') renderRoomTable();
       if (mod === 'viewer') {
         if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
@@ -52,10 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // restore saved active page on page load / refresh
   try {
     const savedPage = localStorage.getItem('sti_active_page');
-    // a page that no longer exists, such as the old AI assistant page, opens the role's home page
     if (savedPage) {
       window.switchPage(document.querySelector(`.nav-item[data-module="${savedPage}"]`) ? savedPage : homePageForRole(CURRENT_USER && CURRENT_USER.role));
     }
@@ -71,10 +61,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 });
 
-// phone section bar
-// marks the section of the open page, so the top bar shows only that section's pages.
 const lastPageInSection = {};
-// on phones: marks which sidebar section the open page belongs to and remembers the last page used in it
 function syncMobileSection(item) {
   const section = item && item.closest('.nav-section[data-section]');
   if (!section) return;
@@ -89,7 +76,6 @@ function syncMobileSection(item) {
   });
 }
 
-// opens the page last used in that section, or else its first page this user can see
 window.openMobileSection = function(name) {
   const section = document.querySelector(`.nav-section[data-section="${name}"]`);
   if (!section) return;

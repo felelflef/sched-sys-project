@@ -1,11 +1,5 @@
 <?php
-// api/users.php action: import_faculty (import faculty), with its row checks.
-// included by api/users.php, which has already checked the login and set $db, $input and $action.
 
-// checks one imported faculty row and returns its cleaned values, its problems (row can't be saved) and its
-// warnings (row can be saved, but have a look). $lists holds the departments and FCC certificates by lowercase name.
-// $current is the existing account when the row's email already has one: then a blank cell keeps what the account
-// has now, and only the filled cells change it.
 function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $current = null): array {
     $text = fn(string $key) => trim(preg_replace('/\s+/u', ' ', (string)($row[$key] ?? '')));
     $keep = fn(string $key) => $current !== null && $text($key) === '';
@@ -46,11 +40,9 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     };
     if ($status === null) $errors[] = 'Employment status must be Full-time or Part-time';
 
-    // a part-time teacher whose days and hours are all left blank keeps the ones saved
     $keepHours = $current !== null && $status === 'Part-time' && $current['employment_status'] === 'Part-time'
         && $text('available_days') === '' && $text('available_from') === '' && $text('available_to') === '';
 
-    // available days: Mon to Sat, written short or in full, separated by commas, slashes, semicolons or spaces
     $days = [];
     foreach (preg_split('/[\s,;\/]+/', $text('available_days'), -1, PREG_SPLIT_NO_EMPTY) as $token) {
         $short = ucfirst(strtolower(substr($token, 0, 3)));
@@ -61,7 +53,6 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
         }
     }
     $days = array_values(array_intersect(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], $days));
-    // available hours: 1:00 PM, 1 PM, 13:00 or 1300
     $toTime = function (string $value): ?string {
         if (!preg_match('/^(\d{1,2})(?::?(\d{2}))?\s*([ap]\.?m\.?)?$/i', trim($value), $m)) return null;
         $h = (int)$m[1];
@@ -99,8 +90,6 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
         $days = [];
     }
 
-    // loads in units; blank uses the school's default loads for the status. an existing account keeps its own loads
-    // unless its employment status changes. its blank minimum load (the school default) stays blank.
     $loads = $defaultLoads[$status ?? 'Full-time'];
     $max = $loads['max'];
     $min = $loads['min'];
@@ -129,8 +118,6 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     };
     if ($level === null) $errors[] = 'Teaches must be College, SHS or Both';
 
-    // FCC certificates: full names ("FCC - Tourism") or just the area ("Tourism"), separated by semicolons or commas
-    // on an existing account, the certificates listed replace its certificates; a blank cell keeps them
     $certIds = $keep('fcc_certificates') ? $current['cert_ids'] : [];
     foreach (preg_split('/\s*[;,]\s*/', $text('fcc_certificates'), -1, PREG_SPLIT_NO_EMPTY) as $name) {
         $key = mb_strtolower($name);
@@ -150,12 +137,6 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     ];
 }
 
-// 9:00 AM from 09:00:00
-function clockLabel(string $time): string {
-    return date('g:i A', strtotime("1970-01-01 {$time}"));
-}
-
-// what an import row changes on an existing account, as "Max load: 30 → 24" lines (none when it changes nothing).
 function importChanges(array $current, array $v, array $certNames): array {
     $roleName = fn($role) => roleName($role === 'program-head' ? 'program-head' : 'faculty');
     $levelName = fn($level) => ['tertiary' => 'College', 'shs' => 'SHS', 'mixed' => 'Both'][$level] ?? (string)$level;
@@ -185,34 +166,13 @@ function importChanges(array $current, array $v, array $certNames): array {
     return $changes;
 }
 
-// why updating this account would break the teacher's current classes (the active term and terms running alongside
-// it), or null. these changes belong in faculty profiles, after the classes are reassigned.
 function importUpdateProblem(PDO $db, array $current, array $v): ?string {
     $userId = (int)$current['user_id'];
-    $then = 'Reassign those classes first (Master Schedule > More > Reassign Faculty), or leave this change out of the file.';
-    $find = $db->prepare("SELECT s.subject_code, s.day_of_week, s.start_time, s.end_time, t.level FROM schedules s JOIN school_terms t ON s.term_id = t.term_id WHERE s.faculty_id = ? AND " . CURRENT_TERMS_SQL);
-    $find->execute([$userId]);
-    $classes = $find->fetchAll();
-    if ($classes) {
-        if ($v['employment_status'] === 'Part-time' && $v['available_days'] !== '' && $v['available_shifts'] !== '') {
-            $availability = ['days' => explode(',', $v['available_days']), 'shifts' => explode(',', $v['available_shifts'])];
-            foreach ($classes as $c) {
-                if (!isWithinAvailability($availability, $c['day_of_week'], $c['start_time'], $c['end_time'])) {
-                    return "Teaches {$c['subject_code']} on {$c['day_of_week']} at " . clockLabel($c['start_time']) . ", outside the new available hours. {$then}";
-                }
-            }
-        }
-        foreach ($classes as $c) {
-            $termLevel = ($c['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
-            if ($v['teaching_level'] !== 'mixed' && $v['teaching_level'] !== $termLevel) {
-                return "Teaches {$c['subject_code']} in a " . ($termLevel === 'shs' ? 'Senior High School' : 'College') . " term, which the new Teaches value leaves out. {$then}";
-            }
-        }
-        $units = teacherUnitsNow($db, $userId);
-        if ($units > $v['max_load'] + 0.001) {
-            return 'Teaches ' . round($units, 1) . " units now, more than the new {$v['max_load']}-unit max load. {$then}";
-        }
-    }
+    $then = 'Reassign those classes first (Master Schedule > More > Reassign or Add Faculty), or leave this change out of the file.';
+    $availability = $v['employment_status'] === 'Part-time' && $v['available_days'] !== '' && $v['available_shifts'] !== ''
+        ? ['days' => explode(',', $v['available_days']), 'shifts' => explode(',', $v['available_shifts'])] : null;
+    $problem = teacherChangeProblem($db, $userId, $availability, (string)$v['teaching_level'], (int)$v['max_load']);
+    if ($problem !== null) return "{$problem} {$then}";
     if ($v['cert_ids'] !== $current['cert_ids']) {
         $lost = array_filter(classesLosingQualification($db, ['userCerts' => [$userId => $v['cert_ids']]]), fn($r) => (int)$r['faculty_id'] === $userId);
         if ($lost) return 'Still teaches ' . lostClassCodes($lost) . " this term, which the new FCC certificates don't cover. {$then}";
@@ -220,9 +180,6 @@ function importUpdateProblem(PDO $db, array $current, array $v): ?string {
     return null;
 }
 
-// faculty import: "check" validates every row and saves nothing; "save" checks again and saves only the ready rows,
-// in one transaction. A new email creates an account with a temporary password that is returned once; an email that
-// already has a faculty or program head account updates it (blank cells keep what it has).
 if ($action === 'import_faculty') {
     $rows = $input['rows'] ?? null;
     $mode = ($input['mode'] ?? 'check') === 'save' ? 'save' : 'check';
@@ -266,7 +223,6 @@ if ($action === 'import_faculty') {
         $status = $check['errors'] ? 'error' : ($updatable ? 'update' : 'ready');
         $notes = array_merge($check['errors'], $check['warnings']);
         $changes = [];
-        // a skipped row only needs the reason it is skipped
         if ($v['email'] !== '' && isset($seenEmails[$v['email']])) {
             $status = 'duplicate';
             $notes = ["Same email as row {$seenEmails[$v['email']]}, so it will be skipped"];
@@ -311,12 +267,10 @@ if ($action === 'import_faculty') {
     $updated = [];
     $db->beginTransaction();
     try {
-        // accounts from a file start with a temporary password, which each teacher replaces at the first sign-in
         $insUser = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, employment_status, available_days, available_shifts, max_load, min_load, teaching_level, must_change_password)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)");
         $updUser = $db->prepare("UPDATE users SET first_name = ?, last_name = ?, role = ?, subject_role = ?, employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?
             WHERE user_id = ? AND role IN ('faculty', 'program-head')");
-        // a new role takes effect at the next sign-in, so the teacher is signed out of any device they are using
         $signOut = $db->prepare("UPDATE users SET active_session_token = ? WHERE user_id = ?");
         $delCerts = $db->prepare("DELETE FROM faculty_certificates WHERE user_id = ?");
         $insCert = $db->prepare("INSERT INTO faculty_certificates (user_id, cert_id) VALUES (?, ?) ON CONFLICT DO NOTHING");
@@ -347,8 +301,6 @@ if ($action === 'import_faculty') {
         error_log('users.php import: ' . $e->getMessage());
         jsonResponse(['success' => false, 'message' => 'The import failed and nothing was saved. Please try again.'], 500);
     }
-    // each new teacher can be emailed their sign-in details, over one connection to the mail server. the accounts are
-    // saved either way; the passwords stay downloadable for anyone the email didn't reach.
     $emailed = 0;
     if (!empty($input['send_email']) && $created) {
         set_time_limit(max(120, count($created) * 10));

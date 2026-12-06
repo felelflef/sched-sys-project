@@ -1,7 +1,3 @@
-// exports (pdf and png, single and batch)
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
-// the master schedule's more menu: exports, reassign faculty and generate with AI
 function toggleExportMenu(e) {
   if (e) e.stopPropagation();
   const menu = document.getElementById('exportDropdownMenu');
@@ -16,7 +12,6 @@ function closeExportMenu() {
   document.getElementById('btnExport')?.setAttribute('aria-expanded', 'false');
 }
 
-// printing shows only the timetable sheet on screen, so headings, stats and warnings stay off the paper
 const printHiddenElements = [];
 window.addEventListener('beforeprint', () => {
   const sheet = [...document.querySelectorAll('.module-page.active .timetable-sheet-card')].find(el => el.offsetParent !== null);
@@ -46,7 +41,6 @@ function exportFileName(label, extension) {
   return `${label} ${activeTerm.termName} ${activeSy.yearCode}.${extension}`.replace(/[\\/:*?"<>|]/g, '-');
 }
 
-// draws a timetable sheet as an image at desktop width, so phones get the same full page, without its edit buttons
 async function captureTimetableSheet(card) {
   card.setAttribute('data-capture', 'true');
   try {
@@ -74,7 +68,6 @@ function newTimetablePdf() {
   return new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
 }
 
-// one timetable per landscape A4 page, scaled to fit and centred
 function addSheetToPdf(pdf, canvas, isFirstPage) {
   if (!isFirstPage) pdf.addPage('a4', 'landscape');
   const margin = 8;
@@ -86,10 +79,6 @@ function addSheetToPdf(pdf, canvas, isFirstPage) {
   pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pageWidth - width) / 2, margin, width, height);
 }
 
-// real (text) PDF timetables
-// each page is drawn with text and lines, so it can be searched, copied and printed sharply.
-// the title and stats come from the sheet on screen; the classes come from the schedule data.
-// [fill, border] by the room a class meets in, the same colours as the timetable on screen (schedule.css)
 const PDF_ROOM_COLORS = {
   lecture: [[239, 246, 255], [29, 78, 216]],
   lab: [[236, 253, 245], [4, 120, 87]],
@@ -98,16 +87,13 @@ const PDF_ROOM_COLORS = {
 const PDF_NAVY = [28, 54, 100];
 const PDF_GREY = [92, 99, 117];
 
-// the built-in PDF fonts only cover western european letters, so a few typographic marks are swapped for plain ones
 function pdfText(value) {
   return String(value ?? '').trim()
     .replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\u2022/g, '\u00B7');
 }
 
-// reads the title and subtitle a timetable pdf page needs from the card on screen
 function sheetHeaderFor(card) {
   const read = selector => pdfText(card.querySelector(selector)?.textContent);
-  // the master schedule leaves the term and school year off the screen; the PDF still names them
   const sub = card.querySelector('.section-badge-program');
   return {
     title: read('.section-title-large'),
@@ -118,16 +104,13 @@ function sheetHeaderFor(card) {
   };
 }
 
-// the second line of a class box names what the page's title doesn't
 function pdfClassDetail(c, mode) {
-  // the room type is named in words too, so a black-and-white print still tells labs from lecture rooms
   const room = `${c.room} (${ROOM_KIND_LABELS[roomKindOf(c.room)]})`;
   if (mode === 'teacher') return `${c.section} \u00B7 ${room}`;
   if (mode === 'room') return `${c.section} \u00B7 ${c.instructor}`;
   return `${room} \u00B7 ${c.instructor}`;
 }
 
-// draws one landscape A4 timetable page: title and stats, the Mon-Sat grid, hours per day, and a legend
 function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   if (!isFirstPage) pdf.addPage('a4', 'landscape');
   const pageW = pdf.internal.pageSize.getWidth();
@@ -135,7 +118,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   const margin = 10;
   const head = sheetHeaderFor(card);
 
-  // title, with the stats in boxes on the right
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
   pdf.setTextColor(...PDF_GREY);
@@ -163,7 +145,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     boxRight = boxX - 3;
   });
 
-  // rows every 30 minutes, from 7:00 AM (or the first class, if earlier) to the last class (at least until noon)
   const times = classes.flatMap(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
   const dayStart = Math.min(NORMAL_DAY_START_MINUTE, times.length ? Math.floor(Math.min(...times) / 30) * 30 : NORMAL_DAY_START_MINUTE);
   const dayEnd = Math.max(12 * 60, times.length ? Math.ceil(Math.max(...times) / 30) * 30 : 12 * 60);
@@ -173,7 +154,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   const colW = (pageW - margin * 2 - timeW) / DAYS.length;
   const headH = 7;
   const footH = 7;
-  // rows grow to fill the page when the day is short, up to 12 mm each
   const rowH = Math.min(12, (pageH - top - headH - footH - 16) / slots);
   const gridTop = top + headH;
   const gridBottom = gridTop + slots * rowH;
@@ -204,7 +184,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     pdf.line(x, gridTop, x, gridBottom + footH);
   }
 
-  // each class fills its day and hours, coloured by type
   const lineGap = size => size * 0.42;
   classes.forEach(c => {
     const col = DAYS.indexOf(c.day);
@@ -212,7 +191,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     const y1 = gridTop + ((timeToMinutes(c.startTime) - dayStart) / 30) * rowH;
     const y2 = gridTop + ((timeToMinutes(c.endTime) - dayStart) / 30) * rowH;
     const x1 = margin + timeW + colW * col;
-    // coloured by room, with a thin border all round and a thick stripe on the left, as on screen
     const [fill, stripe] = PDF_ROOM_COLORS[roomKindOf(c.room)];
     pdf.setFillColor(...fill);
     pdf.setDrawColor(...stripe);
@@ -242,7 +220,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     }
   });
 
-  // hours per day, then the weekly total and the legend
   pdf.setFillColor(241, 243, 247);
   pdf.rect(margin, gridBottom, gridW, footH, 'F');
   pdf.setDrawColor(214, 221, 232);
@@ -283,7 +260,6 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   pdf.text(`STI College Marikina \u00B7 Generated ${new Date().toLocaleDateString('en-PH', { dateStyle: 'medium' })}`, margin, pageH - 5);
 }
 
-// a real PDF of one timetable. if drawing fails, a picture of the sheet is used instead.
 async function saveTimetableSheetPdf(card, label, classes, mode) {
   if (!pdfToolsReady()) {
     alert(PDF_TOOLS_MISSING);
@@ -316,7 +292,6 @@ function exportTimetablePDF() {
   saveTimetableSheetPdf(document.getElementById('sectionTimetableCard'), gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode], gridModeClasses(), gridMode);
 }
 
-// saves the timetable on screen as a png image (drawn with html2canvas)
 async function exportTimetablePNG() {
   const menu = document.getElementById('exportDropdownMenu');
   if (menu) menu.style.display = 'none';
@@ -349,7 +324,6 @@ async function exportTimetablePNG() {
   }
 }
 
-// one PDF with a page for every section of the active term, each drawn as real text
 async function exportAllSectionsBatchPDF() {
   const menu = document.getElementById('exportDropdownMenu');
   if (menu) menu.style.display = 'none';

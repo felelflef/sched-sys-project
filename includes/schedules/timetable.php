@@ -1,23 +1,17 @@
 <?php
-// api/schedules.php actions: saving a term's timetable (generate and every edit) and restoring the previous one.
-// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
-// ─── 5. BULK BASELINE PERSISTENCE ───
 if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
     $schedules = is_array($input['schedules'] ?? null) ? $input['schedules'] : [];
     $term_id = (int)($input['term_id'] ?? 0);
     if (!$term_id) {
         jsonResponse(['success' => false, 'message' => 'term_id is required to save schedules'], 400);
     }
-    // only an edit save may empty a term, for example after deleting its last class
     if (empty($schedules) && $action !== 'bulk_save_schedules') {
         jsonResponse(['success' => false, 'message' => 'No schedules provided for baseline save'], 400);
     }
 
-    // qualifications apply once the shared data has been published
     $rows = resolveScheduleRows($db, $schedules, $term_id, isStatePublished($db) ? loadQualifications($db) : null);
 
-    // AI drafts must have no clashes at all; manual edits may still save with a warning
     if (!empty($input['strict'])) {
         foreach ($rows as $i => $a) {
             foreach (array_slice($rows, $i + 1) as $b) {
@@ -31,8 +25,6 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
     $db->beginTransaction();
     try {
         $newVersion = lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
-        // safety net: an edit changes a few classes, so an edit save that would wipe out most of a term is refused
-        // (replacing a whole term is done by generate, which can be undone)
         if ($action === 'bulk_save_schedules') {
             $countExisting = $db->prepare("SELECT COUNT(*) FROM schedules WHERE term_id = ?");
             $countExisting->execute([$term_id]);
@@ -42,16 +34,12 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
                 jsonResponse(['success' => false, 'message' => 'This change would remove ' . ($existing - count($rows)) . ' classes at once, so it was stopped and nothing was changed. Reload the page and try again.'], 409);
             }
         }
-        // checked inside the lock, against the rows actually saved now
         requireNoNewClashesOrOverloads($db, $rows, $term_id);
-        // a full regenerate can be undone; ordinary edits don't replace the undo copy
         if ($action !== 'bulk_save_schedules') {
             saveScheduleSnapshot($db, $term_id);
         } else {
-            // the log says which classes changed; a save that changed nothing isn't logged
             setActivitySummary(describeScheduleChanges($db, $term_id, $rows));
         }
-        // replace this term only. NULL rows are old records saved before terms were tracked.
         $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL");
         $del->execute([$term_id]);
         insertScheduleRows($db, $rows);
@@ -65,7 +53,6 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
     }
 }
 
-// undo generate: puts back the timetable copy saved in schedule_snapshots, rechecking it against today's rooms and teachers
 if ($action === 'restore_schedule') {
     $term_id = (int)($input['term_id'] ?? 0);
     $findSnapshot = $db->prepare("SELECT schedule_json FROM schedule_snapshots WHERE term_id = ?");
@@ -75,7 +62,6 @@ if ($action === 'restore_schedule') {
         jsonResponse(['success' => false, 'message' => 'There is no earlier schedule to restore for this term.'], 404);
     }
 
-    // rooms, teachers or rules may have changed since the copy was made
     $roomIds = array_flip($db->query("SELECT room_id FROM classrooms")->fetchAll(PDO::FETCH_COLUMN));
     $userIds = array_flip($db->query("SELECT user_id FROM users")->fetchAll(PDO::FETCH_COLUMN));
     $qualifications = isStatePublished($db) ? loadQualifications($db) : null;
@@ -94,11 +80,7 @@ if ($action === 'restore_schedule') {
 
     $db->beginTransaction();
     try {
-        lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
-        saveScheduleSnapshot($db, $term_id); // restoring can itself be undone
-        $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL")->execute([$term_id]);
-        insertScheduleRows($db, $rows);
-        bumpScheduleVersion($db, $term_id);
+        replaceTermSchedule($db, $term_id, $rows, $input['expected_version'] ?? null);
         $db->commit();
         jsonResponse(['success' => true, 'message' => 'Previous schedule restored']);
     } catch (Exception $e) {
@@ -108,7 +90,6 @@ if ($action === 'restore_schedule') {
     }
 }
 
-// ─── publishing: faculty see the published copy of a term's timetable ───
 if ($action === 'publish_schedule' || $action === 'discard_unpublished') {
     if (($_SESSION['role'] ?? '') !== 'admin') {
         jsonResponse(['success' => false, 'error' => 'Only the Academic Head/Admin can publish a timetable or discard its unpublished changes.'], 403);
@@ -118,12 +99,10 @@ if ($action === 'publish_schedule' || $action === 'discard_unpublished') {
     $termLabel = activityTerm($db, $term_id);
 }
 
-// publish: copies the live timetable into schedule_publications (what faculty see), locked so a save can't land halfway
 if ($action === 'publish_schedule') {
     $by = trim(($_SESSION['first_name'] ?? '') . ' ' . ($_SESSION['last_name'] ?? ''));
     $db->beginTransaction();
     try {
-        // holds the term while it is copied, so a save can't land halfway
         lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
         [$before, $after] = publishTermSchedule($db, $term_id, $by);
         $db->commit();
@@ -137,7 +116,6 @@ if ($action === 'publish_schedule') {
     setActivitySummary("Published the timetable of {$termLabel} (" . activityCount(count($after), 'class') . '; '
         . ($before === null ? 'first publish' : activityCount(count($changed), 'teacher') . ' with changes') . ')');
 
-    // each teacher whose classes changed can be told by email, with their classes as published now
     $emailed = 0;
     $emailErrors = [];
     require_once __DIR__ . '/../mailer.php';
@@ -167,7 +145,6 @@ if ($action === 'publish_schedule') {
     ]]);
 }
 
-// puts the live timetable back to the published copy (rooms and teachers must still exist and qualify)
 if ($action === 'discard_unpublished') {
     $published = publishedScheduleRows($db, $term_id);
     if ($published === null) {
@@ -184,12 +161,7 @@ if ($action === 'discard_unpublished') {
     }
     $db->beginTransaction();
     try {
-        lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
-        saveScheduleSnapshot($db, $term_id); // undo last generate can bring the discarded changes back
-        $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL")->execute([$term_id]);
-        insertScheduleRows($db, $rows);
-        bumpScheduleVersion($db, $term_id);
-        // the live timetable matches the published one again
+        replaceTermSchedule($db, $term_id, $rows, $input['expected_version'] ?? null);
         $db->prepare("UPDATE schedule_publications SET published_version = (SELECT schedule_version FROM school_terms WHERE term_id = ?) WHERE term_id = ?")->execute([$term_id, $term_id]);
         $db->commit();
     } catch (Exception $e) {

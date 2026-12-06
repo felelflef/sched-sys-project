@@ -1,7 +1,3 @@
-// step help, step 5: rooms & instructors, step 6: validate resources
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
-// the "What to do here" box at the top of each master schedule step
 const STEP_HELP = {
   1: ['Choose the school year', 'Pick the school year you are planning, or add a new one by typing it like 2026-2027. Then press Next.'],
   2: ['Choose the term', 'Pick the college or Senior High term you are planning. Its terms were made for you with the school year. Then press Next.'],
@@ -11,7 +7,6 @@ const STEP_HELP = {
   6: ['Check that there is enough', 'This step checks there are enough teachers and rooms. Fix anything marked red, then press Next.'],
   7: ['Build the timetable', 'Press Generate to fill the week, or click an empty box to add a class yourself. Click a class to change it.']
 };
-// the box starts folded to its one-line title; show tip opens it. this browser remembers the choice.
 let stepHelpFoldedChoice = null;
 function stepHelpFolded() {
   if (stepHelpFoldedChoice === null) {
@@ -21,11 +16,10 @@ function stepHelpFolded() {
 }
 function toggleStepHelp() {
   stepHelpFoldedChoice = !stepHelpFolded();
-  try { localStorage.setItem('stepHelpFolded', stepHelpFoldedChoice ? '1' : '0'); } catch (e) { /* kept for this visit only */ }
+  try { localStorage.setItem('stepHelpFolded', stepHelpFoldedChoice ? '1' : '0'); } catch (e) { }
   renderStepHelp(ACTIVE_SCHEDULE_STEP);
   document.getElementById('stepHelpToggle')?.focus();
 }
-// shows the help box for a schedule builder step, folded or open as the user left it
 function renderStepHelp(stepNumber) {
   const box = document.getElementById('stepHelp');
   if (!box) return;
@@ -39,20 +33,14 @@ function renderStepHelp(stepNumber) {
     <button type="button" class="step-help-toggle" id="stepHelpToggle" aria-expanded="${!folded}" onclick="toggleStepHelp()">${folded ? 'Show tip' : 'Hide tip'}</button>`;
 }
 
-// step 5: rooms & instructors
-// each section gets a room and, for each subject, an instructor. automatic leaves the choice to the generator,
-// which keeps the section in its room whenever the room is free and gives each subject the chosen instructor.
-// one section shows at a time, picked from a list that says what each section already has set.
-const roomPlanSelection = {};   // the section shown, for each term
+const roomPlanSelection = {};
 
-// "CS101M (BSCS 1A) · room LR-104 · 2 of 6 teachers chosen"
 function roomPlanSectionLabel(sec) {
   const chosen = Object.keys(sec.subjectTeachers || {}).length;
   const status = [sec.homeRoom ? `room ${sec.homeRoom}` : '', chosen ? `${chosen} of ${sectionSubjects(sec).length} teachers chosen` : ''].filter(Boolean);
   return `${sec.code} (${sec.name})${status.length ? ` · ${status.join(' · ')}` : ' · all Automatic'}`;
 }
 
-// builds the section dropdown with previous and next buttons for the room plan
 function roomPlanPickerHtml(sections, current) {
   const index = sections.indexOf(current);
   const options = sections.map(sec => `<option value="${escapeHtml(sec.code)}" ${sec === current ? 'selected' : ''}>${escapeHtml(roomPlanSectionLabel(sec))}</option>`).join('');
@@ -67,7 +55,6 @@ function roomPlanPickerHtml(sections, current) {
   </div>`;
 }
 
-// the active term's sections, by code
 function activeTermSections() {
   const { activeTerm } = getActiveAcademicContext();
   return ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).sort((a, b) => a.code.localeCompare(b.code));
@@ -85,7 +72,6 @@ window.stepRoomPlanSection = function(delta) {
   if (next) selectRoomPlanSection(next.code);
 };
 
-// step 5: shows a section's home room choice and the teachers who can take each of its subjects
 function renderRoomPlan() {
   const box = document.getElementById('roomPlanList');
   if (!box) return;
@@ -144,7 +130,6 @@ function saveSectionPlan(sec) {
   renderRoomPlan();
   updateScheduleStats();
 }
-// sets a section's home room (it must have enough seats) and saves it
 window.setSectionRoom = function(id, roomCode) {
   const sec = ACADEMIC_SECTIONS.find(s => s.id === id);
   if (!sec || !canManageData()) return;
@@ -167,7 +152,6 @@ window.setSectionTeacher = function(id, subjectCode, email) {
   saveSectionPlan(sec);
 };
 
-// resource readiness evaluation engine
 function evaluateResourceReadiness() {
   const lecRooms = ROOMS.filter(r => r.type === 'Lecture');
   const labRooms = ROOMS.filter(r => r.type === 'CompLab');
@@ -183,7 +167,6 @@ function evaluateResourceReadiness() {
   const tourismSubjects = includedSubjects.filter(s => TOURISM_LAB_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0);
 
   const totalMaxLoad = FACULTY.reduce((sum, f) => sum + facultyMaxUnits(f), 0);
-  // every section takes each of its subjects, so the units needed are counted per section
   const totalRequiredUnits = ACADEMIC_SECTIONS.filter(sec => sec.termId === activeTerm.id)
     .reduce((sum, sec) => sum + includedSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year))
       .reduce((units, s) => units + subjectLoadUnits(s, activeTerm.id), 0), 0);
@@ -198,7 +181,6 @@ function evaluateResourceReadiness() {
   const checks = [];
   const criticalReasons = [];
 
-  // check 1: classroom physical capacity
   if ((typeof ROOMS === 'undefined' ? 0 : ROOMS.length) === 0) {
     checks.push({
       status: 'critical',
@@ -220,7 +202,6 @@ function evaluateResourceReadiness() {
     });
   }
 
-  // check 2: laboratories & specialized rooms
   if (compLabSubjects.length > 0 && labRooms.length === 0) {
     checks.push({
       status: 'critical',
@@ -249,7 +230,6 @@ function evaluateResourceReadiness() {
     });
   }
 
-  // check 3: faculty qualifications & teaching capacity
   if ((typeof FACULTY === 'undefined' ? 0 : FACULTY.length) === 0) {
     checks.push({
       status: 'critical',
@@ -286,7 +266,6 @@ function evaluateResourceReadiness() {
     });
   }
 
-  // check 4: curriculum verification
   if (includedSubjects.length === 0) {
     checks.push({
       status: 'critical',
@@ -324,7 +303,6 @@ function evaluateResourceReadiness() {
   };
 }
 
-// step 6: checks the open term is ready to generate (rooms, teachers, loads, certificates) and lists anything missing
 function renderResourceValidation() {
   const roomTbody = document.getElementById('valRoomTableBody');
   const facTbody = document.getElementById('valFacultyTableBody');
@@ -344,7 +322,6 @@ function renderResourceValidation() {
   const elFac = document.getElementById('valFacultyCapacity');
   if (elFac) elFac.textContent = `${readiness.totalMaxLoad} Units Max (${formatUnits(totalCurrentLoad)} Assigned)`;
 
-  // the lines under each total, counted from the actual rooms and teachers
   const lectureCaps = ROOMS.filter(r => r.type === 'Lecture').map(r => r.cap);
   const elLecDetail = document.getElementById('valLecRoomsDetail');
   if (elLecDetail) {
@@ -363,7 +340,6 @@ function renderResourceValidation() {
   const elFacDetail = document.getElementById('valFacultyDetail');
   if (elFacDetail) elFacDetail.textContent = `${FACULTY.length} Active Teaching Faculty`;
 
-  // populate room table
   if (roomTbody && typeof ROOMS !== 'undefined') {
     roomTbody.innerHTML = ROOMS.map(r => `
       <tr>
@@ -375,7 +351,6 @@ function renderResourceValidation() {
     `).join('');
   }
 
-  // populate faculty table
   if (facTbody && typeof FACULTY !== 'undefined') {
     facTbody.innerHTML = FACULTY.map(f => {
       const units = facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, getActiveAcademicContext().activeTerm.id);
@@ -392,7 +367,6 @@ function renderResourceValidation() {
     }).join('');
   }
 
-  // render checklist
   if (checkContainer) {
     checkContainer.innerHTML = readiness.checks.map(c => `
       <div class="readiness-item">
@@ -421,7 +395,6 @@ function renderResourceValidation() {
     }
   }
 
-  // strictly block next step on critical errors
   if (btnStep5) {
     btnStep5.disabled = readiness.hasCritical;
     btnStep5.style.opacity = readiness.hasCritical ? '0.5' : '1';
@@ -436,6 +409,5 @@ function renderResourceValidation() {
     };
   }
 
-  // also update stepper locked indicators
   updateStepLocks();
 }

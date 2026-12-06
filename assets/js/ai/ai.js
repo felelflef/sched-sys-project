@@ -1,19 +1,5 @@
-// AI SCHEDULE & SPACE OPTIMIZATION CONTROLLER (Google Gemini API)
-// strictly restricted to STI college classroom scheduling operations
-
 let isAiLoading = false;
 
-function escapeAiHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
-// main controller execution
 async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   if (isAiLoading) return;
 
@@ -77,7 +63,6 @@ async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   }
 }
 
-// markdown parser & formatter
 function renderAiMarkdown(text) {
   const container = document.getElementById('aiResultsContainer');
   if (!container) return;
@@ -103,14 +88,12 @@ function renderAiMarkdown(text) {
       continue;
     }
 
-    trimmed = escapeAiHtml(trimmed);
+    trimmed = escapeHtml(trimmed);
 
-    // inline formatting: bold, italic, code
     trimmed = trimmed.replace(/\*\*(.*?)\*\*/g, '<strong style="color:var(--text-primary); font-weight:700;">$1</strong>');
     trimmed = trimmed.replace(/\*(.*?)\*/g, '<em>$1</em>');
     trimmed = trimmed.replace(/`([^`]+)`/g, '<code style="background:#F1F3F9; padding:2px 6px; border-radius:4px; font-size:0.857rem; font-family:monospace;">$1</code>');
 
-    // headers
     if (/^###\s+/.test(trimmed)) {
       closeList();
       const content = trimmed.replace(/^###\s+/, '');
@@ -130,7 +113,6 @@ function renderAiMarkdown(text) {
       continue;
     }
 
-    // bullet list
     const bulletMatch = trimmed.match(/^[\*\-]\s+(.*)$/);
     if (bulletMatch) {
       if (!inList || listType !== 'ul') {
@@ -143,7 +125,6 @@ function renderAiMarkdown(text) {
       continue;
     }
 
-    // numbered list
     const numMatch = trimmed.match(/^(\d+)[\.\)]\s+(.*)$/);
     if (numMatch) {
       if (!inList || listType !== 'ol') {
@@ -156,7 +137,6 @@ function renderAiMarkdown(text) {
       continue;
     }
 
-    // regular paragraph
     closeList();
     output.push(`<p style="margin:8px 0; line-height:1.6; color:var(--text-secondary); font-size:0.964rem;">${trimmed}</p>`);
   }
@@ -165,7 +145,6 @@ function renderAiMarkdown(text) {
   container.innerHTML = output.join('\n');
 }
 
-// shows an error box in the ai panel
 function renderAiError(message) {
   const container = document.getElementById('aiResultsContainer');
   if (!container) return;
@@ -175,13 +154,12 @@ function renderAiError(message) {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:20px; height:20px; flex-shrink:0; margin-top:2px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <div style="flex:1;">
         <div style="font-weight:700; font-size:1rem; margin-bottom:4px;">AI Request Notice</div>
-        <div style="font-size:0.929rem; line-height:1.45;">${escapeAiHtml(message)}</div>
+        <div style="font-size:0.929rem; line-height:1.45;">${escapeHtml(message)}</div>
       </div>
     </div>
   `;
 }
 
-// copies the ai answer to the clipboard
 function copyAiResponse() {
   const container = document.getElementById('aiResultsContainer');
   if (!container) return;
@@ -207,10 +185,7 @@ function handleAiPromptSubmit(e) {
   runAiAnalysis('custom_query', query);
 }
 
-// bind handlers to global window object
-
 document.addEventListener('DOMContentLoaded', () => {
-  // earlier versions could keep a Gemini key in the browser; the server's key is used now
   try { localStorage.removeItem('sti_gemini_api_key'); } catch (e) {}
   const form = document.getElementById('aiPromptForm');
   if (form) {
@@ -218,7 +193,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
-// side panel on master schedule and view schedule
 function setAiPanelOpen(open) {
   const panel = document.getElementById('aiPanel');
   const toggle = document.getElementById('aiPanelToggle');
@@ -239,14 +213,9 @@ function toggleAiPanel() {
   setAiPanelOpen(!!(panel && panel.hidden));
 }
 
-function closeAiPanel() {
-  setAiPanelOpen(false);
-}
-
-// Esc closes the panel, unless a dialog opened above it is taking the key
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const panel = document.getElementById('aiPanel');
   if (!panel || panel.hidden || document.querySelector('.confirm-dialog-overlay')) return;
-  closeAiPanel();
+  setAiPanelOpen(false);
 });

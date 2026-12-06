@@ -1,8 +1,3 @@
-// schedule overview
-// teacher loads, room use and missing hours for the active term.
-
-// a room's school day is 7:00 AM to 5:00 PM, monday to saturday: 10 hours a day, 60 a week (classes generate places
-// until 7:00 PM count as use too)
 const ROOM_DAY_HOURS = (NORMAL_DAY_END_MINUTE - NORMAL_DAY_START_MINUTE) / 60;
 const ROOM_WEEKLY_HOURS = ROOM_DAY_HOURS * 6;
 
@@ -14,24 +9,19 @@ function reportTable(headings, rows, emptyMessage) {
   </table></div>`;
 }
 
-// classroom utilization: hours each room is occupied against the hours it is available
-// a room in use should hold 48 to 60 class hours a week (ROOM_WEEK_TARGET_HOURS, the same target generate aims for)
 let utilizationTypeFilter = 'All';
-let utilizationDay = DAYS.includes(DAYS[new Date().getDay() - 1]) ? DAYS[new Date().getDay() - 1] : DAYS[0]; // today, or monday on sundays
-let utilizationMonth = '';   // 'YYYY-MM'; empty picks this month when the term runs in it, otherwise the term's first month
+let utilizationDay = DAYS.includes(DAYS[new Date().getDay() - 1]) ? DAYS[new Date().getDay() - 1] : DAYS[0];
+let utilizationMonth = '';
 
 window.setUtilizationMonth = function(month) {
   utilizationMonth = month;
   renderUtilizationCard();
 };
 
-// 'YYYY-MM-DD' of a date, in the school's own calendar days
 function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// the class days of a term (monday to saturday, from its start date to its end date), each with its weekday. days
-// between terms (breaks) belong to no term, so they are left out of the month and year figures.
 function termClassDays(term) {
   if (!term || !term.startDate || !term.endDate) return [];
   const days = [];
@@ -43,8 +33,6 @@ function termClassDays(term) {
   return days;
 }
 
-// room-hours used and available on each class day of the given terms, for the given rooms. A term's weekly timetable
-// repeats every week of the term; terms running at the same time add up on the days they share.
 function utilizationByDate(terms, roomCodes) {
   const byDate = {};
   terms.forEach(term => {
@@ -58,7 +46,6 @@ function utilizationByDate(terms, roomCodes) {
   return byDate;
 }
 
-// totals of a list of class days: hours used, hours available, %, and how many class days
 function utilizationTotals(entries) {
   const used = entries.reduce((sum, e) => sum + e.used, 0) / 60;
   const available = entries.reduce((sum, e) => sum + e.available, 0) / 60;
@@ -75,14 +62,12 @@ window.setUtilizationDay = function(day) {
   renderUtilizationCard();
 };
 
-// "7:00 – 10:00 AM" or "11:30 AM – 1:00 PM"
 function utilizationTimeRange(startMin, endMin) {
   const start = formatTime12(minutesToTime(startMin));
   const end = formatTime12(minutesToTime(endMin));
   return start.slice(-2) === end.slice(-2) ? `${start.slice(0, -3)} – ${end}` : `${start} – ${end}`;
 }
 
-// a room's classes on one day, joined into the stretches it is occupied (back-to-back classes become one stretch)
 function occupiedStretches(dayClasses) {
   const stretches = [];
   dayClasses.map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)])
@@ -95,7 +80,6 @@ function occupiedStretches(dayClasses) {
   return stretches;
 }
 
-// draws room use for the chosen room type: hours each room is used against hours it is open, by day, week, month and year
 function renderUtilizationCard() {
   const box = document.getElementById('utilizationCard');
   if (!box) return;
@@ -108,7 +92,6 @@ function renderUtilizationCard() {
 
   const rooms = shown.map(room => {
     const hours = shownClasses.filter(c => c.room === room.code).reduce((sum, c) => sum + classMinutes(c), 0) / 60;
-    // rounded so the flags agree with the percentage shown beside each bar
     return { code: room.code, type: room.type, hours, percent: Math.round(hours / ROOM_WEEKLY_HOURS * 100) };
   }).sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code));
 
@@ -129,7 +112,6 @@ function renderUtilizationCard() {
   const hrs = h => h.toLocaleString('en-US', { maximumFractionDigits: 1 });
   const barWidth = p => `${Math.min(100, Math.max(0, p)).toFixed(1)}%`;
 
-  // day, week, month and school year: the weekly timetable repeated over the term's real class days
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const termByDate = Object.values(utilizationByDate([activeTerm], shownCodes));
   const months = [...new Set(termByDate.map(e => e.month))].sort();
@@ -160,8 +142,6 @@ function renderUtilizationCard() {
     <button type="button" class="btn btn-sm ${t === utilizationTypeFilter ? 'btn-primary' : 'btn-outline'}" aria-pressed="${t === utilizationTypeFilter}"
       data-type="${escapeHtml(t)}" onclick="setUtilizationTypeFilter(this.dataset.type)">${escapeHtml(t === 'All' ? 'All Rooms' : t)}</button>`).join('');
 
-  // generate fills as few rooms as the classes need and leaves the rest free, so the rooms in use are the headline;
-  // the share of all rooms counts the free ones too
   const inUseHours = inUse.reduce((sum, r) => sum + r.hours, 0);
   const inUseAverage = inUse.length ? inUseHours / (inUse.length * ROOM_WEEKLY_HOURS) * 100 : 0;
   const tiles = [
@@ -172,7 +152,6 @@ function renderUtilizationCard() {
     [belowTarget, `Rooms in use under ${minRoomHours} hrs`]
   ];
 
-  // each day column is also the button that picks the day for the room lists below it
   const dayColumns = days.map(d => `
     <button type="button" class="util-day${d.day === utilizationDay ? ' is-selected' : ''}" aria-pressed="${d.day === utilizationDay}"
       data-day="${escapeHtml(d.day)}" onclick="setUtilizationDay(this.dataset.day)"
@@ -182,7 +161,6 @@ function renderUtilizationCard() {
       <span class="util-day-label">${escapeHtml(d.day)}</span>
     </button>`).join('');
 
-  // the picked day: rooms with classes (hours and the stretches they are occupied) and rooms vacant all day
   const dayRooms = shown.map(room => {
     const stretches = occupiedStretches(shownClasses.filter(c => c.room === room.code && c.day === utilizationDay));
     return { code: room.code, type: room.type, stretches, hours: stretches.reduce((sum, [s, e]) => sum + e - s, 0) / 60 };
@@ -238,7 +216,6 @@ function renderUtilizationCard() {
     </div>`;
 }
 
-// draws the schedule overview page: summary numbers and the tabs for teacher loads, room use and missing hours
 function renderScheduleReports() {
   const root = document.getElementById('reportsContent');
   if (!root) return;
@@ -268,8 +245,6 @@ function renderScheduleReports() {
       .filter(p => p.scheduledMinutes < p.requiredMinutes)
       .map(p => ({ section: section.code, subject: p.subject, label: p.label, required: p.requiredMinutes / 60, scheduled: p.scheduledMinutes / 60 })));
   const overLimit = loads.filter(l => l.units > l.max + 0.001);
-  // counted as generate's results count them: teachers with classes this term who are below their minimum.
-  // teachers with no classes at all are shown as "No classes" in teacher loads instead.
   const noClasses = l => l.classes === 0 && l.units <= 0.001;
   const underMin = loads.filter(l => !noClasses(l) && l.classes > 0 && l.units < l.min - 0.001);
 
@@ -283,7 +258,6 @@ function renderScheduleReports() {
     : noClasses(l) ? '<span class="badge">No classes</span>'
     : l.units < l.min - 0.001 ? '<span class="badge badge-warning">Under min</span>' : '<span class="badge badge-success">Within range</span>';
 
-  // the four sections are tabs, so only one shows at a time; the last one opened is remembered in this browser
   const tabs = [
     ['utilization', 'Utilization'],
     ['missing', `Missing Hours${missing.length ? ` (${missing.length})` : ''}`],
@@ -316,14 +290,12 @@ function renderScheduleReports() {
   renderUtilizationCard();
 }
 
-// which schedule overview tab is open (a per-browser convenience; it falls back to utilization)
 let reportsTab = 'utilization';
-try { reportsTab = localStorage.getItem('sti_reports_tab') || 'utilization'; } catch (e) { /* storage blocked */ }
+try { reportsTab = localStorage.getItem('sti_reports_tab') || 'utilization'; } catch (e) { }
 
-// switches the overview tab and remembers it for next time
 window.setReportsTab = function(key) {
   reportsTab = key;
-  try { localStorage.setItem('sti_reports_tab', key); } catch (e) { /* kept for this visit only */ }
+  try { localStorage.setItem('sti_reports_tab', key); } catch (e) { }
   document.querySelectorAll('#reportsContent .report-tab').forEach(tab => {
     const active = tab.dataset.tab === key;
     tab.classList.toggle('is-active', active);

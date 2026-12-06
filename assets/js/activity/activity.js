@@ -1,7 +1,3 @@
-// module — activity log
-// who changed what, and when. the server records each successful save;
-// this page lists them newest first.
-
 const ACTIVITY_PAGE_SIZE = 100;
 const ACTIVITY_CATEGORY_STYLES = {
   Schedule: 'background:#DBEAFE; color:#1E40AF;',
@@ -12,8 +8,6 @@ const ACTIVITY_CATEGORY_STYLES = {
 };
 
 let activityRows = [];
-// how far the viewer's clock is from the server's (ms). "5 min ago" is measured on the server's clock, so a computer set
-// to the wrong time or time zone (for example Philippine time under a US time zone) can't make a change look hours old.
 let activityClockOffset = 0;
 let activityHasMore = false;
 let activityLoading = false;
@@ -23,10 +17,8 @@ function activityMessageRow(message) {
   return `<tr><td colspan="4" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">${escapeHtml(message)}</td></tr>`;
 }
 
-// where a change was made, read from its type and sentence (the log keeps only those): { label, page, step, section }
 function activityTrail(row) {
   const text = String(row.summary || '');
-  // a section named in the sentence ("section CS101M", "for CS101M in …"), matched against the real section codes
   const words = new Set(text.split(/[^A-Za-z0-9-]+/));
   const section = (ACADEMIC_SECTIONS.find(s => words.has(s.code)) || {}).code || '';
   switch (row.category) {
@@ -44,21 +36,18 @@ function activityTrail(row) {
       return { label: 'Open Faculty Profiles', page: 'faculty' };
     case 'Accounts':
     case 'Sign-in':
-      // only the academic Head/Admin can open user management
       return CURRENT_USER && CURRENT_USER.role === 'admin' ? { label: 'Open User Management', page: 'users' } : null;
     default:
       return null;
   }
 }
 
-// opens the page (and schedule step) where a logged change was made
 window.openActivityTrail = function(index) {
   const trail = activityTrail(activityRows[index] || {});
   if (!trail) return;
   switchPage(trail.page);
   if (trail.page !== 'schedule') return;
   goToScheduleStep(trail.step);
-  // show the named section when it is in the term on screen; otherwise the timetable stays as it was
   const { activeTerm } = getActiveAcademicContext();
   if (trail.section && ACADEMIC_SECTIONS.some(s => s.code === trail.section && (!activeTerm || s.termId === activeTerm.id))) {
     if (typeof setGridMode === 'function') setGridMode('section');
@@ -69,7 +58,6 @@ window.openActivityTrail = function(index) {
   }
 };
 
-// "Nov 13, 2026, 2:05 PM PHT" with "5 min ago" under it; always Philippine time (UTC+8, same as singapore), whatever the viewer's computer is set to
 function activityTimeHtml(seconds) {
   const when = new Date(Number(seconds) * 1000);
   const minutes = Math.round((Date.now() + activityClockOffset - when.getTime()) / 60000);
@@ -81,7 +69,6 @@ function activityTimeHtml(seconds) {
   return `<div style="font-weight:600;">${escapeHtml(full)}</div><div style="font-size:0.857rem; color:var(--text-secondary);">${ago}</div>`;
 }
 
-// the type badge; a link to where the change was made when the viewer can open that page
 function activityTypeBadge(row, index) {
   const style = `${ACTIVITY_CATEGORY_STYLES[row.category] || ''} font-size:0.857rem; font-weight:700; white-space:nowrap;`;
   const trail = activityTrail(row);
@@ -90,7 +77,6 @@ function activityTypeBadge(row, index) {
     title="${escapeHtml(trail.label)}" aria-label="${escapeHtml(row.category)}: ${escapeHtml(trail.label)}">${escapeHtml(row.category)} <span aria-hidden="true">›</span></button>`;
 }
 
-// draws the activity log rows loaded from api/activity.php, or a message when there are none
 function renderActivityTable() {
   const body = document.getElementById('activityTableBody');
   if (!body) return;
@@ -112,7 +98,6 @@ function renderActivityTable() {
   if (more) more.style.display = activityHasMore ? 'inline-flex' : 'none';
 }
 
-// reset: start again from the newest change; otherwise load the next older page
 async function loadActivityLog(reset = true) {
   const body = document.getElementById('activityTableBody');
   if (!body) return;
@@ -138,7 +123,6 @@ async function loadActivityLog(reset = true) {
     const res = await fetch(`api/activity.php?${params}`, { headers: { Accept: 'application/json' } });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.success) throw new Error(data.message || 'The activity log could not be loaded.');
-    // every reply carries the server's time in its Date header
     const serverNow = Date.parse(res.headers.get('Date') || '');
     if (!Number.isNaN(serverNow)) activityClockOffset = serverNow - Date.now();
     activityRows = activityRows.concat(data.data || []);

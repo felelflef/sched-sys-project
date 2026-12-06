@@ -1,5 +1,3 @@
-// module 5 — user management & accounts (admin only)
-
 function renderUserTable() {
   const tbody = document.getElementById('userTableBody');
   if (!tbody) return;
@@ -7,7 +5,6 @@ function renderUserTable() {
 
   const isAdmin = CURRENT_USER && CURRENT_USER.role === 'admin';
 
-  // control add account button visibility - admin only
   const addAccBtn = document.getElementById('btnAddAccount');
   if (addAccBtn) {
     addAccBtn.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -31,7 +28,6 @@ function renderUserTable() {
     if (isSelf) {
       actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
     } else if (isAdmin) {
-      // faculty and program heads are edited in faculty profiles; edit here is only for accounts without a teaching profile
       actionCellHtml = `
         <div style="display:inline-flex; gap:4px; align-items:center;">
           ${matchingFac ? '' : `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>`}
@@ -69,7 +65,6 @@ function showAddUserError(msg) {
   }
 }
 
-// opens the add account form (admin only)
 window.openAddUserModal = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators can provision accounts.');
@@ -88,7 +83,6 @@ window.openAddUserModal = function() {
   document.getElementById('newUserRole').value = 'faculty';
   document.getElementById('newUserLevel').value = 'tertiary';
   updateNewUserRoleFields();
-  // emailing is offered once the server says it is set up; until then the admin types a password as before
   const sendBox = document.getElementById('newUserSendEmail');
   const sendNote = document.getElementById('newUserSendEmailNote');
   sendBox.checked = false;
@@ -106,9 +100,7 @@ window.openAddUserModal = function() {
   document.getElementById('addUserModal').style.display = 'flex';
 };
 
-// whether the server can email new accounts their sign-in details (MAIL_* in .env). asked once per page load.
 let mailReady = null;
-// asks api/users.php (mail_status) if email sending is set up, so new passwords can be emailed
 async function checkMailReady() {
   if (IS_STANDALONE) return false;
   if (mailReady !== null) return mailReady;
@@ -117,19 +109,17 @@ async function checkMailReady() {
     const data = await res.json();
     mailReady = !!(data.success && data.data && data.data.configured);
   } catch (e) {
-    return false; // not remembered, so the next dialog asks again
+    return false;
   }
   return mailReady;
 }
 
-// a typed password is only needed when the sign-in details aren't emailed; the "send to" address only when they are
 window.updateNewUserPasswordField = function() {
   const emailing = document.getElementById('newUserSendEmail').checked;
   document.getElementById('newUserPasswordGroup').style.display = emailing ? 'none' : '';
   document.getElementById('newUserSendToGroup').style.display = emailing ? '' : 'none';
 };
 
-// employment status and department only apply to faculty / teacher accounts
 window.updateNewUserRoleFields = function() {
   const role = document.getElementById('newUserRole').value;
   const isAdmin = role === 'admin';
@@ -151,7 +141,6 @@ window.closeAddUserModal = function() {
 
 let addUserSaving = false;
 
-// creates an account through api/users.php (add): checks name, email and role; the password is emailed or shown once
 window.submitAddUser = async function() {
   const errDiv = document.getElementById('addUserError');
   if (errDiv) errDiv.style.display = 'none';
@@ -177,7 +166,6 @@ window.submitAddUser = async function() {
     return;
   }
 
-  // automatically append @sti.edu if omitted
   if (!email.includes('@')) {
     email = `${email}@sti.edu`;
   } else if (!email.endsWith('@sti.edu')) {
@@ -189,9 +177,7 @@ window.submitAddUser = async function() {
     return;
   }
 
-  // emailed accounts get a temporary password from the server. the blank-password default only applies to the local demo mode.
   const sendEmail = !IS_STANDALONE && document.getElementById('newUserSendEmail').checked;
-  // where the email goes: any address typed in "send to", otherwise the @sti.edu sign-in email
   const sendTo = sendEmail ? document.getElementById('newUserSendTo').value.trim().toLowerCase() : '';
   if (sendTo && (sendTo.length > 100 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(sendTo))) {
     showAddUserError('The "send to" email address doesn\'t look right. Check it, or leave it blank to use the @sti.edu email.');
@@ -217,12 +203,10 @@ window.submitAddUser = async function() {
     'faculty': `${roleName('faculty')} – ${dept}`
   };
 
-  // persist to MySQL database via API
   const parts = name.split(' ');
   const firstName = parts[0];
   const lastName = parts.slice(1).join(' ') || parts[0];
 
-  // the account is only shown once the server has actually saved it
   if (!IS_STANDALONE) {
     if (addUserSaving) return;
     addUserSaving = true;
@@ -256,7 +240,6 @@ window.submitAddUser = async function() {
       showAddUserError(data.message || 'The account could not be created.');
       return;
     }
-    // told once the dialog has closed: the email went out, or the temporary password to pass on another way
     if (sendEmail) {
       addUserEmailNotice = data.email_sent
         ? `Account created. The sign-in details were emailed to ${data.email_sent_to || sendTo || email}. ${name} signs in with ${email} and chooses their own password at the first sign-in.`
@@ -278,10 +261,8 @@ window.submitAddUser = async function() {
   });
 
   const initials = name.split(' ').filter(w => w.length > 1).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
-  // only the offline demo checks passwords in the browser; online, the server holds them
   VALID_USERS[email] = IS_STANDALONE ? { name, role, initials, password } : { name, role, initials };
 
-  // link to faculty profiles if user has an academic teaching role
   if (role === 'faculty' || role === 'program-head') {
     if (!FACULTY.some(f => f.email.toLowerCase() === email.toLowerCase() || f.name.toLowerCase() === name.toLowerCase())) {
       const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
@@ -311,7 +292,6 @@ window.submitAddUser = async function() {
 };
 let addUserEmailNotice = null;
 
-// opens the edit account form (admin only)
 window.openEditUserModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access Denied: Only system administrators are authorized to edit accounts.');
@@ -320,7 +300,6 @@ window.openEditUserModal = function(email) {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
-  // only accounts without a teaching profile come here (faculty and program heads are edited in faculty profiles), so a name is all there is to change
   const targetEmailInput = document.getElementById('editUserTargetEmail');
   if (targetEmailInput) targetEmailInput.value = user.email;
 
@@ -339,8 +318,6 @@ window.closeEditUserModal = function() {
   if (modal) modal.style.display = 'none';
 };
 
-// saves a person's name on their account: the first word is the first name, the rest the last name.
-// extra adds other account fields to the same save.
 function saveUserName(email, name, extra = {}) {
   const nameParts = name.split(' ');
   fetch('api/users.php', {
@@ -356,7 +333,6 @@ function saveUserName(email, name, extra = {}) {
   }).catch(() => {});
 }
 
-// saves account changes through api/users.php (edit_user): name, role and department
 window.submitEditUser = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access Denied: Only system administrators are authorized to edit accounts.');
@@ -380,30 +356,25 @@ window.submitEditUser = function() {
 
   const oldName = user.name;
 
-  // 1. update user in USERS
   user.name = newName;
 
-  // 2. update VALID_USERS cache
   if (VALID_USERS[email.toLowerCase()]) {
     VALID_USERS[email.toLowerCase()].name = newName;
     VALID_USERS[email.toLowerCase()].initials = nameInitials(newName);
   }
 
-  // 3. update MASTER_SCHEDULE_DATA if name changed
   if (oldName !== newName && typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
     MASTER_SCHEDULE_DATA.forEach(c => {
       if (c.instructor === oldName) c.instructor = newName;
     });
   }
 
-  // 4. update CURRENT_USER if admin edited their own account
   if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === email.toLowerCase()) {
     CURRENT_USER.name = newName;
     const sidebarName = document.querySelector('.sidebar-footer .user-name');
     if (sidebarName) sidebarName.textContent = newName;
   }
 
-  // persist to MySQL via API
   saveUserName(email, newName);
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
@@ -413,10 +384,7 @@ window.submitEditUser = function() {
   if (typeof renderGrid === 'function') renderGrid();
 };
 
-// required: the account signed in with a temporary password and must choose its own; closing the dialog signs out.
-// knownCurrent: the temporary password just typed at sign-in, so it isn't asked for twice (kept only in the field).
 let passwordChangeRequired = false;
-// opens the password window for changing your own password or resetting someone else's
 function showPasswordModal({ title, note, email, askCurrent, required = false, knownCurrent = '' }) {
   passwordChangeRequired = required;
   document.getElementById('passwordModalTitle').textContent = title;
@@ -433,7 +401,6 @@ function showPasswordModal({ title, note, email, askCurrent, required = false, k
   document.getElementById('passwordModal').style.display = 'flex';
 }
 
-// after signing in with a temporary password nothing else can be done (the server refuses it) until a new one is saved
 window.requirePasswordChange = function(knownCurrent = '') {
   if (passwordChangeRequired && document.getElementById('passwordModal').style.display === 'flex') return;
   showPasswordModal({
@@ -453,7 +420,6 @@ window.openChangePasswordModal = function() {
   showPasswordModal({ title: 'Change Password', note: 'Choose a new password for your account.', email: '', askCurrent: true });
 };
 
-// opens the reset password window for an account (admin only)
 window.openResetPasswordModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators are authorized to reset passwords.');
@@ -469,14 +435,12 @@ window.openResetPasswordModal = function(email) {
 window.closePasswordModal = function() {
   document.getElementById('passwordModal').style.display = 'none';
   document.getElementById('currentPasswordInput').value = '';
-  // leaving the required change signs out: the account can't be used with its temporary password
   if (passwordChangeRequired) {
     passwordChangeRequired = false;
     logoutUser();
   }
 };
 
-// saves the password window: change_password for your own, admin_reset_password for someone else's
 window.submitPasswordModal = async function() {
   const errorEl = document.getElementById('passwordError');
   const showError = message => {
@@ -516,7 +480,6 @@ window.submitPasswordModal = async function() {
     passwordChangeRequired = false;
     closePasswordModal();
     alert(data.message);
-    // the account can now be used: load what the sign-in held back
     if (wasRequired) {
       refreshCsrfToken();
       syncUsersFromDB();
@@ -529,7 +492,6 @@ window.submitPasswordModal = async function() {
   }
 };
 
-// opens the remove account window (the main admin account can't be removed)
 window.promptDeleteUser = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators are authorized to remove accounts.');
@@ -542,7 +504,6 @@ window.promptDeleteUser = function(email) {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
-  // deleting an account also deletes its classes, so they must be reassigned first
   const classCount = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name).length;
   if (!IS_STANDALONE && classCount > 0) {
     alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > More > Reassign or Add Faculty > Replace a Teacher.`);
@@ -555,11 +516,8 @@ window.promptDeleteUser = function(email) {
   document.getElementById('deleteUserModal').style.display = 'flex';
 };
 
-window.closeDeleteUserModal = function() {
-  document.getElementById('deleteUserModal').style.display = 'none';
-};
+window.closeDeleteUserModal = () => closeModal('deleteUserModal');
 
-// removes an account through api/users.php (delete_by_email)
 window.confirmDeleteUser = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators are authorized to remove accounts.');
@@ -572,7 +530,6 @@ window.confirmDeleteUser = function() {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   const userName = user ? user.name : null;
 
-  // delete from MySQL database via API
   fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -586,7 +543,6 @@ window.confirmDeleteUser = function() {
   USERS = USERS.filter(u => u.email.toLowerCase() !== email.toLowerCase());
   delete VALID_USERS[email.toLowerCase()];
 
-  // remove corresponding faculty profile and clear any assigned schedule slots
   if (userName) {
     FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== email.toLowerCase() && f.name !== userName);
     if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {

@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="assets/css/layout.css" />
   <link rel="stylesheet" href="assets/css/schedule.css" />
   <link rel="stylesheet" href="assets/css/modules.css" />
-  <!-- kept in the project (not loaded from the internet) so PDF and PNG export work on a school network without internet -->
   <script src="assets/vendor/html2canvas-1.4.1.min.js"></script>
   <script src="assets/vendor/jspdf-4.2.1.umd.min.js" defer></script>
   <script>
@@ -25,10 +24,8 @@
   <div class="app" id="appShell">
     <!-- @include sidebar.html -->
 
-    <!-- main -->
     <div class="main">
 
-      <!-- PAGE HEADING (filled in by core/navigation.js) -->
       <div class="page-heading">
         <div>
           <h2 id="headerTitle">Master Schedule</h2>
@@ -44,7 +41,6 @@
         </div>
       </div>
 
-      <!-- content -->
       <div class="content">
 
         <!-- @include pages/schedule_builder.html -->
@@ -62,12 +58,11 @@
         <!-- @include pages/activity.html -->
 
         <!-- @include pages/users.html -->
-      </div><!-- /content -->
-    </div><!-- /main -->
-  </div><!-- /app -->
+      </div>
+    </div>
+  </div>
 
   <!-- @include ai_panel.html -->
-
 
   <!-- @include dialogs/faculty/departments.html -->
 
@@ -119,8 +114,6 @@
 
   <!-- @include dialogs/setup/section.html -->
 
-  <!-- @include dialogs/setup/split_section.html -->
-
   <!-- @include dialogs/schedule/ai_draft.html -->
 
   <!-- @include dialogs/schedule/confirm_generate.html -->
@@ -131,7 +124,6 @@
 
   <!-- @include dialogs/setup/auto_sections.html -->
 
-  <!-- scripts -->
   <script src="assets/js/core/ui_helpers.js"></script>
   <script src="assets/js/core/table_pager.js"></script>
   <script src="assets/js/core/state.js"></script>
@@ -150,7 +142,6 @@
   <script src="assets/js/schedule/class_forms.js"></script>
   <script src="assets/js/schedule/dragdrop.js"></script>
   <script src="assets/js/schedule/export.js"></script>
-  <script src="assets/js/schedule/init.js"></script>
   <script src="assets/js/schedule/viewer.js"></script>
   <script src="assets/js/schedule/reports.js"></script>
   <script src="assets/js/schedule/recommend.js"></script>

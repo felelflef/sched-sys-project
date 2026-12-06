@@ -1,4 +1,3 @@
-/* active session restoration overrides */
 html.has-active-session #loginPage,
 html.has-active-session .login-page {
   display: none !important;
@@ -8,7 +7,6 @@ html.has-active-session .app {
   display: flex !important;
 }
 
-/* login page */
 .login-page {
   position: fixed;
   inset: 0;
@@ -177,10 +175,8 @@ html.has-active-session .app {
 }
 .login-error.show { display: flex; }
 
-/* layout shell */
 .app { display: flex; height: 100vh; display: none; }
 
-/* sidebar */
 .sidebar {
   width: var(--sidebar-w);
   min-width: var(--sidebar-w);
@@ -257,9 +253,7 @@ html.has-active-session .app {
 .sidebar-footer .user-name { font-size: 0.893rem; font-weight: 600; color: var(--text-primary); }
 .sidebar-footer .user-role { font-size: 0.857rem; color: var(--text-secondary); }
 
-/* main area */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-
 
 .btn {
   display: inline-flex; align-items: center; gap: 7px;
@@ -296,7 +290,6 @@ html.has-active-session .app {
 }
 .btn-icon:hover { border-color: var(--accent-primary); color: var(--accent-primary); }
 
-/* content area */
 .content {
   flex: 1;
   overflow-y: auto;
@@ -306,7 +299,6 @@ html.has-active-session .app {
 .content::-webkit-scrollbar-track { background: transparent; }
 .content::-webkit-scrollbar-thumb { background: var(--border-subtle); border-radius: 3px; }
 
-/* CARDS (antigravity elevation) */
 .card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
@@ -337,11 +329,9 @@ html.has-active-session .app {
 }
 .card-body { padding: 20px 22px; }
 
-/* module pages */
 .module-page { display: none; }
 .module-page.active { display: block; }
 
-/* stat cards row */
 .stats-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

@@ -1,9 +1,3 @@
-// publishing (master schedule)
-// editors change a term's live timetable; faculty see only the copy the academic Head/Admin last published. the toolbar
-// says whether the open term has changes faculty can't see yet. publish shows what will change and can email the
-// teachers whose classes changed; discard puts the live timetable back to the published copy.
-// a term has unpublished changes while its schedule version is past the version it was published at.
-
 function termPublication(termId) {
   return SCHEDULE_PUBLICATIONS.find(p => Number(p.term_id) === termId) || null;
 }
@@ -13,9 +7,7 @@ function hasUnpublishedChanges(term) {
   return publication ? (term.scheduleVersion || 0) > Number(publication.published_version) : activeTermClasses().length > 0;
 }
 
-// "Dec 3, 10:56 AM"
 function publishedAtLabel(publication) {
-  // PostgreSQL sends "2026-12-03 23:26:21.5+08"; Date needs "T" and a "+08:00" offset
   const when = new Date(String(publication.published_at).replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'));
   return isNaN(when) ? String(publication.published_at) : when.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
@@ -24,7 +16,6 @@ function canPublish() {
   return !IS_STANDALONE && !!CURRENT_USER && CURRENT_USER.role === 'admin';
 }
 
-// the status chip and publish button above the timetable (editors only; faculty only ever see the published copy)
 function updatePublishStatus() {
   const chip = document.getElementById('publishStatus');
   const btn = document.getElementById('btnPublish');
@@ -47,7 +38,6 @@ function updatePublishStatus() {
   btn.disabled = !draft;
 }
 
-// opens the publish window: asks the server what changed since the last publish and which teachers' timetables change
 window.openPublishModal = async function() {
   if (!canPublish()) return;
   const { activeTerm } = getActiveAcademicContext();
@@ -67,38 +57,44 @@ window.openPublishModal = async function() {
 
   let data;
   try {
+    await flushScheduleSave();
     const res = await fetch(`api/schedules.php?action=publish_preview&term_id=${activeTerm.id}`, { headers: { 'Accept': 'application/json' } });
-    data = (await res.json()).data;
+    if (res.ok) data = (await res.json()).data;
   } catch (e) {
     data = null;
   }
-  if (!data) {
-    summary.textContent = 'Couldn\'t check the changes. You can still publish.';
-  } else {
-    const count = (n, word) => `${n} ${word}${n === 1 ? '' : (word.endsWith('s') ? 'es' : 's')}`;
-    summary.textContent = data.neverPublished
-      ? `This is the first publish: faculty will see all ${count(data.classes, 'class')} of this term.`
-      : `Since the last publish (${publishedAtLabel(publication)}): ${count(data.added, 'class')} added or moved in, ${count(data.removed, 'class')} removed or moved out.`;
-    teachers.innerHTML = data.teachers.length
-      ? `<p class="section-caption" style="margin-top:12px;">Timetables that change (${data.teachers.length})</p><p class="text-hint-m0">${data.teachers.map(escapeHtml).join(', ')}</p>`
-      : '';
-    notify.disabled = !data.mailConfigured || data.teachers.length === 0;
-    notify.checked = !notify.disabled;
-    document.getElementById('publishNotifyLabel').textContent = !data.mailConfigured
-      ? 'Email the teachers whose classes changed (email is not set up on this server)'
-      : `Email the ${count(data.teachers.length, 'teacher')} whose classes changed`;
+  if (!Array.isArray(data?.issues)) {
+    summary.textContent = 'Couldn\'t check the timetable. Close this dialog and try again.';
+    return;
   }
+  if (data.issues.length) {
+    summary.textContent = 'Complete these timetable requirements before publishing.';
+    const more = data.issues.length - 5;
+    teachers.innerHTML = `<ul>${data.issues.slice(0, 5).map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
+      + (more > 0 ? `<p>${more} more ${more === 1 ? 'requirement' : 'requirements'} to complete. See the timetable for details.</p>` : '');
+    return;
+  }
+  const count = (n, word) => `${n} ${word}${n === 1 ? '' : (word.endsWith('s') ? 'es' : 's')}`;
+  summary.textContent = data.neverPublished
+    ? `This is the first publish: faculty will see all ${count(data.classes, 'class')} of this term.`
+    : `Since the last publish (${publishedAtLabel(publication)}): ${count(data.added, 'class')} added or moved in, ${count(data.removed, 'class')} removed or moved out.`;
+  teachers.innerHTML = data.teachers.length
+    ? `<p class="section-caption" style="margin-top:12px;">Timetables that change (${data.teachers.length})</p><p class="text-hint-m0">${data.teachers.map(escapeHtml).join(', ')}</p>`
+    : '';
+  notify.disabled = !data.mailConfigured || data.teachers.length === 0;
+  notify.checked = !notify.disabled;
+  document.getElementById('publishNotifyLabel').textContent = !data.mailConfigured
+    ? 'Email the teachers whose classes changed (email is not set up on this server)'
+    : `Email the ${count(data.teachers.length, 'teacher')} whose classes changed`;
   document.getElementById('btnConfirmPublish').disabled = false;
 };
 
-window.closePublishModal = function() {
-  document.getElementById('publishModal').style.display = 'none';
-};
+window.closePublishModal = () => closeModal('publishModal');
 
-// publishes the open term: api/schedules.php copies the timetable into schedule_publications so faculty see it, and can email the teachers
 window.confirmPublish = async function() {
   const { activeTerm } = getActiveAcademicContext();
   const btn = document.getElementById('btnConfirmPublish');
+  if (btn.disabled) return;
   btn.disabled = true;
   let body = {};
   let ok = false;
@@ -127,7 +123,6 @@ window.confirmPublish = async function() {
   alert(`${termLabelFor(activeTerm.id)} is published. Faculty now see its ${d.classes} classes.${emailed}${failed}`);
 };
 
-// throws away every change since the last publish by putting the published copy back as the live timetable
 window.discardUnpublished = async function() {
   const { activeTerm } = getActiveAcademicContext();
   const publication = termPublication(activeTerm.id);

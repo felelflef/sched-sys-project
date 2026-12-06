@@ -1,21 +1,10 @@
 <?php
-// one-time setup of a new, empty PostgreSQL database (Aiven) for the scheduling system.
-// creates every table (sql/schema_pg.sql), the seven subject areas with an FCC certificate each, and the
-// system administrator account you sign in with. nothing is deleted or replaced, so running it again is safe:
-// tables and an existing admin account are left as they are.
-// run it from your own terminal (it refuses to run from a web request):
-// php -d extension=pdo_pgsql tools/setup_pg.php
-// connection: the same variables the live site uses (DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS, DB_SSL,
-// optional DB_SSL_CA), read from the environment or from a .env file in the project folder.
-// admin account: ADMIN_PASSWORD (required: 8 to 72 characters with a letter and a number), and optionally
-// ADMIN_EMAIL (default admin@sti.edu), ADMIN_FIRST_NAME and ADMIN_LAST_NAME (default system administrator).
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
 $projectDir = dirname(__DIR__);
 
-// connection
 $env = [];
 if (is_file("{$projectDir}/.env")) {
     foreach (file("{$projectDir}/.env", FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
@@ -35,12 +24,10 @@ if ($host === '') {
     exit(1);
 }
 
-// the admin account, checked before anything is changed
 $adminEmail = strtolower(trim($cfg('ADMIN_EMAIL', 'admin@sti.edu')));
 $adminFirst = trim($cfg('ADMIN_FIRST_NAME', 'System'));
 $adminLast = trim($cfg('ADMIN_LAST_NAME', 'Administrator'));
 $adminPassword = $cfg('ADMIN_PASSWORD');
-// the same rules the app uses for passwords (passwordProblem in includes/functions.php)
 $problem = match (true) {
     strlen($adminPassword) < 8 => 'ADMIN_PASSWORD is not set or shorter than 8 characters.',
     strlen($adminPassword) > 72 => 'ADMIN_PASSWORD must be 72 characters or fewer.',
@@ -77,7 +64,6 @@ if (trim((string)fgets(STDIN)) !== 'SETUP') {
     exit(0);
 }
 
-// tables, subject areas and the admin account, in one transaction
 $db->beginTransaction();
 try {
     $db->exec((string)file_get_contents("{$projectDir}/sql/schema_pg.sql"));
@@ -85,8 +71,6 @@ try {
         ON CONFLICT (email) DO NOTHING");
     $addAdmin->execute([$adminFirst, $adminLast, $adminEmail, password_hash($adminPassword, PASSWORD_DEFAULT)]);
     $adminAdded = $addAdmin->rowCount() === 1;
-    // the database is the shared data from the start, so the app shows it (empty) instead of offering
-    // to publish the demo data a browser keeps locally
     $db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('state_published', '1') ON CONFLICT DO NOTHING");
     $db->commit();
 } catch (Throwable $e) {

@@ -1,5 +1,3 @@
-// central application state & catalog data
-
 const VALID_USERS = {
   'admin@sti.edu':   { name: 'System Administrator', role: 'admin',         initials: 'SA' },
   'acah@sti.edu':    { name: 'Prof. IT Instructor',  role: 'faculty',       initials: 'IT' },
@@ -7,7 +5,6 @@ const VALID_USERS = {
   'faculty@sti.edu': { name: 'Faculty Member',       role: 'faculty',       initials: 'FM' },
 };
 
-// the three roles as people see them, everywhere in the app. the saved values (admin, program-head, faculty) never change.
 const ROLE_NAMES = { admin: 'Academic Head/Admin', 'program-head': 'Program Head/Assistant Principal', faculty: 'Faculty' };
 function roleName(role) {
   return ROLE_NAMES[role] || role || 'User';
@@ -16,7 +13,6 @@ function roleName(role) {
 let CURRENT_USER = null;
 
 let ROOMS = [
-  // floor 1 (4 computer labs, 3 lecture rooms, 1 culinary kitchen lab)
   { code: 'CL-101', floor: '1F', type: 'CompLab', cap: 35, name: 'Computer Laboratory 1' },
   { code: 'CL-102', floor: '1F', type: 'CompLab', cap: 35, name: 'Computer Laboratory 2' },
   { code: 'CL-103', floor: '1F', type: 'CompLab', cap: 40, name: 'Computer Laboratory 3' },
@@ -26,7 +22,6 @@ let ROOMS = [
   { code: 'LR-103', floor: '1F', type: 'Lecture', cap: 40, name: 'Lecture Room 103' },
   { code: 'Kitchen Lab', floor: '1F', type: 'Special', cap: 40, name: 'Culinary Arts Kitchen Lab' },
 
-  // floor 2 (6 lecture rooms)
   { code: 'LR-201', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 201' },
   { code: 'LR-202', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 202' },
   { code: 'LR-203', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 203' },
@@ -34,7 +29,6 @@ let ROOMS = [
   { code: 'LR-205', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 205' },
   { code: 'LR-206', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 206' },
 
-  // floor 3 (6 lecture rooms, 1 tourism lab)
   { code: 'LR-301', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 301' },
   { code: 'LR-302', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 302' },
   { code: 'LR-303', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 303' },
@@ -151,24 +145,19 @@ let FACULTY = [
   { name: 'Coach PE Instructor', email: 'pe@sti.edu', dept: 'PE & NSTP', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [7], bg: '#4B5563' }
 ];
 
-// FCC certificates: each covers one or more subject areas. A holder may teach every catalog subject in those areas,
-// or, when the certificate lists chosen subjects (codes in capitals), only those of them.
 let FCC_CERTIFICATES = DEPARTMENTS.map((dept, i) => ({ id: i + 1, name: `FCC - ${dept}`, areas: [dept], subjects: [] }));
 
-// whether a certificate covers a subject that is in the given area (the same rule as loadQualifications on the server)
 function certificateCovers(cert, subjectCode, area) {
   if (!area || !(cert.areas || []).includes(area)) return false;
   const chosen = cert.subjects || [];
   return chosen.length === 0 || chosen.includes((subjectCode || '').trim().toUpperCase());
 }
 
-// "IT / Computing" or "IT / Computing · 3 subjects"
 function certificateScopeLabel(cert) {
   const chosen = cert.subjects || [];
   return (cert.areas || []).join(', ') + (chosen.length ? ` · ${chosen.length} subject${chosen.length === 1 ? '' : 's'}` : '');
 }
 
-// the subject area (department) of a subject, from the subject catalog
 function subjectArea(subjectCode) {
   const target = (subjectCode || '').trim().toUpperCase();
   const subj = SUBJECTS.find(s => (s.code || '').trim().toUpperCase() === target);
@@ -180,51 +169,15 @@ function facultyCertificates(fac, certs = FCC_CERTIFICATES) {
   return certs.filter(c => held.includes(c.id));
 }
 
-// the certificate that lets this teacher teach the subject, if any
 function coveringCertificate(fac, subjectCode, certs = FCC_CERTIFICATES) {
   const area = subjectArea(subjectCode);
   return area ? facultyCertificates(fac, certs).find(c => certificateCovers(c, subjectCode, area)) || null : null;
 }
 
-// a teacher may teach a subject when one of their FCC certificates covers it
 function isFacultyQualified(fac, subjectCode, certs = FCC_CERTIFICATES) {
   return !!coveringCertificate(fac, subjectCode, certs);
 }
 
-// teachers saved in this browser may still have single-subject main qualifications. those become the FCC
-// certificates for the subjects' areas, creating "FCC - {area}" when needed; a subject missing from the
-// catalog joins it under the teacher's department first. returns true when something changed.
-function convertMainQualsToCertificates(fac) {
-  const codes = [...new Set([...(fac.mainQuals || []), ...(fac.sideQuals || []), ...(fac.quals || [])]
-    .map(q => String(q).trim().toUpperCase()).filter(Boolean))];
-  const hadList = 'mainQuals' in fac || 'sideQuals' in fac || 'quals' in fac;
-  delete fac.mainQuals;
-  delete fac.sideQuals;
-  delete fac.quals;
-  if (codes.length === 0) return hadList;
-  fac.certificates = Array.isArray(fac.certificates) ? fac.certificates : [];
-  codes.forEach(code => {
-    let area = subjectArea(code);
-    if (!area && DEPARTMENTS.includes(fac.dept)) {
-      const curriculum = (typeof CURRICULUM_SUBJECTS !== 'undefined' ? CURRICULUM_SUBJECTS : []).find(s => (s.code || '').toUpperCase() === code);
-      SUBJECTS.push({ code, title: curriculum ? curriculum.name : code, dept: fac.dept, units: curriculum ? curriculum.units : 3 });
-      area = fac.dept;
-    }
-    if (!area) return;
-    let cert = FCC_CERTIFICATES.find(c => c.areas.length === 1 && c.areas[0] === area);
-    if (!cert) {
-      cert = { id: Math.max(0, ...FCC_CERTIFICATES.map(c => c.id)) + 1, name: `FCC - ${area}`.slice(0, 60), areas: [area] };
-      FCC_CERTIFICATES.push(cert);
-    }
-    if (!fac.certificates.includes(cert.id)) fac.certificates.push(cert.id);
-  });
-  return true;
-}
-
-// teaching load is counted in units, with a minimum and a maximum per teacher. defaults: full-time 24 to 30 units,
-// part-time 15 to 24 units; both can be changed in the teacher's profile.
-// the school's default loads in units, a school setting (Faculty Profiles > Default Loads). A teacher's own
-// minimum and maximum, when saved, take precedence; these fill in for new teachers and any not set.
 const DEFAULT_LOAD_UNITS = { 'Full-time': { min: 24, max: 30 }, 'Part-time': { min: 15, max: 24 } };
 function setDefaultLoadUnits(loads) {
   ['Full-time', 'Part-time'].forEach(status => {
@@ -243,23 +196,18 @@ function facultyMaxUnits(fac) {
   return Number(fac?.maxLoad) > 0 ? Number(fac.maxLoad) : defaultLoadUnits(fac?.status).max;
 }
 
-// lecture and lab parts of a subject. units split into lecture units and lab units; by default a lecture unit
-// meets 1 hour a week and a lab unit 3 hours, so 2 lecture + 1 lab units is 2 + 3 = 5 hours. the hours can be
-// changed for subjects that differ. lecture hours meet in a lecture room and lab hours in a lab.
 const LAB_HOURS_PER_UNIT = 3;
 function subjectLabUnits(subj) {
   const units = Number(subj?.units) || 0;
   if (subj && subj.labUnits !== undefined && subj.labUnits !== null && subj.labUnits !== '') {
     return Math.min(Math.max(Number(subj.labUnits) || 0, 0), units);
   }
-  // subjects saved before the split only have hours
   if (!(Number(subj?.labHours) > 0)) return 0;
   return Math.min(units, Math.max(units - Math.round(Number(subj.lecHours) || 0), 1));
 }
 function subjectLecUnits(subj) {
   return Math.max((Number(subj?.units) || 0) - subjectLabUnits(subj), 0);
 }
-// weekly minutes of each part
 function subjectPartMinutes(subj) {
   const lec = Number(subj?.lecHours) || 0;
   const lab = Number(subj?.labHours) || 0;
@@ -271,20 +219,13 @@ function subjectParts(subj) {
   const minutes = subjectPartMinutes(subj);
   return ['lec', 'lab'].filter(part => minutes[part] > 0).map(part => ({ part, minutes: minutes[part] }));
 }
-// computer labs, except HRS and HTCUA use the culinary rooms (kitchen, bar) and BSTM and HTTO the tourism lab;
-// a school without a tourism lab holds tourism labs in its computer labs
 function isLabRoomFor(room, program) {
   if (!room) return false;
-  // a specialized room counts for its own kind of lab only, so the tourism lab never hosts cookery and the reverse
   if (KITCHEN_PROGRAMS.includes(program)) return /kitchen/i.test(room.code) || (room.type === 'Special' && !/tourism/i.test(room.code));
   if (TOURISM_LAB_PROGRAMS.includes(program)) return /tourism/i.test(room.code) || (room.type === 'CompLab' && !ROOMS.some(r => /tourism/i.test(r.code)));
   return room.type === 'CompLab';
 }
-// the kind of room a class meets in, which sets its timetable colour and the type named on it: a lecture room, a
-// computer lab, or a specialized lab (the kitchen, bar, tourism lab and other special rooms). A room not in the list
-// counts as a lecture room.
 const ROOM_KIND_LABELS = { lecture: 'Lecture room', lab: 'Computer lab', special: 'Specialized lab' };
-// the short form a timetable block has room for, beside the course code
 const ROOM_KIND_SHORT = { lecture: 'Lecture', lab: 'Lab', special: 'Special lab' };
 function roomKindOf(roomCode) {
   const room = ROOMS.find(r => r.code === roomCode);
@@ -293,17 +234,14 @@ function roomKindOf(roomCode) {
   if (room.type === 'Special' || /kitchen|tourism|\bbar\b/i.test(room.code)) return 'special';
   return 'lecture';
 }
-// a class in a lab counts toward the lab hours, any other class toward the lecture hours
 function classPart(cls, subj, program) {
   const room = ROOMS.find(r => r.code === cls.room);
   return subjectPartMinutes(subj).lab > 0 && isLabRoomFor(room, program) ? 'lab' : 'lec';
 }
-// "ITE 101 lab" for a subject with both parts, otherwise just the code
 function subjectPartLabel(subj, part) {
   return subjectParts(subj).length > 1 ? `${subj.code} ${part === 'lab' ? 'lab' : 'lecture'}` : subj.code;
 }
 
-// a section's adviser is saved as the teacher's account email; older sections may hold their name
 function sectionAdviser(sec) {
   const saved = String(sec?.adviser || '').trim();
   if (!saved) return null;
@@ -314,12 +252,10 @@ function sectionAdviserName(sec) {
   return fac ? fac.name : '';
 }
 
-// the page a role opens on: faculty don't use master schedule, so they start on view schedule
 function homePageForRole(role) {
   return role === 'faculty' ? 'viewer' : 'schedule';
 }
 
-// the academic Head/Admin and program Heads/Assistant principals manage scheduling data. only the academic Head/Admin manages user accounts.
 function canManageData() {
   return !!(CURRENT_USER && (CURRENT_USER.role === 'admin' || CURRENT_USER.role === 'program-head'));
 }
@@ -348,37 +284,28 @@ const MODULE_TITLES = {
   activity: { title: 'Activity Log', sub: 'Who changed what, and when' },
 };
 
-// ACADEMIC SCHEDULING LIFECYCLE STATE (STEPS 1 – 6)
+let ACTIVE_SCHEDULE_STEP = 7;
+let SCHEDULE_SNAPSHOTS = [];
+let SCHEDULE_PUBLICATIONS = [];
 
-let ACTIVE_SCHEDULE_STEP = 7; // default to step 7 (timetable & master schedule)
-let SCHEDULE_SNAPSHOTS = []; // terms that have an earlier schedule to undo back to
-let SCHEDULE_PUBLICATIONS = []; // each term's last publish: { term_id, published_version, published_at, published_by }
-
-// 1. school years
 let SCHOOL_YEARS = [
   { id: 1, yearCode: 'AY 2026-2027', isActive: true,  created: '2026-06-01' },
   { id: 2, yearCode: 'AY 2027-2028', isActive: false, created: '2026-10-15' }
 ];
 
-// each term is college (tertiary) or senior high school, so a school year holds both kinds of terms.
-// STI's programs: college programs use years 1-4 (HRS is a 2-year program); SHS strands use grades 11-12.
 const LEVEL_PROGRAMS = { tertiary: ['BSCS', 'BSIT', 'BSTM', 'HRS'], shs: ['HTCUA', 'HTTO', 'ASSH', 'B&E', 'ICT-SCPT'] };
 const LEVEL_YEARS = { tertiary: [1, 2, 3, 4], shs: [11, 12] };
 const PROGRAM_YEARS = { HRS: [1, 2] };
-// the years a program offers within its level
 function yearsForProgram(program, level) {
   return PROGRAM_YEARS[program] || LEVEL_YEARS[level] || LEVEL_YEARS.tertiary;
 }
-// sections and subjects saved under a program STI no longer offers
 function isRetiredProgram(program) {
   return !Object.values(LEVEL_PROGRAMS).some(list => list.includes(program));
 }
-// programs whose lab hours use the kitchen lab or the tourism lab instead of a computer lab
 const KITCHEN_PROGRAMS = ['HRS', 'HTCUA'];
 const TOURISM_LAB_PROGRAMS = ['BSTM', 'HTTO'];
 const LEVEL_NAMES = { tertiary: 'College', shs: 'Senior High School' };
 
-// a term's level is saved on the term; data saved in this browser before that kept it on the school year
 function schoolLevelOfTerm(term) {
   const level = term && (term.level || (SCHOOL_YEARS.find(y => y.id === term.yearId) || {}).level);
   return level === 'shs' ? 'shs' : 'tertiary';
@@ -386,11 +313,9 @@ function schoolLevelOfTerm(term) {
 function termSchoolLevel(termId) {
   return schoolLevelOfTerm(SCHOOL_TERMS.find(t => t.id === termId));
 }
-// the level of the active term, which the program and year dropdowns follow
 function activeSchoolLevel() {
   return schoolLevelOfTerm(typeof getActiveAcademicContext === 'function' ? getActiveAcademicContext().activeTerm : SCHOOL_TERMS.find(t => t.isActive));
 }
-// a teacher teaches college (tertiary), senior high school, or both (mixed). profiles without one teach college.
 const TEACHING_LEVEL_NAMES = { tertiary: 'Tertiary', shs: 'SHS', mixed: 'Mixed (SHS and Tertiary)' };
 function facultyTeachingLevel(fac) {
   return fac && TEACHING_LEVEL_NAMES[fac.teachingLevel] ? fac.teachingLevel : 'tertiary';
@@ -399,32 +324,26 @@ function facultyTeachesLevel(fac, level) {
   const teaches = facultyTeachingLevel(fac);
   return teaches === 'mixed' || teaches === level;
 }
-// the school level of a section's classes, from its term
 function sectionSchoolLevel(sectionCode) {
   const { activeTerm } = getActiveAcademicContext();
   const sec = ACADEMIC_SECTIONS.find(s => s.code === sectionCode && s.termId === activeTerm.id) || ACADEMIC_SECTIONS.find(s => s.code === sectionCode);
   return sec ? termSchoolLevel(sec.termId) : activeSchoolLevel();
 }
 
-// "Year 2" for college, "Grade 11" for SHS
 function yearLevelLabel(year) {
   const n = Number(year);
   return n >= 11 ? `Grade ${n}` : `Year ${n}`;
 }
-// "2nd Year" or "Grade 11", for dropdowns
 function yearLevelOptionLabel(year) {
   const n = Number(year);
   return n >= 11 ? `Grade ${n}` : `${n}${['st', 'nd', 'rd'][n - 1] || 'th'} Year`;
 }
-// a school year's terms in calendar order
 function termsOfYear(yearId) {
   return SCHOOL_TERMS.filter(t => t.yearId === yearId)
     .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')) || a.id - b.id);
 }
 
-// 2. school terms
 let SCHOOL_TERMS = [
-  // AY 2026-2027
   { id: 1, yearId: 1, termName: '1st Sem', level: 'tertiary', startDate: '2026-08-17', endDate: '2026-12-18', status: 'active', isActive: true },
   { id: 2, yearId: 1, termName: '2nd Sem', level: 'tertiary', startDate: '2027-01-11', endDate: '2027-05-28', status: 'draft',  isActive: false },
   { id: 3, yearId: 1, termName: 'Summer', level: 'tertiary',  startDate: '2027-06-07', endDate: '2027-07-23', status: 'draft',  isActive: false },
@@ -432,7 +351,6 @@ let SCHOOL_TERMS = [
   { id: 8, yearId: 1, termName: '2nd Term', level: 'shs', startDate: '2026-11-23', endDate: '2027-02-26', status: 'draft', isActive: false },
   { id: 9, yearId: 1, termName: '3rd Term', level: 'shs', startDate: '2027-03-08', endDate: '2027-05-28', status: 'draft', isActive: false },
   { id: 13, yearId: 1, termName: 'Summer', level: 'shs', startDate: '2027-06-07', endDate: '2027-07-23', status: 'draft', isActive: false },
-  // AY 2027-2028
   { id: 4, yearId: 2, termName: '1st Sem', level: 'tertiary', startDate: '2027-08-16', endDate: '2027-12-17', status: 'draft',  isActive: false },
   { id: 5, yearId: 2, termName: '2nd Sem', level: 'tertiary', startDate: '2028-01-10', endDate: '2028-05-26', status: 'draft',  isActive: false },
   { id: 6, yearId: 2, termName: 'Summer', level: 'tertiary',  startDate: '2028-06-05', endDate: '2028-07-21', status: 'draft',  isActive: false },
@@ -442,9 +360,7 @@ let SCHOOL_TERMS = [
   { id: 14, yearId: 2, termName: 'Summer', level: 'shs', startDate: '2028-06-05', endDate: '2028-07-21', status: 'draft', isActive: false }
 ];
 
-// 3. curriculum subjects (term subjects)
 let CURRICULUM_SUBJECTS = [
-  // 1st sem (term 1)
   { id: 1, termId: 1, termName: "1st Sem", code: "COMP 101", name: "Introduction to Computing", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 2, termId: 1, termName: "1st Sem", code: "COMP 102", name: "Computer Programming 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 3, termId: 1, termName: "1st Sem", code: "GE 1", name: "Understanding the Self", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
@@ -466,7 +382,6 @@ let CURRICULUM_SUBJECTS = [
   { id: 19, termId: 1, termName: "1st Sem", code: "HRS 101", name: "Cookery", units: 3, labUnits: 2, lecHours: 1.0, labHours: 6.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 20, termId: 1, termName: "1st Sem", code: "HRS 102", name: "Food and Beverage Services", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 21, termId: 1, termName: "1st Sem", code: "GE 5", name: "Purposive Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  // 2nd sem (term 2)
   { id: 22, termId: 2, termName: "2nd Sem", code: "COMP 103", name: "Computer Programming 2", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 23, termId: 2, termName: "2nd Sem", code: "GE 2", name: "Readings in Philippine History", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 24, termId: 2, termName: "2nd Sem", code: "PATHFIT 2", name: "Exercise-based Fitness Activities", units: 2, labUnits: 0, lecHours: 2.0, labHours: 0.0, type: "pe", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
@@ -477,10 +392,8 @@ let CURRICULUM_SUBJECTS = [
   { id: 29, termId: 2, termName: "2nd Sem", code: "THC 105", name: "Micro Perspective of Tourism and Hospitality", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 30, termId: 2, termName: "2nd Sem", code: "TPC 102", name: "Sustainable Tourism", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
   { id: 31, termId: 2, termName: "2nd Sem", code: "HRS 103", name: "Bread and Pastry Production", units: 3, labUnits: 2, lecHours: 1.0, labHours: 6.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  // summer (term 3)
   { id: 32, termId: 3, termName: "Summer", code: "IT 106", name: "Integrative Programming and Technologies", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
   { id: 33, termId: 3, termName: "Summer", code: "CS 103", name: "Object-Oriented Programming", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  // 1st term (term 7)
   { id: 34, termId: 7, termName: "1st Term", code: "MAWD 101", name: "Computer Programming (Java) 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
   { id: 35, termId: 7, termName: "1st Term", code: "SHS 101", name: "Effective Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
   { id: 36, termId: 7, termName: "1st Term", code: "SHS 102", name: "General Mathematics", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
@@ -491,8 +404,6 @@ let CURRICULUM_SUBJECTS = [
   { id: 41, termId: 7, termName: "1st Term", code: "SHS 101", name: "Effective Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HTTO", year: 11, curriculum: '2024 Revised', isIncluded: true }
 ];
 
-// 4. saved subject sets: reusable subject lists kept in the subject catalog and loaded into a term in step 3.
-// the demo starts with one set per term.
 function subjectSetItem(s) {
   return { code: s.code, name: s.name, units: s.units, labUnits: subjectLabUnits(s), lecHours: s.lecHours, labHours: s.labHours, type: s.type, program: s.program, year: Number(s.year) };
 }
@@ -501,9 +412,7 @@ let SUBJECT_SETS = SCHOOL_TERMS.map(term => {
   return { id: term.id, name: `${term.termName}${year ? ` ${year.yearCode}` : ''}`, items: CURRICULUM_SUBJECTS.filter(s => s.termId === term.id).map(subjectSetItem) };
 }).filter(set => set.items.length > 0);
 
-// 5. academic sections
 let ACADEMIC_SECTIONS = [
-  // college: 1st sem AY 2026-2027 (term 1) and AY 2027-2028 (term 4); SHS: 1st term AY 2026-2027 (term 7)
   { id: 1, termId: 1, code: "IT101M", name: "BSIT 1A", program: "BSIT", year: 1, studentCount: 38, shift: 'AM' },
   { id: 2, termId: 1, code: "IT102M", name: "BSIT 1B", program: "BSIT", year: 1, studentCount: 36, shift: 'AM' },
   { id: 3, termId: 1, code: "IT201M", name: "BSIT 2A", program: "BSIT", year: 2, studentCount: 35, shift: 'AM' },
@@ -521,17 +430,9 @@ let ACADEMIC_SECTIONS = [
   { id: 15, termId: 7, code: "HTTO11-A", name: "HTTO 11A", program: "HTTO", year: 11, studentCount: 30, shift: 'PM' }
 ];
 
-// unassigned classes diagnostics
 let UNASSIGNED_CLASSES = [];
 
-// data saved in this browser before STI's current programs used other subject areas. once, the old areas are
-// renamed (as the server does), PE and NSTP get their own area, every area gets a certificate, and the standard
-// subjects missing from the saved catalog are added.
-const AREA_RENAMES = { 'IT / CS': 'IT / Computing', 'IT': 'IT / Computing', 'Engineering': 'IT / Computing', 'Hospitality': 'Hospitality & Culinary', 'Business Admin': 'Business & Entrepreneurship' };
-const STANDARD_AREAS = [...DEPARTMENTS];
 const STANDARD_SUBJECTS = SUBJECTS.map(s => ({ ...s }));
-// catalog subjects are for college, SHS or both. subjects saved before levels existed count as both,
-// except the standard subjects, which keep their usual level.
 const CATALOG_LEVEL_NAMES = { tertiary: 'College', shs: 'SHS', both: 'Both' };
 function catalogLevel(subj) {
   if (subj && CATALOG_LEVEL_NAMES[subj.level]) return subj.level;

@@ -1,15 +1,10 @@
-// module 4 — edit faculty profile, available days and hours
-
 const AVAILABILITY_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-// part-time hours must sit inside the school day (the server checks the same) and last at least an hour
 const AVAILABILITY_EARLIEST = '06:30';
 const AVAILABILITY_LATEST = '19:00';
 
-// draws the availability picker: days and one from-to time range
 function renderAvailabilityPicker(prefix, status, days = [], shifts = []) {
   const option = (group, value, text, checked) =>
     `<label class="availability-option"><input type="checkbox" data-group="${prefix}-${group}" value="${value}" ${checked ? 'checked' : ''} /> ${text}</label>`;
-  // saved hours open as one range; shifts saved before ranges existed (AM, midshift, PM) open as their hours
   const windows = shifts.map(availabilityWindow).filter(Boolean);
   const from = windows.length ? minutesToTime(Math.min(...windows.map(w => w[0]))) : '';
   const to = windows.length ? minutesToTime(Math.max(...windows.map(w => w[1]))) : '';
@@ -35,21 +30,17 @@ function readAvailabilityPicker(prefix) {
   const checked = group => [...document.querySelectorAll(`input[data-group="${prefix}-${group}"]:checked`)].map(i => i.value);
   const from = (document.getElementById(`${prefix}AvailFrom`) || {}).value || '';
   const to = (document.getElementById(`${prefix}AvailTo`) || {}).value || '';
-  // saved as one range, such as "13:00-17:00"
   return { days: checked('day'), shifts: from && to ? [`${from}-${to}`] : [], from, to };
 }
 
-// returns an error message, or null if this availability can be saved for the teacher
 function availabilityFormProblem(name, status, picked) {
   if (status !== 'Part-time') return null;
   if (!picked.days.length || !picked.from || !picked.to) return 'Choose at least one day and the available hours (From and To) for a part-time teacher.';
   if (picked.from < AVAILABILITY_EARLIEST || picked.to > AVAILABILITY_LATEST) return 'Available hours must be between 6:30 AM and 7:00 PM.';
   if (timeToMinutes(picked.to) - timeToMinutes(picked.from) < 60) return 'The available hours must end at least 1 hour after they start.';
-  // classes outside the new availability are handled by facultyChangeImpact, which asks before unscheduling them
   return null;
 }
 
-// opens the edit faculty profile window filled with the teacher's details
 window.openChangeFacultyDeptModal = function(identifier) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
@@ -80,11 +71,8 @@ window.openChangeFacultyDeptModal = function(identifier) {
   document.getElementById('changeFacultyDeptModal').style.display = 'flex';
 };
 
-window.closeChangeFacultyDeptModal = function() {
-  document.getElementById('changeFacultyDeptModal').style.display = 'none';
-};
+window.closeChangeFacultyDeptModal = () => closeModal('changeFacultyDeptModal');
 
-// saves the faculty profile: department, status, load, level, availability and certificates; asks first if classes would be lost
 window.submitChangeFacultyDept = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
@@ -144,7 +132,6 @@ window.submitChangeFacultyDept = async function() {
 
   const oldName = fac.name;
 
-  // 1. update faculty profile
   fac.name = newName;
   if (newDept) fac.dept = newDept;
   fac.status = newStatus;
@@ -159,22 +146,17 @@ window.submitChangeFacultyDept = async function() {
   saveFacultyQualifications(fac, qualRemoval.removeClasses);
   saveFacultyAvailability(fac);
 
-  // 2. update registered account in USERS list
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (user) {
     user.name = newName;
     user.employmentType = newStatus;
   }
 
-  // 3. update VALID_USERS cache
   if (VALID_USERS[email.toLowerCase()]) {
     VALID_USERS[email.toLowerCase()].name = newName;
     VALID_USERS[email.toLowerCase()].initials = nameInitials(newName);
   }
 
-  // 4. update assigned timetable slots if name changed
-
-  // a renamed teacher keeps their classes
   if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
     MASTER_SCHEDULE_DATA.forEach(c => {
       if (c.instructor === oldName) {
@@ -184,7 +166,6 @@ window.submitChangeFacultyDept = async function() {
     queueScheduleSave();
   }
 
-  // 5. update CURRENT_USER if admin edited their own account
   if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === email.toLowerCase()) {
     CURRENT_USER.name = newName;
     CURRENT_USER.initials = nameInitials(newName);
@@ -194,7 +175,6 @@ window.submitChangeFacultyDept = async function() {
     if (sidebarAvatar) sidebarAvatar.textContent = CURRENT_USER.initials;
   }
 
-  // 6. persist name and subject_role to MySQL via API
   saveUserName(email, newName, { subject_role: newDept });
 
   closeChangeFacultyDeptModal();

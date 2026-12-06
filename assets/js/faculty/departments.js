@@ -1,6 +1,3 @@
-// module 4 — department management
-
-// department management functions
 window.openDeptModal = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage departments.');
@@ -11,11 +8,8 @@ window.openDeptModal = function() {
   document.getElementById('deptModal').style.display = 'flex';
 };
 
-window.closeDeptModal = function() {
-  document.getElementById('deptModal').style.display = 'none';
-};
+window.closeDeptModal = () => closeModal('deptModal');
 
-// draws the department list with how many teachers are in each
 function renderDeptList() {
   const container = document.getElementById('deptListContainer');
   if (!container) return;
@@ -37,7 +31,6 @@ function renderDeptList() {
   });
 }
 
-// adds a department and saves the list with save_departments
 window.addDepartment = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add departments.');
@@ -60,15 +53,18 @@ window.addDepartment = function() {
   }
   DEPARTMENTS.push(name);
   input.value = '';
+  saveDepartmentsAndRefresh();
+};
+
+function saveDepartmentsAndRefresh() {
   saveStateToStorage();
   saveDepartmentsToServer();
   renderDeptList();
   renderDeptFilterOptions();
   renderFacultyCards();
   renderSubjectDeptFilterOptions();
-};
+}
 
-// removes a department; the server moves its subjects, teachers and certificate areas to the first department left
 window.deleteDepartment = function(idx) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove departments.');
@@ -91,11 +87,6 @@ window.deleteDepartment = function(idx) {
   FCC_CERTIFICATES.forEach(c => {
     c.areas = [...new Set(c.areas.map(a => a === target ? fallback : a))];
   });
-  saveStateToStorage();
-  saveDepartmentsToServer();
-  renderDeptList();
-  renderDeptFilterOptions();
-  renderFacultyCards();
-  renderSubjectDeptFilterOptions();
+  saveDepartmentsAndRefresh();
   renderSubjectTable();
 };

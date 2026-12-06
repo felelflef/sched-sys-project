@@ -1,13 +1,8 @@
-// master schedule: shared state, helpers and step navigation
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// global repositories and runtime trackers
 let MASTER_SCHEDULE_DATA = [];
 let currentSelectedSection = '';
 
-// helpers: time parsing & formatting
 function timeToMinutes(timeStr) {
   if (!timeStr) return 0;
   const parts = timeStr.split(':');
@@ -40,12 +35,10 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-// encodes a value for use as an argument inside an inline onclick attribute
 function jsArg(value) {
   return escapeHtml(JSON.stringify(String(value ?? '')));
 }
 
-// form checks matching includes/functions.php. each returns an error message, or null if valid.
 const INPUT_RULES = {
   name: (label, v) => /^\p{L}[\p{L}\p{M} .'\-]*$/u.test(v) ? null : `${label} can only contain letters, spaces, periods, apostrophes and hyphens.`,
   code: (label, v) => /^[A-Za-z0-9][A-Za-z0-9 \-]*$/.test(v) ? null : `${label} can only contain letters, numbers, spaces and hyphens.`,
@@ -69,7 +62,6 @@ const INPUT_RULES = {
     if (v.length > 72) return 'Password must be 72 characters or fewer.';
     return /[A-Za-z]/.test(v) && /\d/.test(v) ? null : 'Password must include at least one letter and one number.';
   },
-  // full names are stored as a first word and the remainder, each up to 50 characters
   fullName: v => {
     const [first, ...rest] = v.split(/\s+/);
     if (first.length > 50 || rest.join(' ').length > 50) return 'First and last name must each be 50 characters or fewer.';
@@ -77,13 +69,8 @@ const INPUT_RULES = {
   }
 };
 
-// step navigation controller
-
 let isScheduleInitialized = false;
 
-// each person picks the term they work on, kept in their browser, so a college registrar and an SHS coordinator
-// can each work on their own term. the school's current term (set for everyone in step 2) is the default, and
-// the server keeps using it for its own checks. everything that says "active term" in the app means this one.
 let viewingTermId = (() => { try { return Number(localStorage.getItem('sti_viewing_term')) || null; } catch (e) { return null; } })();
 function setViewingTerm(termId) {
   viewingTermId = termId || null;
@@ -102,7 +89,6 @@ function getActiveAcademicContext() {
   return getSchoolCurrentContext();
 }
 
-// the school's current year and term, as set for everyone
 function getSchoolCurrentContext() {
   const activeSy = (typeof SCHOOL_YEARS !== 'undefined' ? SCHOOL_YEARS.find(y => y.isActive) : null)
     || (typeof SCHOOL_YEARS !== 'undefined' && SCHOOL_YEARS.length > 0 ? SCHOOL_YEARS[0] : { id: 1, yearCode: 'AY 2026-2027' });
@@ -110,7 +96,6 @@ function getSchoolCurrentContext() {
   const terms = (typeof SCHOOL_TERMS !== 'undefined') ? termsOfYear(activeSy.id) : [];
   let activeTerm = terms.find(t => t.isActive);
 
-  // with no active term, the year's earliest term becomes active
   if (!activeTerm && terms.length > 0) {
     activeTerm = terms[0];
     activeTerm.isActive = true;
@@ -123,8 +108,6 @@ function getSchoolCurrentContext() {
   return { activeSy, activeTerm };
 }
 
-// steps: 1 school year, 2 school term, 3 load subjects, 4 create sections, 5 rooms & teachers,
-// 6 validate resources, 7 timetable. returns the first unfinished setup step, or null when all are done.
 function firstIncompleteStep() {
   if (!SCHOOL_YEARS.length) return { step: 1, reason: 'Add a school year.' };
   const { activeSy } = getActiveAcademicContext();
@@ -144,8 +127,6 @@ function firstIncompleteStep() {
   return null;
 }
 
-// why a step can't be opened yet, or '' when it can. sections need steps 1-3; rooms & teachers needs sections;
-// the timetable needs no critical shortages. the stepper greys these steps out and refuses clicks on them.
 function stepLockReason(step) {
   if (step === 4 || step === 5) {
     const incomplete = firstIncompleteStep();
@@ -155,7 +136,6 @@ function stepLockReason(step) {
   return '';
 }
 
-// locks steps 4, 5 and 7 until the steps they need are done, and shows why on hover
 function updateStepLocks() {
   [4, 5, 7].forEach(step => {
     const btn = document.getElementById(`stepBtn-${step}`);
@@ -171,7 +151,6 @@ function updateStepLocks() {
   });
 }
 
-// a click on a step in the stepper bar: a locked step says why and stays closed
 window.clickScheduleStep = function(stepNumber) {
   const reason = canEditSchedule() ? stepLockReason(stepNumber) : '';
   if (reason) {
@@ -183,15 +162,12 @@ window.clickScheduleStep = function(stepNumber) {
   goToScheduleStep(stepNumber);
 };
 
-// opens a schedule builder step, unless an earlier step it needs isn't done yet, and draws that step
 function goToScheduleStep(stepNumber) {
   stepNumber = parseInt(stepNumber, 10);
   if (isNaN(stepNumber) || stepNumber < 1 || stepNumber > 7) stepNumber = 7;
   applyScheduleRole();
   if (!canEditSchedule()) stepNumber = 7;
 
-  // gatekeeper: a step opens only once the steps it depends on are done (sections need steps 1-3, rooms &
-  // instructors needs sections). only when the user moves through the steps, never during page startup.
   if (isScheduleInitialized && (stepNumber === 4 || stepNumber === 5)) {
     const incomplete = firstIncompleteStep();
     if (incomplete && incomplete.step < stepNumber) {
@@ -209,11 +185,9 @@ function goToScheduleStep(stepNumber) {
   }
   ACTIVE_SCHEDULE_STEP = stepNumber;
 
-  // a step only shows as done when it really is finished
   const incompleteStep = firstIncompleteStep();
   const isStepDone = i => i < stepNumber && !(incompleteStep && incompleteStep.step <= i);
 
-  // update stepper bar indicators
   for (let i = 1; i <= 7; i++) {
     const btn = document.getElementById(`stepBtn-${i}`);
     const num = document.getElementById(`stepNum-${i}`);
@@ -232,7 +206,6 @@ function goToScheduleStep(stepNumber) {
 
   updateStepLocks();
 
-  // on a screen too narrow for all seven steps, the bar scrolls sideways so the current step is in view
   const activeBtn = document.getElementById(`stepBtn-${stepNumber}`);
   const bar = activeBtn && activeBtn.parentElement;
   if (bar && bar.scrollWidth > bar.clientWidth) {
@@ -242,7 +215,6 @@ function goToScheduleStep(stepNumber) {
     }
   }
 
-  // update active panel
   for (let i = 1; i <= 7; i++) {
     const panel = document.getElementById(`stepPanel-${i}`);
     if (panel) {
@@ -250,7 +222,6 @@ function goToScheduleStep(stepNumber) {
     }
   }
 
-  // render step content
   if (stepNumber === 1) renderSchoolYearTable();
   if (stepNumber === 2) renderSchoolTermTable();
   if (stepNumber === 3) {
