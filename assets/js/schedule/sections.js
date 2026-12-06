@@ -1,6 +1,3 @@
-// step 4: create sections
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
 function renderSectionsTable() {
   const tbody = document.getElementById('sectionsTableBody');
   if (!tbody) return;
@@ -14,7 +11,6 @@ function renderSectionsTable() {
   }
 
   tbody.innerHTML = termSections.map(sec => {
-    // count attached included curriculum subjects
     const attachedCount = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.program === sec.program && s.year === sec.year && s.termId === activeTerm.id).length;
 
     return `
@@ -31,7 +27,6 @@ function renderSectionsTable() {
         <td style="text-align:right;">
           <div style="display:inline-flex; gap:6px;">
             <button class="btn btn-outline btn-sm" onclick="openEditSectionModal(${sec.id})">Edit</button>
-            <button class="btn btn-outline btn-sm" onclick="openSplitSectionModal(${sec.id})">Split</button>
             <button class="btn btn-danger btn-sm" onclick="deleteSectionItem(${sec.id})">Delete</button>
           </div>
         </td>
@@ -40,16 +35,18 @@ function renderSectionsTable() {
   }).join('');
 }
 
-// SHS sections read like STEM11-A; college sections keep the IT701M pattern. the server builds the same codes.
-function sectionCodeFor(prog, yr, index) {
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-  // codes allow only letters, numbers, spaces and hyphens: BSIT -> IT, HRS -> HRS, ICT-SCPT -> ICT-SCPT, B&E -> BE
-  const prefix = prog.startsWith('BS') ? prog.substring(2) : prog.replace(/[^A-Za-z0-9-]/g, '');
-  if (Number(yr) >= 11) return `${prefix}${yr}-${letters[index] || index + 1}`;
-  return `${prefix}${yr}0${index + 1}M`;
+function addLocalSection(section) {
+  const id = ACADEMIC_SECTIONS.length ? Math.max(...ACADEMIC_SECTIONS.map(s => s.id)) + 1 : 1;
+  ACADEMIC_SECTIONS.push({ id, ...section });
 }
 
-// the year dropdown next to a program dropdown lists only the years that program offers (HRS: years 1-2)
+function sectionCodeFor(prog, yr, index) {
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+  const prefix = prog.startsWith('BS') ? prog.substring(2) : prog.replace(/[^A-Za-z0-9-]/g, '');
+  if (Number(yr) >= 11) return `${prefix}${yr}-${letters[index] || index + 1}`;
+  return `${prefix}${yr}${String(index + 1).padStart(2, '0')}A`;
+}
+
 function refreshYearsForProgram(programId, yearId) {
   const program = document.getElementById(programId)?.value;
   const select = document.getElementById(yearId);
@@ -68,10 +65,7 @@ function openAutoGenerateSectionsModal() {
   }
 }
 
-function closeAutoGenerateSectionsModal() {
-  const modal = document.getElementById('autoGenerateSectionsModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeAutoGenerateSectionsModal() { closeModal('autoGenerateSectionsModal'); }
 
 function toggleAutoGenModeUI() {
   const isProj = document.getElementById('autoGenModeProj')?.checked;
@@ -82,7 +76,6 @@ function toggleAutoGenModeUI() {
   calculateAutoGenPreview();
 }
 
-// shows how many sections the auto-create form would make with the chosen program, year and mode
 function calculateAutoGenPreview() {
   const label = document.getElementById('autoGenPreviewLabel');
   if (!label) return;
@@ -109,7 +102,6 @@ function calculateAutoGenPreview() {
   label.textContent = `Preview: Will generate ${secCount} section${secCount > 1 ? 's' : ''} (~${stuPerSec} students each) for ${progLabel} (${yrLabel}).`;
 }
 
-// auto-create sections: makes sections per program and year (from projected students or a set count), optionally adds their subjects, and saves them
 async function submitAutoGenerateSections() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const progVal = document.getElementById('autoGenProgram')?.value || 'all';
@@ -146,7 +138,6 @@ async function submitAutoGenerateSections() {
 
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-  // existing sections get the new student count, so check their rooms first
   const resetCodes = targetProgs.flatMap(prog => targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).flatMap(yr =>
     Array.from({ length: countPerGroup }, (_, i) => sectionCodeFor(prog, yr, i))));
   const resetSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && resetCodes.includes(s.code));
@@ -166,22 +157,12 @@ async function submitAutoGenerateSections() {
         const code = sectionCodeFor(prog, yr, i);
         const name = `${prog} ${yr}${letter}`;
 
-        let existing = ACADEMIC_SECTIONS.find(s => s.code === code && s.termId === activeTerm.id);
+        let existing = ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === code.toUpperCase() && s.termId === activeTerm.id);
         if (existing) {
           existing.studentCount = studentsPerSec;
           existing.name = name;
         } else {
-          const newId = ACADEMIC_SECTIONS.length ? Math.max(...ACADEMIC_SECTIONS.map(s => s.id)) + 1 : 1;
-          ACADEMIC_SECTIONS.push({
-            id: newId,
-            termId: activeTerm.id,
-            code,
-            name,
-            program: prog,
-            year: yr,
-            studentCount: studentsPerSec,
-        shift: 'AM'
-          });
+          addLocalSection({ termId: activeTerm.id, code, name, program: prog, year: yr, studentCount: studentsPerSec, shift: 'AM' });
           createdCount++;
         }
       }
@@ -189,7 +170,6 @@ async function submitAutoGenerateSections() {
   });
 
   if (attachSubjs) {
-    // ensure curriculum subjects for these programs & years are included
     CURRICULUM_SUBJECTS.forEach(s => {
       if (targetProgs.includes(s.program) && targetYears.includes(s.year)) {
         s.isIncluded = true;
@@ -219,7 +199,6 @@ async function submitAutoGenerateSections() {
   alert(`Academic sections generated (${createdCount} new created, ${ACADEMIC_SECTIONS.length} total sections configured).`);
 }
 
-// opens the section form empty, with the programs and years of the open term's level
 function openAddSectionModal() {
   applySchoolLevelOptions();
   document.getElementById('secModalTitle').textContent = 'Add Academic Section';
@@ -237,7 +216,6 @@ function openAddSectionModal() {
   document.getElementById('sectionModal').style.display = 'flex';
 }
 
-// lecture rooms and labs a section can call home; blank lets the generator choose
 function fillHomeRoomSelect(selected) {
   const sel = document.getElementById('secHomeRoomInput');
   const known = ROOMS.some(r => r.code === selected);
@@ -246,7 +224,6 @@ function fillHomeRoomSelect(selected) {
   sel.value = known ? selected : '';
 }
 
-// teachers set to teach this school year's level (or both levels); blank means no adviser yet
 function fillAdviserSelect(sec) {
   const sel = document.getElementById('secAdviserInput');
   const level = activeSchoolLevel();
@@ -258,7 +235,6 @@ function fillAdviserSelect(sec) {
   sel.value = current && options.includes(current) ? current.email : '';
 }
 
-// the subjects a section takes: its program and year's included subjects in its term (from step 3)
 function sectionSubjects(sec) {
   return CURRICULUM_SUBJECTS.filter(s => s.isIncluded !== false && s.termId === sec.termId && s.program === sec.program && Number(s.year) === Number(sec.year))
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -267,14 +243,12 @@ function subjectHoursText(subj) {
   const { lec, lab } = subjectPartMinutes(subj);
   return lab > 0 && lec > 0 ? `${lec / 60}h lecture + ${lab / 60}h lab` : `${(lec + lab) / 60}h ${lab > 0 ? 'lab' : 'lecture'}`;
 }
-// in the sections table: "6 subjects", opening to the list
 function sectionSubjectsHtml(sec, count) {
   const list = sectionSubjects(sec);
   if (list.length === 0) return '<span style="font-size:0.857rem; color:var(--danger);">None yet: add them in Step 3</span>';
   return `<details class="section-subjects"><summary><span class="badge" style="background:#EFF6FF; color:#1D4ED8;">${count} subject${count === 1 ? '' : 's'}</span></summary>
     <ul>${list.map(s => `<li><strong>${escapeHtml(s.code)}</strong> ${escapeHtml(s.name)} <span>${s.units} units · ${subjectHoursText(s)}</span></li>`).join('')}</ul></details>`;
 }
-// in the section form: the subjects the chosen program and year take
 function renderSectionSubjectsPreview() {
   const box = document.getElementById('secSubjectsPreview');
   if (!box) return;
@@ -291,7 +265,6 @@ function renderSectionSubjectsPreview() {
     : `<p>No subjects are loaded for ${escapeHtml(sec.program)} ${yearLevelLabel(sec.year)} yet. Add them in Step 3.</p>`;
 }
 
-// opens the section form filled with an existing section's details
 function openEditSectionModal(id) {
   applySchoolLevelOptions();
   const sec = ACADEMIC_SECTIONS.find(s => s.id === id);
@@ -311,12 +284,8 @@ function openEditSectionModal(id) {
   document.getElementById('sectionModal').style.display = 'flex';
 }
 
-function closeSectionModal() {
-  const modal = document.getElementById('sectionModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeSectionModal() { closeModal('sectionModal'); }
 
-// saves the section form: checks the code is valid and unused, then adds or updates the section and saves it to the server
 async function submitSectionModal() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const idVal = document.getElementById('secEditId').value;
@@ -361,13 +330,11 @@ async function submitSectionModal() {
   if (idVal) {
     const sec = ACADEMIC_SECTIONS.find(s => s.id === parseInt(idVal, 10));
     if (sec) {
-      // classes that would no longer fit their room or curriculum come off the schedule
       const updated = { ...sec, code, program: prog, year: yr, studentCount: students };
       const broken = MASTER_SCHEDULE_DATA.filter(c => c.section === sec.code && (c.termId || sec.termId) === sec.termId && sectionChangeBreaks(c, updated));
       if (!(await askToUnscheduleBroken(broken, `Change ${sec.code}?`, `With ${students} students in ${prog} ${yearLevelLabel(yr)}, some of ${sec.code}'s classes no longer fit their room or curriculum.`))) return;
       removeClassesAndSave(broken);
 
-      // classes follow the section when its code changes
       if (previousCode !== code) {
         MASTER_SCHEDULE_DATA.forEach(c => {
           if (c.section === previousCode && (!c.termId || c.termId === sec.termId)) c.section = code;
@@ -384,19 +351,7 @@ async function submitSectionModal() {
       sec.adviser = adviser;
     }
   } else {
-    const newId = ACADEMIC_SECTIONS.length ? Math.max(...ACADEMIC_SECTIONS.map(s => s.id)) + 1 : 1;
-    ACADEMIC_SECTIONS.push({
-      id: newId,
-      termId: activeTerm.id,
-      code,
-      name,
-      program: prog,
-      year: yr,
-      studentCount: students,
-      shift,
-      homeRoom,
-      adviser
-    });
+    addLocalSection({ termId: activeTerm.id, code, name, program: prog, year: yr, studentCount: students, shift, homeRoom, adviser });
   }
 
   saveStateToStorage();
@@ -421,81 +376,6 @@ async function submitSectionModal() {
   });
 }
 
-// opens the split section form with half the students and a "-B" code suggested
-function openSplitSectionModal(id) {
-  const sec = ACADEMIC_SECTIONS.find(s => s.id === id);
-  if (!sec) return;
-  document.getElementById('splitTargetSectionId').value = sec.id;
-  document.getElementById('splitPromptDesc').textContent = `Split students from section ${sec.code} (${sec.name}, ${sec.studentCount} students total).`;
-  document.getElementById('splitStudentsCount').value = Math.floor(sec.studentCount / 2);
-  document.getElementById('splitNewCode').value = `${sec.code}-B`;
-  document.getElementById('splitNewName').value = `${sec.name} (Split)`;
-  document.getElementById('splitSectionModal').style.display = 'flex';
-}
-
-function closeSplitSectionModal() {
-  const modal = document.getElementById('splitSectionModal');
-  if (modal) modal.style.display = 'none';
-}
-
-// splits a section: moves the chosen number of students into a new section with the same program and year, and saves both
-function submitSplitSection() {
-  const secId = parseInt(document.getElementById('splitTargetSectionId').value, 10);
-  const splitCount = parseInt(document.getElementById('splitStudentsCount').value, 10);
-  const newCode = document.getElementById('splitNewCode').value.trim();
-  const newName = document.getElementById('splitNewName').value.trim();
-
-  const sec = ACADEMIC_SECTIONS.find(s => s.id === secId);
-  if (!sec) return;
-
-  if (!(splitCount > 0) || splitCount >= sec.studentCount) {
-    alert(`Split count must be between 1 and ${sec.studentCount - 1}.`);
-    return;
-  }
-
-  const splitProblem = (newCode && INPUT_RULES.code('Section code', newCode)) || (newName && INPUT_RULES.text('Section name', newName));
-  if (splitProblem) {
-    alert(splitProblem);
-    return;
-  }
-
-  const splitCode = (newCode || `${sec.code}-B`).toLowerCase();
-  if (ACADEMIC_SECTIONS.some(s => s.termId === sec.termId && s.code.toLowerCase() === splitCode)) {
-    alert(`Section code ${newCode || `${sec.code}-B`} already exists in this term.`);
-    return;
-  }
-
-  sec.studentCount -= splitCount;
-  const newId = ACADEMIC_SECTIONS.length ? Math.max(...ACADEMIC_SECTIONS.map(s => s.id)) + 1 : 1;
-  ACADEMIC_SECTIONS.push({
-    id: newId,
-    termId: sec.termId,
-    code: newCode || `${sec.code}-B`,
-    name: newName || `${sec.name} (Split)`,
-    program: sec.program,
-    year: sec.year,
-    studentCount: splitCount,
-    shift: sec.shift || 'AM'
-  });
-
-  saveStateToStorage();
-  closeSplitSectionModal();
-  renderSectionsTable();
-  updateSectionDropdown();
-  renderGrid();
-  updateScheduleStats();
-  alert(`Section split into ${sec.code} (${sec.studentCount} students) and ${newCode} (${splitCount} students).`);
-
-  postScheduleAction({
-    action: 'split_section',
-    section_id: secId,
-    split_student_count: splitCount,
-    new_section_code: newCode,
-    new_section_name: newName
-  });
-}
-
-// deletes a section after asking; its classes are taken off the timetable too
 async function deleteSectionItem(id) {
   if (ACADEMIC_SECTIONS.length <= 1) {
     alert('At least one academic section must remain.');

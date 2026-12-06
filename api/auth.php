@@ -1,16 +1,26 @@
 <?php
-require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/api.php';
 
-header('Content-Type: application/json');
-
-// a user with a temporary password may still change it and sign out here (includes/auth.php blocks everything else)
 const ALLOW_TEMPORARY_PASSWORD = true;
 const LOGIN_ATTEMPTS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS login_attempts (attempt_key CHAR(64) PRIMARY KEY, attempts INT NOT NULL, window_start INT NOT NULL)";
 
+function sessionUserPayload(): array {
+    $first = (string)($_SESSION['first_name'] ?? '');
+    $last = (string)($_SESSION['last_name'] ?? '');
+    return [
+        'user_id' => $_SESSION['user_id'],
+        'first_name' => $first,
+        'last_name' => $last,
+        'name' => trim("{$first} {$last}"),
+        'email' => $_SESSION['email'] ?? '',
+        'role' => $_SESSION['role'] ?? '',
+        'initials' => strtoupper(substr($first, 0, 1) . substr($last, 0, 1)) ?: 'ST',
+        'subject_role' => $_SESSION['subject_role'] ?? null,
+        'must_change_password' => !empty($_SESSION['must_change_password'])
+    ];
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    // if user is currently flagged as logged in in PHP session, check if active token in DB is valid
     if (isset($_SESSION['user_id'])) {
         if (!validateActiveSession()) {
             jsonResponse([
@@ -22,23 +32,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             ]);
         }
 
-        $user = currentUser();
-        $initials = strtoupper(substr($user['first_name'] ?? '', 0, 1) . substr($user['last_name'] ?? '', 0, 1));
-        if (empty($initials)) $initials = 'ST';
         jsonResponse([
             'success' => true,
             'logged_in' => true,
             'session_token' => $_SESSION['session_token'] ?? null,
-            'user' => [
-                'user_id' => $user['user_id'],
-                'first_name' => $user['first_name'],
-                'last_name' => $user['last_name'],
-                'name' => trim($user['first_name'] . ' ' . $user['last_name']),
-                'email' => $user['email'],
-                'role' => $user['role'],
-                'initials' => $initials,
-                'must_change_password' => !empty($_SESSION['must_change_password'])
-            ],
+            'user' => sessionUserPayload(),
             'csrf_token' => generateCSRF()
         ]);
     } else {
@@ -58,17 +56,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $action = $input['action'] ?? 'login';
 
-    // sign out: clears the session token in users so it can't be reused, then destroys the php session
     if ($action === 'logout') {
-        expectActivity(null, 'auth', 'logout'); // noted before the session is cleared
+        expectActivity(null, 'auth', 'logout');
         try {
             if (isset($_SESSION['user_id'])) {
                 $db = getDB();
-                $clearStmt = $db->prepare("UPDATE users SET active_session_token = NULL WHERE user_id = ?");
-                $clearStmt->execute([$_SESSION['user_id']]);
+                $clearStmt = $db->prepare("UPDATE users SET active_session_token = NULL WHERE user_id = ? AND active_session_token = ?");
+                $clearStmt->execute([$_SESSION['user_id'], $_SESSION['session_token'] ?? '']);
             }
         } catch (\Throwable $e) {
-            // ignore DB errors during logout cleanup
         }
 
         $_SESSION = [];
@@ -83,7 +79,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         jsonResponse(['success' => true, 'message' => 'Logged out successfully']);
     }
 
-    // password changes: your own needs the current password; an admin reset sets a temporary one the user must change at next sign-in
     if ($action === 'change_password' || $action === 'admin_reset_password') {
         $db = getDB();
         $db->exec(LOGIN_ATTEMPTS_TABLE_SQL);
@@ -114,7 +109,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 jsonResponse(['success' => false, 'message' => 'Choose a password different from the temporary one.'], 400);
             }
 
-            // the new password replaces any temporary one, so the account is no longer asked to change it
             $sessionToken = bin2hex(random_bytes(32));
             $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ?, must_change_password = FALSE WHERE user_id = ?");
             $update->execute([password_hash($newPassword, PASSWORD_BCRYPT), $sessionToken, $_SESSION['user_id']]);
@@ -126,7 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonResponse(['success' => true, 'message' => 'Your password has been changed.']);
         }
 
-        requireRole('admin');
+        requireAnyRole(['admin']);
         requireCSRF();
         $target = trim($input['email'] ?? '');
         if (strcasecmp($target, $_SESSION['email'] ?? '') === 0) {
@@ -136,14 +130,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonResponse(['success' => false, 'message' => $problem], 400);
         }
 
-        // the new token signs the user out of any device they were using
-        $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ? WHERE email = ?");
+        $update = $db->prepare("UPDATE users SET password_hash = ?, active_session_token = ?, must_change_password = TRUE WHERE email = ?");
         $update->execute([password_hash($newPassword, PASSWORD_BCRYPT), bin2hex(random_bytes(32)), $target]);
         if ($update->rowCount() === 0) {
             jsonResponse(['success' => false, 'message' => 'User not found.'], 404);
         }
         expectActivity($db, 'auth', 'admin_reset_password', $input);
-        jsonResponse(['success' => true, 'message' => 'Password reset. Share it with the user securely.']);
+        jsonResponse(['success' => true, 'message' => 'Password reset. Share it with the user securely. They will be asked to choose their own password when they sign in.']);
     }
 
     $email = trim($input['email'] ?? '');
@@ -174,15 +167,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($user && password_verify($password, $user['password_hash'])) {
             clearFailedAttempts($db, $accountKey);
 
-            // generate a fresh unique session token for this new login instance
             $sessionToken = bin2hex(random_bytes(32));
 
-            // save this session token in users as the only active session for this account
-            // any prior active instance (e.g. desktop) will now fail validation and log out.
             $updateTokenStmt = $db->prepare("UPDATE users SET active_session_token = ? WHERE user_id = ?");
             $updateTokenStmt->execute([$sessionToken, $user['user_id']]);
 
-            // issue a new session ID at login to prevent session fixation.
             session_regenerate_id(true);
 
             $_SESSION['user_id'] = $user['user_id'];
@@ -195,24 +184,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['must_change_password'] = !empty($user['must_change_password']);
             expectActivity($db, 'auth', 'login');
 
-            $initials = strtoupper(substr($user['first_name'], 0, 1) . substr($user['last_name'], 0, 1));
-            if (empty($initials)) $initials = 'ST';
-
             jsonResponse([
                 'success' => true,
                 'message' => 'Authentication successful',
                 'session_token' => $sessionToken,
-                'user' => [
-                    'user_id' => $user['user_id'],
-                    'first_name' => $user['first_name'],
-                    'last_name' => $user['last_name'],
-                    'name' => trim($user['first_name'] . ' ' . $user['last_name']),
-                    'email' => $user['email'],
-                    'role' => $user['role'],
-                    'initials' => $initials,
-                    'subject_role' => $user['subject_role'],
-                    'must_change_password' => $_SESSION['must_change_password']
-                ],
+                'user' => sessionUserPayload(),
                 'csrf_token' => generateCSRF()
             ]);
         } else {

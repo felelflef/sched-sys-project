@@ -1,21 +1,14 @@
-// step 3: load subjects
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
-// the active term the filter last showed, so a term change can move the filter to it
 let curriculumFilterActiveTermId = null;
 
-// fills step 3's term picker with the open year's terms, keeping the user's pick unless the active term changed
 function updateCurriculumTermFilter() {
   const sel = document.getElementById('curriculumTermFilter');
   if (!sel) return;
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const terms = activeSy ? termsOfYear(activeSy.id) : SCHOOL_TERMS;
 
-  // a term the user picked stays picked, until the active term itself changes
   const activeTermChanged = activeTerm && activeTerm.id !== curriculumFilterActiveTermId;
   curriculumFilterActiveTermId = activeTerm ? activeTerm.id : null;
   const currentVal = activeTermChanged ? '' : sel.value;
-  // college and SHS terms of one year share names (both have a summer), so each level gets its own group
   const termOption = t => `
     <option value="${t.id}" ${t.id === activeTerm.id ? 'selected' : ''}>
       ${escapeHtml(t.termName)}${t.id === activeTerm.id ? ' (working on)' : ''}${t.isActive ? ' (current)' : ''}
@@ -33,7 +26,6 @@ function updateCurriculumTermFilter() {
   }
 }
 
-// the step 3 subjects that match the current filters, which are the ones the table shows
 function filteredCurriculumSubjects() {
   const termFilter = document.getElementById('curriculumTermFilter')?.value || 'all';
   const progFilter = document.getElementById('curriculumProgFilter')?.value || 'all';
@@ -54,7 +46,6 @@ function filteredCurriculumSubjects() {
   return list;
 }
 
-// the active one (an SHS term viewed while college is active lists the strands and grades 11-12); all terms lists both
 function fillCurriculumFilterOptions() {
   const value = document.getElementById('curriculumTermFilter')?.value;
   const levels = value && value !== 'all' ? [termSchoolLevel(parseInt(value, 10))] : Object.keys(LEVEL_PROGRAMS);
@@ -62,10 +53,9 @@ function fillCurriculumFilterOptions() {
   fillLevelSelect('curriculumYearFilter', levels.flatMap(level => LEVEL_YEARS[level]), yearLevelOptionLabel);
 }
 
-// draws step 3's table of subjects offered in the chosen term, with their units, hours and whether they're included
 function renderSubjectOfferingTable() {
   fillCurriculumFilterOptions();
-  updateScheduleStats();   // the stepper's subject count follows every add, edit, delete and include/exclude
+  updateScheduleStats();
   const tbody = document.getElementById('subjectOfferingTableBody');
   if (!tbody) return;
 
@@ -118,7 +108,6 @@ function renderSubjectOfferingTable() {
   }).join('');
 }
 
-// scheduled classes that teach this curriculum subject, in its own term, program and year
 function curriculumSubjectClasses(subj) {
   const code = (subj.code || '').toUpperCase();
   return MASTER_SCHEDULE_DATA.filter(c => {
@@ -128,7 +117,6 @@ function curriculumSubjectClasses(subj) {
   });
 }
 
-// takes classes off the schedule and saves each affected term
 function removeClassesAndSave(classes) {
   if (classes.length === 0) return;
   const termIds = [...new Set(classes.map(c => c.termId))];
@@ -145,7 +133,6 @@ function scheduledClassesNote(classes) {
   return `${classes.length} scheduled class${classes.length === 1 ? '' : 'es'}`;
 }
 
-// includes or excludes a subject from the term; excluding one that has classes asks first and unschedules them
 async function toggleSubjectInclusion(id, isIncluded) {
   const subj = CURRICULUM_SUBJECTS.find(s => s.id === id);
   if (subj) {
@@ -163,7 +150,6 @@ async function toggleSubjectInclusion(id, isIncluded) {
   }
 }
 
-// only changes the subjects listed under the current filters, never other terms
 async function toggleAllSubjectInclusion(status) {
   const listed = filteredCurriculumSubjects();
   if (listed.length === 0) return;
@@ -177,7 +163,6 @@ async function toggleAllSubjectInclusion(status) {
   postScheduleAction({ action: 'set_all_subjects_included', is_included: status, subject_ids: listed.map(s => s.id) });
 }
 
-// the term the step 3 subject form is adding to or editing, and its level (not necessarily the active term's)
 let curricFormTermId = null;
 function curricFormLevel() {
   return curricFormTermId ? termSchoolLevel(curricFormTermId) : activeSchoolLevel();
@@ -187,7 +172,6 @@ function curriculumFilterTermId() {
   const { activeTerm } = getActiveAcademicContext();
   return value && value !== 'all' ? parseInt(value, 10) : (activeTerm ? activeTerm.id : null);
 }
-// the form's Program dropdown lists the edited term's programs or strands
 function fillCurriculumFormPrograms(program) {
   const level = curricFormLevel();
   fillLevelSelect('curricSubjProgram', LEVEL_PROGRAMS[level], p => p);
@@ -195,7 +179,6 @@ function fillCurriculumFormPrograms(program) {
   refreshYearsForProgram('curricSubjProgram', 'curricSubjYear');
 }
 
-// opens the add subject form for the chosen term with default hours for its level
 function openAddCurriculumSubjectModal() {
   applySchoolLevelOptions();
   curricFormTermId = curriculumFilterTermId();
@@ -223,8 +206,6 @@ function setCurriculumUnitFields(lecUnits, labUnits, lecHrs, labHrs) {
   document.getElementById('curricSubjLabHrs').value = labHrs;
 }
 
-// SHS subjects meet 4.5 hours a week by default; college hours follow the units (1 hour per lecture unit,
-// 3 per lab unit). either can be changed for a subject that differs.
 const SHS_WEEKLY_HOURS = 4.5;
 function defaultSubjectHours(lecUnits, labUnits, level) {
   if (level !== 'shs') return { lec: lecUnits, lab: labUnits * LAB_HOURS_PER_UNIT };
@@ -241,7 +222,6 @@ function syncCurriculumUnitHours() {
   updateCurriculumUnitsHint();
 }
 
-// course codes compare without regard to case or extra spaces ("it  102" is IT 102)
 function normalizeCourseCode(code) {
   return String(code || '').toUpperCase().replace(/\s+/g, ' ').trim();
 }
@@ -250,7 +230,6 @@ function catalogSubjectForCode(code) {
   return key ? SUBJECTS.find(s => normalizeCourseCode(s.code) === key) : null;
 }
 
-// says where the units came from: the catalog's units, a change from them, or a subject not in the catalog yet
 function updateCurriculumUnitsHint() {
   const hint = document.getElementById('curricSubjUnitsHint');
   if (!hint) return;
@@ -264,17 +243,13 @@ function updateCurriculumUnitsHint() {
       : `The Subject Catalog lists ${subj.units} units for ${subj.code}; this term will use ${total}.`;
   } else {
     hint.style.color = 'var(--text-secondary)';
-    // still typing the start of a catalog code: no note yet
     const key = normalizeCourseCode(typed);
     const partOfACode = key && SUBJECTS.some(s => normalizeCourseCode(s.code).startsWith(key));
     hint.textContent = key && !partOfACode ? 'Not in the Subject Catalog yet, so enter its units.' : '';
   }
 }
 
-// a typed course code that matches the catalog fills in its title, units and subject area, as picking it does.
-// only while adding: editing a subject never overwrites what is already set.
 let curriculumAutoFilledCode = '';
-// when a code typed in the add form matches the subject catalog, fills in its name, units and hours
 function handleCurriculumCodeInput() {
   const subj = catalogSubjectForCode(document.getElementById('curricSubjCode').value);
   const adding = !document.getElementById('curricSubjEditId').value;
@@ -289,18 +264,15 @@ function handleCurriculumCodeInput() {
   updateCurriculumUnitsHint();
 }
 
-// the subject area comes from the subject catalog; a subject not in the catalog yet defaults to the first area
 function fillCurriculumAreaSelect(code) {
   const sel = document.getElementById('curricSubjArea');
   fillDepartmentSelect(sel);
   sel.value = subjectArea(code) || DEPARTMENTS[0];
 }
 
-// lists the subject catalog, marking subjects this term already offers
 function populateCurriculumCatalogSelect() {
   const sel = document.getElementById('curricSubjCatalogSelect');
   if (!sel) return;
-  // only the catalog subjects for the edited term's level (college or SHS), plus subjects for both
   const termId = curricFormTermId || curriculumFilterTermId();
   const level = termSchoolLevel(termId);
   const offered = new Set(CURRICULUM_SUBJECTS.filter(s => s.termId === termId).map(s => (s.code || '').toUpperCase()));
@@ -310,12 +282,10 @@ function populateCurriculumCatalogSelect() {
     return `<option value="${escapeHtml(s.code)}">${escapeHtml(s.code)} - ${escapeHtml(s.title || s.code)}${note}</option>`;
   }).join('');
   sel.value = '';
-  // the code box suggests the same catalog subjects while typing
   const list = document.getElementById('curricSubjCodeList');
   if (list) list.innerHTML = catalog.map(s => `<option value="${escapeHtml(s.code)}">${escapeHtml(s.title || s.code)} (${Number(s.units) || '?'} units)</option>`).join('');
 }
 
-// fills the form from the catalog. hours and type come from the newest curriculum entry with the same code, if any.
 function fillCurriculumFromCatalog(code) {
   if (!code) return;
   const subj = SUBJECTS.find(s => s.code === code);
@@ -336,7 +306,6 @@ function fillCurriculumFromCatalog(code) {
   updateCurriculumUnitsHint();
 }
 
-// opens the subject form filled with a term subject's details
 function openEditCurriculumSubjectModal(id) {
   applySchoolLevelOptions();
   const subj = CURRICULUM_SUBJECTS.find(s => s.id === id);
@@ -352,18 +321,13 @@ function openEditCurriculumSubjectModal(id) {
   document.getElementById('curricSubjYear').value = String(subj.year || 1);
   document.getElementById('curricSubjCatalogRow').style.display = 'none';
   fillCurriculumAreaSelect(subj.code);
-  // the code box suggests catalog subjects here too; the note compares the units with the catalog
   populateCurriculumCatalogSelect();
   updateCurriculumUnitsHint();
   document.getElementById('manualSubjectModal').style.display = 'flex';
 }
 
-function closeAddSubjectModal() {
-  const modal = document.getElementById('manualSubjectModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeAddSubjectModal() { closeModal('manualSubjectModal'); }
 
-// saves the subject form: checks code, units and hours, then adds or updates the term subject and saves it with save_term_subject
 async function submitAddSubjectModal() {
   const idVal = document.getElementById('curricSubjEditId').value;
   const code = document.getElementById('curricSubjCode').value.trim();
@@ -401,8 +365,14 @@ async function submitAddSubjectModal() {
     return;
   }
 
-  // classes that would no longer match the edited subject come off the schedule
   const editedSubj = idVal ? CURRICULUM_SUBJECTS.find(s => s.id === parseInt(idVal, 10)) : null;
+  const termFilterVal = document.getElementById('curriculumTermFilter')?.value;
+  const subjectTermId = editedSubj ? editedSubj.termId
+    : (termFilterVal && termFilterVal !== 'all' ? parseInt(termFilterVal, 10) : (getActiveAcademicContext().activeTerm?.id ?? 1));
+  if (CURRICULUM_SUBJECTS.some(s => s !== editedSubj && s.termId === subjectTermId && s.program === program && s.year === year && s.code.toUpperCase() === code.toUpperCase())) {
+    alert(`${code} is already in this term for ${program} ${yearLevelLabel(year)}.`);
+    return;
+  }
   const brokenBySubject = editedSubj ? curriculumSubjectClasses(editedSubj).filter(c => {
     const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === editedSubj.termId);
     if (!sec) return false;
@@ -419,7 +389,6 @@ async function submitAddSubjectModal() {
   }
   removeClassesAndSave(brokenBySubject);
 
-  // the subject area lives in the subject catalog, so a new subject joins the catalog and a changed area updates it
   let catalogEntry = SUBJECTS.find(s => s.code.toUpperCase() === code.toUpperCase());
   if (!catalogEntry) {
     catalogEntry = { code: code.toUpperCase(), title: name, dept: area, units, level: curricFormLevel() };
@@ -445,11 +414,7 @@ async function submitAddSubjectModal() {
       subj.year = year;
     }
   } else {
-    const { activeTerm } = getActiveAcademicContext();
-    const currentTermFilterVal = document.getElementById('curriculumTermFilter')?.value;
-    const termId = (currentTermFilterVal && currentTermFilterVal !== 'all')
-      ? parseInt(currentTermFilterVal, 10)
-      : (activeTerm ? activeTerm.id : 1);
+    const termId = subjectTermId;
     newSubjectTermId = termId;
     const newId = CURRICULUM_SUBJECTS.length ? Math.max(...CURRICULUM_SUBJECTS.map(s => s.id)) + 1 : 1;
     CURRICULUM_SUBJECTS.push({
@@ -495,7 +460,6 @@ async function submitAddSubjectModal() {
   }).catch(() => {});
 }
 
-// removes a subject from the term after asking; its classes are taken off the timetable too
 async function deleteSubjectOffering(id) {
   const subj = CURRICULUM_SUBJECTS.find(s => s.id === id);
   const scheduled = subj ? curriculumSubjectClasses(subj) : [];

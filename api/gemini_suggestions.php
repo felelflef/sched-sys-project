@@ -1,16 +1,9 @@
 <?php
-require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/api.php';
 
-header('Content-Type: application/json');
-
-// a login is always required: this endpoint spends API quota and exposes schedule data.
 requireLogin();
-// the session token stops another site from sending questions in a signed-in user's name
 requireCSRF();
 
-// read request payload
 $input = [];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $raw = file_get_contents('php://input');
@@ -19,7 +12,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// only the server-configured key is used
 $serverKey = (defined('GEMINI_API_KEY') && GEMINI_API_KEY !== 'your_gemini_api_key_here') ? GEMINI_API_KEY : getenv('GEMINI_API_KEY');
 $apiKey = $serverKey;
 
@@ -37,11 +29,9 @@ $userQuestion = trim($input['question'] ?? ($_GET['question'] ?? ''));
 $schedText = "";
 $roomsText = "";
 
-// attempt to read live database records; fallback gracefully if DB is offline
 try {
     $db = getDB();
 
-    // fetch all current scheduled classes
     $stmtSched = $db->prepare("
         SELECT c.room_name_number, s.day_of_week, s.start_time, s.end_time, s.subject_code, s.section_name, u.first_name, u.last_name 
         FROM schedules s 
@@ -50,10 +40,8 @@ try {
         WHERE s.term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))
         ORDER BY s.day_of_week, s.start_time
     ");
-    // the term the person is working on, or the school's current term
     $stmtSched->execute([(int)($input['term_id'] ?? 0)]);
     $schedules = $stmtSched->fetchAll();
-    // faculty only see a term's published timetable, so the assistant answers them from that copy
     if (($_SESSION['role'] ?? '') === 'faculty') {
         $published = $db->prepare("SELECT schedule_json FROM schedule_publications
             WHERE term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))");
@@ -68,17 +56,14 @@ try {
         $schedText .= "Room {$sched['room_name_number']} | Day: {$sched['day_of_week']} | Time: {$sched['start_time']}-{$sched['end_time']} | Subject: {$sched['subject_code']} | Section: {$sched['section_name']} | Faculty: {$sched['first_name']} {$sched['last_name']}\n";
     }
 
-    // fetch campus classroom inventory
     $stmtRooms = $db->query("SELECT room_name_number, room_type, capacity, floor_level FROM classrooms ORDER BY floor_level, room_name_number");
     $rooms = $stmtRooms->fetchAll();
     foreach ($rooms as $r) {
         $roomsText .= "Room {$r['room_name_number']} (Floor {$r['floor_level']}, Type: {$r['room_type']}, Capacity: {$r['capacity']})\n";
     }
 } catch (\Throwable $dbErr) {
-    // the AI still answers general questions if schedule data can't be read
 }
 
-// strict system guardrail instruction: only scheduling system domain
 $systemGuardrail = "You are the STI College Classroom & Schedule AI Optimization Assistant for STI College Marikina.
 
 CAMPUS ROOM DIRECTORY:
@@ -94,9 +79,7 @@ STRICT DOMAIN GUARDRAILS:
 'I am an assistant dedicated solely to STI College classroom scheduling, room allocation, and space optimization. I cannot answer questions on unrelated topics. Please ask a question related to class schedules, room availability, faculty teaching loads, or campus space utilization.'
 4. When answering on-topic questions, format your response cleanly with bold key points, bullet lists, and clear headers using markdown. Be professional, direct, and actionable.";
 
-// select analysis prompt based on action
 $userPrompt = "";
-// picks the prompt for the chosen ai report (unused rooms, busy hours, conflicts, or the user's own question)
 if ($action === 'underutilized') {
     $userPrompt = "Analyze the current schedule and room inventory to identify classrooms and time slots that are consistently underutilized, empty, or have low seat occupancy. Provide specific room numbers and recommendations to balance room usage across floors.";
 } elseif ($action === 'peak_hours') {
@@ -106,7 +89,6 @@ if ($action === 'underutilized') {
 } elseif ($action === 'custom_query' || !empty($userQuestion)) {
     $userPrompt = "User question about the STI schedule system:\n" . $userQuestion;
 } else {
-    // full audit
     $userPrompt = "Perform a comprehensive space & schedule optimization audit. Provide 3-5 high-impact, actionable recommendations regarding underutilized rooms, peak bottlenecks, room capacity efficiency, and faculty timetable distribution.";
 }
 
@@ -125,8 +107,6 @@ $postData = [
     ]
 ];
 
-// sends the request to one Gemini model: [response body, HTTP status, connection error].
-// connectTimeout: seconds allowed to connect, or null for curl's own limit.
 function askGeminiModel(string $model, string $apiKey, array $postData, ?int $connectTimeout): array {
     $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/" . $model . ":generateContent?key=" . urlencode($apiKey));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -136,7 +116,6 @@ function askGeminiModel(string $model, string $apiKey, array $postData, ?int $co
     curl_setopt($ch, CURLOPT_TIMEOUT, 40);
     if ($connectTimeout !== null) curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-    // PHP on Windows has no certificate list of its own, so it checks Google's certificate against Windows' list
     if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
     $response = curl_exec($ch);
     return [$response, curl_getinfo($ch, CURLINFO_HTTP_CODE), curl_error($ch)];
@@ -145,7 +124,6 @@ function askGeminiModel(string $model, string $apiKey, array $postData, ?int $co
 $model = getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest';
 [$response, $httpCode, $curlError] = askGeminiModel($model, $apiKey, $postData, 10);
 
-// try the backup model if the main one is retired, busy, or times out
 if ($curlError || in_array($httpCode, [404, 429, 500, 503], true)) {
     [$response, $httpCode, $curlError] = askGeminiModel('gemini-3.5-flash', $apiKey, $postData, null);
 }

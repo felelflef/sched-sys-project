@@ -1,14 +1,8 @@
-// SEARCH (page header)
-// one box that finds a section, teacher, room or subject and opens it: sections, teachers and rooms open
-// their timetable in view schedule; subjects open in the subject catalog.
-
 let searchResults = [];
 let searchActiveIndex = -1;
 
-// builds the list the top search box looks through: sections, teachers, rooms and subjects of the open term
 function searchCandidates() {
   const { activeTerm } = getActiveAcademicContext();
-  // sections of the open term and of the term running alongside it (college with SHS)
   const termIds = [activeTerm.id, ...concurrentTermIds(activeTerm.id)];
   const sections = ACADEMIC_SECTIONS.filter(s => termIds.includes(s.termId)).map(s => ({
     kind: 'section', label: s.code, value: s.code, termId: s.termId,
@@ -22,7 +16,6 @@ function searchCandidates() {
 
 const SEARCH_KIND_LABELS = { section: 'Section', teacher: 'Teacher', room: 'Room', subject: 'Subject' };
 
-// shows the search matches for what is typed, best matches first
 function renderSearchResults() {
   const list = document.getElementById('globalSearchResults');
   const input = document.getElementById('globalSearchInput');
@@ -34,7 +27,6 @@ function renderSearchResults() {
     input.setAttribute('aria-expanded', 'false');
     return;
   }
-  // matches at the start of a name come first, then matches anywhere
   const scored = searchCandidates().map(item => {
     const label = item.label.toLowerCase();
     const text = `${label} ${item.detail.toLowerCase()}`;
@@ -54,7 +46,6 @@ function renderSearchResults() {
   input.setAttribute('aria-activedescendant', searchActiveIndex >= 0 ? `globalSearchOption${searchActiveIndex}` : '');
 }
 
-// opens what a search result points to: the right page, filtered to that section, teacher, room or subject
 function openSearchResult(index) {
   const result = searchResults[index];
   if (!result) return;
@@ -68,14 +59,12 @@ function openSearchResult(index) {
     if (filter) { filter.value = result.value; renderSubjectTable(); }
     return;
   }
-  // a section of the term running alongside opens that term for you first
   if (result.termId && result.termId !== getActiveAcademicContext().activeTerm.id) setViewingTerm(result.termId);
   switchPage('viewer');
   setViewerMode(result.kind);
   setViewerSelection(result.value);
 }
 
-// arrow keys move through the search results, enter opens one, escape closes the list
 function handleSearchKeys(event) {
   if (!searchResults.length && event.key !== 'Escape') return;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

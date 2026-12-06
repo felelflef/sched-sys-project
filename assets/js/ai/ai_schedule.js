@@ -1,8 +1,3 @@
-// ai schedule draft
-// Gemini proposes classes, every class is checked here,
-// the normal generator fills the gaps, and nothing is
-// saved until an admin clicks apply.
-
 const AI_DRAFT_BATCH_SIZE = 8;
 const AI_DRAFT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -14,7 +9,6 @@ function aiDraftSubjectsFor(section, termId) {
   );
 }
 
-// lab hours go in the section's kind of lab, lecture hours in a lecture room
 function aiDraftRoomFits(room, subject, section) {
   if (room.cap < section.studentCount) return false;
   const { lec, lab } = subjectPartMinutes(subject);
@@ -32,7 +26,6 @@ function aiDraftHours(cls) {
   return (timeToMinutes(cls.endTime) - timeToMinutes(cls.startTime)) / 60;
 }
 
-// returns a reason this class can't be used, or null if it passes every rule.
 function aiDraftRejectReason(raw, accepted, sections, termId) {
   const section = sections.find(s => s.code === raw.section);
   if (!section) return 'Unknown section';
@@ -50,7 +43,8 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   if (eligibility) return 'Teacher is not qualified for this subject';
 
   if (!AI_DRAFT_DAYS.includes(raw.day)) return 'Invalid day';
-  if (!/^\d{2}:\d{2}$/.test(raw.start || '') || !/^\d{2}:\d{2}$/.test(raw.end || '')) return 'Invalid time';
+  const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (!clockTime.test(raw.start) || !clockTime.test(raw.end)) return 'Invalid time';
   const start = timeToMinutes(raw.start);
   const end = timeToMinutes(raw.end);
   if (start < CLASS_DAY_START || end > CLASS_DAY_END || end - start < 60 || end - start > 240) return 'Time is outside school hours or an invalid length';
@@ -78,7 +72,6 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   return null;
 }
 
-// turns one class proposed by gemini into a timetable class (section, subject, room, teacher, hours)
 function aiDraftBuildClass(raw, sections, termId, index) {
   const section = sections.find(s => s.code === raw.section);
   const subject = aiDraftSubjectsFor(section, termId).find(s => s.code === raw.subject);
@@ -103,7 +96,6 @@ function aiDraftBuildClass(raw, sections, termId, index) {
   };
 }
 
-// matches the time ranges the generator tries first for each shift
 function aiDraftInShift(cls, shift) {
   const start = timeToMinutes(cls.startTime);
   const end = timeToMinutes(cls.endTime);
@@ -112,7 +104,6 @@ function aiDraftInShift(cls, shift) {
   return end <= 13 * 60;
 }
 
-// lists subject hours the ai draft left unscheduled for each section
 function aiDraftWarnings(schedules, sections, termId) {
   const warnings = [];
   sections.forEach(section => {
@@ -151,7 +142,6 @@ function aiDraftSetStage(stage) {
   document.getElementById('aiDraftApplyBtn').style.display = stage === 'aiDraftPreview' ? 'inline-flex' : 'none';
 }
 
-// opens the ai draft window (editors only, not in demo mode)
 window.openAiDraftModal = function() {
   if (IS_STANDALONE) {
     alert('AI scheduling is not available in demo mode.');
@@ -178,7 +168,6 @@ function aiDraftShowError(message) {
   el.style.display = 'block';
 }
 
-// sends one batch of sections to api/ai_schedule.php, which asks gemini for their classes
 async function aiDraftRequestBatch(body) {
   const res = await fetch('api/ai_schedule.php', {
     method: 'POST',
@@ -190,7 +179,6 @@ async function aiDraftRequestBatch(body) {
   return data.data.classes;
 }
 
-// ai draft: asks gemini for classes section by section, checks every class against the same rules as generate, and fills the gaps with the normal generator
 window.runAiDraft = async function() {
   const { activeTerm } = getActiveAcademicContext();
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
@@ -245,7 +233,6 @@ window.runAiDraft = async function() {
     return;
   }
 
-  // a lecture or lab part left with too few valid meetings goes back to the generator to be placed whole
   const complete = accepted.filter(cls => {
     const section = sections.find(s => s.code === cls.section);
     const subject = aiDraftSubjectsFor(section, activeTerm.id).find(s => s.code === cls.subjectCode);
@@ -256,7 +243,6 @@ window.runAiDraft = async function() {
     rejected['Too few valid meetings for the subject, so it was rescheduled whole'] = accepted.length - complete.length;
   }
 
-  // the normal generator fills anything Gemini missed or got wrong, within teaching limits
   const schedules = generateBestSchedules({ seed: complete });
   aiDraftResult = { schedules, termId: activeTerm.id };
   aiDraftRenderPreview({
@@ -273,7 +259,6 @@ window.runAiDraft = async function() {
   aiDraftSetStage('aiDraftPreview');
 };
 
-// shows the ai draft result: classes accepted, filled in, and rejected with reasons
 function aiDraftRenderPreview(r) {
   const filled = r.schedules.length - r.accepted;
   const notes = [];
@@ -332,7 +317,6 @@ function aiDraftRenderPreview(r) {
   `;
 }
 
-// saves the ai draft as the term's timetable with generate_baseline (keeps a copy of the old one for undo)
 window.applyAiDraft = async function() {
   if (!aiDraftResult) return;
   const btn = document.getElementById('aiDraftApplyBtn');
@@ -340,10 +324,10 @@ window.applyAiDraft = async function() {
   btn.disabled = true;
   try {
     const res = await saveTermSchedule('generate_baseline', termId, schedules, { strict: true });
-    if (!res.ok) return; // the save helper has already shown the server's message
+    if (!res.ok) return;
     closeAiDraftModal();
     await loadServerState();
-    clearEditUndo();   // a whole new timetable; undo last generate covers going back from here
+    clearEditUndo();
     alert(`AI schedule applied: ${schedules.length} classes saved.`);
     if (typeof renderGenerateSummary === 'function') renderGenerateSummary();
   } catch (e) {

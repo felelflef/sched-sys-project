@@ -1,7 +1,3 @@
-// step 7: class forms — class details, lock, edit class, add class
-
-// class details modal
-// a locked class stays put when the timetable is generated again; everything else is placed around it
 window.toggleClassLock = function(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item || !canEditSchedule()) return;
@@ -9,18 +5,12 @@ window.toggleClassLock = function(classId) {
   saveStateToStorage();
   renderGrid();
   queueScheduleSave();
-  // the saved timetable comes back with new class IDs, so the details window closes rather than go stale
   closeClassDetailModal();
   alert(item.locked ? `${item.subjectCode} for ${item.section} is locked. Generate will keep it at ${item.day} ${formatTime12(item.startTime)}.` : `${item.subjectCode} for ${item.section} is unlocked.`);
 };
 
-// lock or unlock classes: a whole section, program or term at once
-// lock what's approved, then generate places the rest around it; to rebuild one section, lock the whole term and
-// unlock that section. the picker's values are 'term', 'program:<program>' and 'section:<section code>'.
-
 const classCount = n => `${n} class${n === 1 ? '' : 'es'}`;
 
-// the classes the picker's choice covers, and its name for messages
 function chosenLockClasses() {
   const value = document.getElementById('lockScope').value;
   const termClasses = activeTermClasses();
@@ -31,7 +21,6 @@ function chosenLockClasses() {
   return { label: program ? `all ${name} sections` : name, classes: termClasses.filter(c => codes.includes(c.section)) };
 }
 
-// choices: the whole term, each program, then each section, in name order; it starts on the section on screen
 window.openLockClassesModal = function() {
   if (!canEditSchedule()) return;
   const sections = activeTermSections();
@@ -46,11 +35,8 @@ window.openLockClassesModal = function() {
   document.getElementById('lockClassesModal').style.display = 'flex';
 };
 
-window.closeLockClassesModal = function() {
-  document.getElementById('lockClassesModal').style.display = 'none';
-};
+window.closeLockClassesModal = () => closeModal('lockClassesModal');
 
-// how many of the chosen classes are locked; lock and unlock are only offered when they would change something
 window.updateLockScopeSummary = function() {
   const { classes } = chosenLockClasses();
   const locked = classes.filter(c => c.locked).length;
@@ -59,7 +45,6 @@ window.updateLockScopeSummary = function() {
   document.getElementById('btnUnlockScope').disabled = locked === 0;
 };
 
-// locks or unlocks every class the lock picker chose, then saves the timetable (locked classes stay put when generating again)
 window.setChosenClassesLocked = function(locked) {
   if (!canEditSchedule()) return;
   const { label, classes } = chosenLockClasses();
@@ -74,7 +59,15 @@ window.setChosenClassesLocked = function(locked) {
   alert(locked ? `Locked ${what}. Generate will keep them where they are and place the rest around them.` : `Unlocked ${what}. Generate can move them again.`);
 };
 
-// opens the class details window: subject, section, room, teacher, time, and any clash or rule problems
+function classFooterHtml(item, actionsHtml) {
+  return `
+      <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
+        <button class="btn btn-danger" onclick="deleteClassSchedule('${escapeHtml(item.id)}')">Remove</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">${actionsHtml}
+        </div>
+      </div>`;
+}
+
 function showClassDetails(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item) return;
@@ -88,21 +81,11 @@ function showClassDetails(classId) {
 
   const footer = document.getElementById('detailModalFooter');
   if (footer) {
-    footer.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-        <button class="btn btn-danger" onclick="deleteClassSchedule('${escapeHtml(item.id)}')">
-          Remove
-        </button>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+    footer.innerHTML = classFooterHtml(item, `
           <button class="btn btn-outline" onclick="toggleClassLock('${escapeHtml(item.id)}')"
             title="${item.locked ? 'Let Generate move this class again' : 'Generate keeps a locked class at this day, time, room and teacher'}">${item.locked ? 'Unlock' : 'Lock'}</button>
           <button class="btn btn-secondary" onclick="closeClassDetailModal()">Close</button>
-          <button class="btn btn-primary" onclick="openEditClassScheduleModal('${escapeHtml(item.id)}')">
-            Edit Schedule
-          </button>
-        </div>
-      </div>
-    `;
+          <button class="btn btn-primary" onclick="openEditClassScheduleModal('${escapeHtml(item.id)}')">Edit Schedule</button>`);
   }
 
   const durationHrs = ((timeToMinutes(item.endTime) - timeToMinutes(item.startTime)) / 60).toFixed(1);
@@ -162,7 +145,6 @@ function showClassDetails(classId) {
   modal.style.display = 'flex';
 }
 
-// interactive class schedule editor
 function openEditClassScheduleModal(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item) return;
@@ -175,7 +157,6 @@ function openEditClassScheduleModal(classId) {
 
   if (title) title.textContent = 'Edit Class Schedule';
 
-  // time options every 30 minutes through the school day (6:30 AM - 7:00 PM)
   const timeOptions = [];
   for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
     const tStr = minutesToTime(m);
@@ -252,25 +233,15 @@ function openEditClassScheduleModal(classId) {
   `;
 
   if (footer) {
-    footer.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-        <button class="btn btn-danger" onclick="deleteClassSchedule('${escapeHtml(item.id)}')">
-          Remove
-        </button>
-        <div style="display:flex; gap:8px;">
+    footer.innerHTML = classFooterHtml(item, `
           <button class="btn btn-secondary" onclick="showClassDetails('${escapeHtml(item.id)}')">Cancel</button>
-          <button class="btn btn-primary" onclick="submitEditClassSchedule()">Save Changes</button>
-        </div>
-      </div>
-    `;
+          <button class="btn btn-primary" onclick="submitEditClassSchedule()">Save Changes</button>`);
   }
 
   modal.style.display = 'flex';
 }
 
-// edit class form: a new subject code fills in its title and refreshes which teachers are qualified for it
 function handleEditSubjectChange(code) {
-  // the title always follows the course code (the section's curriculum entry, else the subject catalog)
   const section = document.getElementById('editScheduleSection')?.value || '';
   const match = subjectTitleForCode(code, section);
   const titleInput = document.getElementById('editScheduleSubjTitle');
@@ -286,7 +257,6 @@ function handleEditSubjectChange(code) {
   }
 }
 
-// saves the edit class form: checks the time, room and teacher for clashes and rules, then saves the timetable
 function submitEditClassSchedule() {
   const schedId = document.getElementById('editScheduleId')?.value;
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === schedId);
@@ -297,7 +267,6 @@ function submitEditClassSchedule() {
   if (!item) return;
 
   const subjCode = document.getElementById('editScheduleSubject')?.value.trim();
-  // the saved title comes from the course code, never from free text, so code and title can't disagree
   const subjTitle = subjectTitleForCode(subjCode, document.getElementById('editScheduleSection')?.value || '')?.title || '';
   const day = document.getElementById('editScheduleDay')?.value;
   const startTime = document.getElementById('editScheduleStartTime')?.value;
@@ -317,7 +286,6 @@ function submitEditClassSchedule() {
   const editPlacementProblem = placementProblem(edited, item.id);
   if (editPlacementProblem) return fail(editPlacementProblem);
 
-  // check conflicts with other scheduled items
   const booked = findDoubleBooking(edited);
   if (booked) {
     const { clash, other } = booked;
@@ -332,7 +300,6 @@ function submitEditClassSchedule() {
   const availabilityProblem = facultyAvailabilityProblem(instructor, day, startTime, endTime);
   if (availabilityProblem) return fail(availabilityProblem);
 
-  // apply updates
   item.subjectCode = subjCode;
   item.subjectTitle = subjTitle || subjCode;
   item.day = day;
@@ -365,15 +332,8 @@ async function deleteClassSchedule(classId) {
   updateScheduleStats();
 }
 
-function closeClassDetailModal() {
-  const modal = document.getElementById('classDetailModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeClassDetailModal() { closeModal('classDetailModal'); }
 
-// manual slot scheduling via modal
-// course code ↔ subject title
-// the title and units of a course code: the section's curriculum entry first, then this term's curriculum, then the
-// subject catalog. null when the code is in none of them.
 function subjectTitleForCode(code, sectionCode = '') {
   const target = (code || '').trim().toUpperCase();
   if (!target) return null;
@@ -386,7 +346,6 @@ function subjectTitleForCode(code, sectionCode = '') {
   return catalog ? { code: catalog.code, title: catalog.title, units: catalog.units } : null;
 }
 
-// subjects whose title contains the text (this term's curriculum, then the catalog), one per code, for finding a code by its title
 function subjectsMatchingTitle(text) {
   const needle = (text || '').trim().toLowerCase();
   if (needle.length < 3) return [];
@@ -401,7 +360,6 @@ function subjectsMatchingTitle(text) {
   return [...found.values()].slice(0, 5);
 }
 
-// add class: the subject's title shows under its code as it is typed; typing part of a title offers the matching codes
 function handleSlotSubjectInput() {
   const input = document.getElementById('slotSubjectInput');
   const hint = document.getElementById('slotSubjectHint');
@@ -429,7 +387,6 @@ function pickSlotSubject(code) {
   handleSlotSubjectInput();
 }
 
-// opens the add class form for an empty grid cell, with the day and time filled in and the free rooms and teachers listed
 function openManualSlotModal(day, timeStr) {
   const modal = document.getElementById('slotModal');
   if (!modal) return;
@@ -444,15 +401,12 @@ function openManualSlotModal(day, timeStr) {
 
   if (errDiv) errDiv.style.display = 'none';
 
-  // target section (in room and teacher views the section is typed in)
   let targetSection = gridMode === 'section' ? (currentSelectedSection || '') : '';
   if (secInput) secInput.value = targetSection;
 
-  // target program
   const secObj = ACADEMIC_SECTIONS.find(s => s.code === targetSection);
   if (progSel && secObj) progSel.value = secObj.program;
 
-  // target time & duration (default 1.5 hrs)
   const startMin = timeToMinutes(timeStr);
   const endTimeStr = minutesToTime(Math.min(CLASS_DAY_END, startMin + 90));
 
@@ -468,7 +422,6 @@ function openManualSlotModal(day, timeStr) {
   document.getElementById('slotEndSelect').innerHTML = timeOptions.join('');
   document.getElementById('slotEndSelect').value = endTimeStr;
 
-  // starts on the first room that's free at this time; the user can change it
   const isRoomFree = room => !activeTermClasses().some(c => c.room === room.code && c.day === day
     && startMin < timeToMinutes(c.endTime) && timeToMinutes(endTimeStr) > timeToMinutes(c.startTime));
   roomSel.innerHTML = ROOMS.map(r => `<option value="${escapeHtml(r.code)}">${escapeHtml(r.code)} (${escapeHtml(r.type)}, ${r.cap} seats)</option>`).join('');
@@ -476,7 +429,6 @@ function openManualSlotModal(day, timeStr) {
   if (gridMode === 'room' && gridSelection.room) roomSel.value = gridSelection.room;
   else if (firstFree) roomSel.value = firstFree.code;
 
-  // populate faculty select
   if (facSel) {
     facSel.innerHTML = FACULTY.map(f => `
       <option value="${escapeHtml(f.name)}">
@@ -485,7 +437,6 @@ function openManualSlotModal(day, timeStr) {
     `).join('');
   }
 
-  // populate subjects datalist
   if (datalist) {
     datalist.innerHTML = CURRICULUM_SUBJECTS.map(s => `
       <option value="${escapeHtml(s.code)}">${escapeHtml(s.name)} (${s.units}u · ${s.type})</option>
@@ -499,12 +450,8 @@ function openManualSlotModal(day, timeStr) {
   modal.style.display = 'flex';
 }
 
-function closeSlotModal() {
-  const modal = document.getElementById('slotModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeSlotModal() { closeModal('slotModal'); }
 
-// saves the add class form: checks the subject, section, room and teacher against clashes and rules, then adds the class and saves
 function submitSlotAssignment() {
   const facSel = document.getElementById('slotFacultySelect');
   const subInput = document.getElementById('slotSubjectInput');
@@ -546,7 +493,6 @@ function submitSlotAssignment() {
     return;
   }
 
-  // same eligibility rule as editing a class
   const eligibility = checkFacultySubjectConflict(instructor, subjectCode, section);
   if (eligibility) {
     showError(eligibility);
@@ -566,7 +512,6 @@ function submitSlotAssignment() {
     return;
   }
 
-  // details come from the section and its curriculum entry
   const slotSection = ACADEMIC_SECTIONS.find(s => s.code === section && s.termId === activeTermId);
   const matchingSubj = curriculumSubjectFor(slotSection, subjectCode, activeTermId);
   const subjectTitle = matchingSubj.name;

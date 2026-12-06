@@ -1,7 +1,3 @@
-// shared interface helpers
-// non-blocking messages, keyboard use and sortable tables.
-
-// messages appear in the corner instead of stopping the page
 window.alert = function(message) {
   const text = String(message);
   let stack = document.getElementById('toastStack');
@@ -34,7 +30,11 @@ window.alert = function(message) {
   setTimeout(() => toast.remove(), isProblem ? 12000 : 6000);
 };
 
-// Esc closes the dialog on top, using its own close button so any cleanup still runs
+function closeModal(id) {
+  const modal = document.getElementById(id);
+  if (modal) modal.style.display = 'none';
+}
+
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   const open = [...document.querySelectorAll('.modal-overlay')].filter(m => getComputedStyle(m).display !== 'none');
@@ -45,17 +45,13 @@ document.addEventListener('keydown', event => {
   else top.style.display = 'none';
 });
 
-// each dialog's × button is announced as "Close"
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.modal-overlay button').forEach(btn => {
     if (!btn.getAttribute('aria-label') && /^[×✕]$/.test(btn.textContent.trim())) btn.setAttribute('aria-label', 'Close');
   });
 });
 
-// an opened dialog takes keyboard focus, and gives it back to where it was when it closes.
-// on touch screens the dialog itself gets focus, so the on-screen keyboard doesn't pop up.
 const dialogReturnFocus = new Map();
-// puts the cursor in the first field of a dialog that just opened (not on touch screens, where it would pop up the keyboard)
 function focusOpenedDialog(overlay) {
   const box = overlay.querySelector('.modal') || overlay;
   const visible = el => el.offsetParent !== null;
@@ -78,7 +74,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const isOpen = getComputedStyle(overlay).display !== 'none';
       if (isOpen && !dialogReturnFocus.has(overlay)) {
         dialogReturnFocus.set(overlay, document.activeElement);
-        setTimeout(() => focusOpenedDialog(overlay), 0); // after the dialog has been filled in
+        setTimeout(() => focusOpenedDialog(overlay), 0);
       } else if (!isOpen && dialogReturnFocus.has(overlay)) {
         const previous = dialogReturnFocus.get(overlay);
         dialogReturnFocus.delete(overlay);
@@ -88,7 +84,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(document.body, { attributes: true, attributeFilter: ['style', 'class'], subtree: true });
 });
 
-// the sidebar and step bar are div elements, so they need keyboard support added
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.nav-item, .stepper-step').forEach(item => {
     item.setAttribute('tabindex', '0');
@@ -97,7 +92,6 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Enter' && event.key !== ' ') return;
-  // real buttons and fields inside a card handle their own keys
   if (event.target.matches && event.target.matches('button, a, input, select, textarea')) return;
   const item = event.target.closest && event.target.closest('.nav-item, .stepper-step, .class-block-cell[tabindex]');
   if (!item) return;
@@ -105,11 +99,8 @@ document.addEventListener('keydown', event => {
   item.click();
 });
 
-// connects each visible label to its field, so screen readers announce the label and clicking it focuses the field.
-// a field with only a placeholder gets the placeholder as its name. runs again whenever forms are drawn.
 const LABELLED_FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea';
 let labelLinkCount = 0;
-// connects each label to its field so clicking the label focuses it and screen readers read it out
 function linkFormLabels() {
   document.querySelectorAll('label:not([for]), .form-label:not(label)').forEach(label => {
     if (label.querySelector('input, select, textarea')) return;
@@ -143,13 +134,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }).observe(document.body, { childList: true, subtree: true });
 });
 
-// up to two capital letters from a name's words, for the avatar ("ST" when there are none)
 function nameInitials(name) {
   return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
 }
 
-// fills a dropdown with the departments. selected is marked chosen; firstOption is the HTML of an
-// "All ..." choice put above them.
 function fillDepartmentSelect(select, selected, firstOption = '') {
   select.innerHTML = firstOption;
   DEPARTMENTS.forEach(dept => {
@@ -161,7 +149,6 @@ function fillDepartmentSelect(select, selected, firstOption = '') {
   });
 }
 
-// returns a sorted copy for a "Sort by" dropdown. items with no saved order yet count as newest.
 function sortByChoice(items, choice, addedOrder, label) {
   const added = new Map(items.map((item, index) => [item, addedOrder(item) ?? 1e9 + index]));
   const byLabel = (a, b) => label(a).localeCompare(label(b), undefined, { numeric: true, sensitivity: 'base' });
@@ -174,7 +161,6 @@ function sortByChoice(items, choice, addedOrder, label) {
   return [...items].sort(compare);
 }
 
-// a dropdown choice replaces any column heading sort on that table
 function clearTableSort(bodyId) {
   const table = document.getElementById(bodyId).closest('table');
   const sort = tableSorts.get(table);
@@ -183,11 +169,9 @@ function clearTableSort(bodyId) {
   table.querySelectorAll('th[data-sorted]').forEach(heading => heading.removeAttribute('data-sorted'));
 }
 
-// click a column heading to sort. the sort is kept when the table redraws.
 const SORTABLE_HEADINGS = '#page-rooms .data-table th, #page-faculty .data-table th, #page-subjects .data-table th, #page-users .data-table th, #page-reports .data-table th, #stepPanel-5 .lifecycle-table th';
 const tableSorts = new WeakMap();
 
-// sorts a table's rows by the clicked column, numbers in number order
 function applyTableSort(table) {
   const sort = tableSorts.get(table);
   const body = table.tBodies[0];
@@ -219,7 +203,6 @@ document.addEventListener('click', event => {
   applyTableSort(table);
 });
 
-// in-app replacement for confirm(). resolves true for the confirm button, false for cancel, Esc or a click outside.
 function askConfirm(message, { title = 'Please confirm', confirmLabel = 'Confirm', danger = false } = {}) {
   return new Promise(resolve => {
     const overlay = document.createElement('div');
@@ -244,7 +227,6 @@ function askConfirm(message, { title = 'Please confirm', confirmLabel = 'Confirm
       if (previousFocus && previousFocus.focus) previousFocus.focus();
       resolve(answer);
     };
-    // captured first so the shared Esc handler doesn't also close the form underneath
     const onKey = event => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -268,12 +250,8 @@ function askConfirm(message, { title = 'Please confirm', confirmLabel = 'Confirm
   });
 }
 
-// long dropdowns get a search box. opening a dropdown with 8 or more choices shows the choices under a search
-// box instead of the plain list; typing narrows them (every word must match), and picking one sets the dropdown
-// and fires its usual change. the dropdown itself is untouched, so all code that fills or reads it keeps working.
-// touch screens keep the phone's own picker.
 const SEARCHABLE_SELECT_MIN = 8;
-let selectSearch = null;   // the open list: { select, box, input, list, items, active }
+let selectSearch = null;
 
 function selectSearchWanted(sel) {
   return !!sel && !sel.multiple && !sel.disabled && !(sel.size > 1) && sel.options.length >= SEARCHABLE_SELECT_MIN
@@ -288,7 +266,6 @@ function closeSelectSearch(refocus) {
   if (refocus) select.focus({ preventScroll: true });
 }
 
-// highlights one row in the dropdown search list and scrolls it into view
 function setSelectSearchActive(index) {
   const s = selectSearch;
   if (!s || !s.items.length) return;
@@ -296,7 +273,6 @@ function setSelectSearchActive(index) {
   s.items.forEach(({ item }, i) => item.classList.toggle('is-active', i === s.active));
   const active = s.items[s.active].item;
   s.input.setAttribute('aria-activedescendant', active.id);
-  // scrolls only the list (scrolling the page would close it)
   if (active.offsetTop < s.list.scrollTop) s.list.scrollTop = active.offsetTop;
   else if (active.offsetTop + active.offsetHeight > s.list.scrollTop + s.list.clientHeight) s.list.scrollTop = active.offsetTop + active.offsetHeight - s.list.clientHeight;
 }
@@ -310,7 +286,6 @@ function pickSelectSearch(opt) {
   sel.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-// draws the dropdown search list: only options matching every typed word, under their group names
 function renderSelectSearchList() {
   const s = selectSearch;
   const words = s.input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -339,7 +314,7 @@ function renderSelectSearchList() {
     if (!opt.disabled) {
       const index = s.items.length;
       item.id = `selectSearchOption${index}`;
-      item.addEventListener('mousedown', event => event.preventDefault());   // the search box keeps focus
+      item.addEventListener('mousedown', event => event.preventDefault());
       item.addEventListener('click', () => pickSelectSearch(opt));
       item.addEventListener('mousemove', () => { if (selectSearch && selectSearch.active !== index) setSelectSearchActive(index); });
       s.items.push({ item, opt });
@@ -358,7 +333,6 @@ function renderSelectSearchList() {
   setSelectSearchActive(words.length || current < 0 ? 0 : current);
 }
 
-// under the dropdown, or above it when there is more room there
 function positionSelectSearch() {
   const { select, box } = selectSearch;
   const rect = select.getBoundingClientRect();
@@ -367,7 +341,6 @@ function positionSelectSearch() {
   box.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
   const below = window.innerHeight - rect.bottom - 12;
   const above = rect.top - 12;
-  // either way it stays against the dropdown's edge as the list gets shorter
   if (below >= 240 || below >= above) {
     box.style.top = `${rect.bottom + 4}px`;
     box.style.bottom = '';
@@ -379,7 +352,6 @@ function positionSelectSearch() {
   }
 }
 
-// keys for the dropdown search: arrows and page up/down move, enter picks, escape closes
 function handleSelectSearchKeys(event) {
   const s = selectSearch;
   if (!s) return;
@@ -393,14 +365,12 @@ function handleSelectSearchKeys(event) {
     event.preventDefault();
     if (s.items[s.active]) pickSelectSearch(s.items[s.active].opt);
   } else if (event.key === 'Escape' || event.key === 'Tab') {
-    // Esc closes only this list, not the dialog it sits in
     event.preventDefault();
     event.stopPropagation();
     closeSelectSearch(true);
   }
 }
 
-// opens a search box over a long dropdown so its options can be found by typing
 function openSelectSearch(sel) {
   closeSelectSearch(false);
   const box = document.createElement('div');
@@ -428,7 +398,6 @@ function openSelectSearch(sel) {
   input.focus({ preventScroll: true });
 }
 
-// clicking a long dropdown opens the search list; clicking anywhere else closes it
 document.addEventListener('mousedown', event => {
   const sel = event.target.closest && event.target.closest('select');
   if (selectSearch && !selectSearch.box.contains(event.target)) {
@@ -445,7 +414,6 @@ document.addEventListener('mousedown', event => {
   openSelectSearch(sel);
 }, true);
 
-// from the keyboard: Enter, space, alt+down or F4 on a long dropdown opens it; arrows still step through the choices
 document.addEventListener('keydown', event => {
   const sel = event.target;
   if (!sel || sel.tagName !== 'SELECT' || !selectSearchWanted(sel)) return;
@@ -455,7 +423,6 @@ document.addEventListener('keydown', event => {
   }
 });
 
-// the list follows nothing on screen, so scrolling the page or resizing the window closes it
 document.addEventListener('scroll', event => {
   if (selectSearch && !selectSearch.box.contains(event.target)) closeSelectSearch(false);
 }, true);

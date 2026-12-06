@@ -1,21 +1,13 @@
-// SCHEDULE RECOMMENDATIONS (rule-based, no AI)
-// when and where a class should go: a free day pair, time, room and teacher, ranked by the school's rules
-// (no clashes, before 5:00 PM, the section's shift, the rooms it already uses, and rooms filled toward
-// 48-60 hours a week). used when adding or moving a class by hand, and after generate for rooms under 48 hours.
-
 const RECOMMEND_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
-let slotRecommendations = [];   // the options shown in the add class dialog
-let roomMergeSuggestions = [];  // the moves shown in the generate results
+let slotRecommendations = [];
+let roomMergeSuggestions = [];
 
-// "10:00 – 11:30 AM" or "11:30 AM – 1:00 PM"
 function recommendTimeRange(start, end) {
   const a = formatTime12(start);
   const b = formatTime12(end);
   return a.slice(-2) === b.slice(-2) ? `${a.slice(0, -3)} – ${b}` : `${a} – ${b}`;
 }
 
-// the open term's classes without the given ones, and a check for free times. classes of terms running alongside
-// hold their room and teacher. classes replaces the open term's classes with a planned version (reassign faculty).
 function recommendContext(ignoreIds = [], classes = null) {
   const { activeTerm } = getActiveAcademicContext();
   const ignore = new Set(ignoreIds);
@@ -34,17 +26,11 @@ function recommendContext(ignoreIds = [], classes = null) {
   return { activeTerm, termClasses, isFree, roomMinutes };
 }
 
-// the best options for a subject part of a section: meetings (minutes each) on a day pair (or one day), with a room
-// and a teacher. preferTeacher is tried first; ignoreIds are classes being moved.
-// onlyDays limits a single meeting to those days; skip leaves out one day, time and room (the class's current place).
-// classes is a planned version of the open term's classes to fit into; onlyTeacher or excludeTeachers limit who teaches.
-// teacherOk(name, meetings) is an extra check on a teacher, given the meetings as { day, startTime, endTime }.
 function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], preferTeacher = '', limit = 3, onlyDays = null, skip = null,
   classes = null, onlyTeacher = '', excludeTeachers = [], teacherOk = null }) {
   const { activeTerm, termClasses, isFree, roomMinutes } = recommendContext(ignoreIds, classes);
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  // the same rooms generate uses: lab hours in the program's labs, lecture hours in lecture rooms
   const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
   const addedUnits = meetings.reduce((sum, m) => sum + subjectLoadUnits(subj, activeTerm.id) * m / (subjectWeeklyMinutes(subj) || m), 0);
@@ -71,11 +57,8 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
         if (!teacher) continue;
         const before = (roomMinutes[room.code] || 0) / 60;
         const after = before + meetings.reduce((a, b) => a + b, 0) / 60;
-        const late = ms.some(m => m.end > NORMAL_DAY_END_MINUTE);
+        const late = sec.shift !== 'PM' && ms.some(m => m.end > NORMAL_DAY_END_MINUTE);
         const inShift = ms.every(m => m.start >= shiftFrom && m.end <= shiftTo);
-        // lower is better: after 5:00 PM, outside the shift, a room past 60 hours or a room opened just for this
-        // class count against it; filling a room in use toward 60 hours, the section's own rooms and the teacher
-        // asked for count for it
         const score = (late ? 1000 : 0) + (inShift ? 0 : 200) + (after > maxRoomHours ? 300 : 0) + (before === 0 ? 150 : Math.max(0, maxRoomHours - after))
           - (sectionRooms.has(room.code) ? 30 : 0) - (teacher.name === preferTeacher ? 50 : 0) + start / 1000;
         options.push({ days, start, meetings, room: room.code, teacher: teacher.name, before, after, late, inShift, score,
@@ -83,7 +66,6 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
       }
     }
   }
-  // the best few, each at a different day and time
   const seen = new Set();
   return options.sort((a, b) => a.score - b.score).filter(o => {
     const key = `${o.days.join()}|${o.start}`;
@@ -104,7 +86,6 @@ function recommendationNote(o) {
     + (o.late ? ' · ends after 5:00 PM' : '') + (o.inShift ? '' : ' · outside the section\'s shift');
 }
 
-// add class dialog: the best day pair, time, room and teacher for the hours a subject still needs
 window.renderSlotRecommendations = function() {
   const box = document.getElementById('slotRecommendations');
   if (!box) return;
@@ -137,7 +118,6 @@ window.renderSlotRecommendations = function() {
         </div>`).join(''));
 };
 
-// adds every meeting of a recommendation, checked by the same rules as a class added by hand
 window.addRecommendedClasses = function(index) {
   const o = slotRecommendations[index];
   if (!o) return;
@@ -166,14 +146,12 @@ window.addRecommendedClasses = function(index) {
   updateScheduleStats();
 };
 
-// edit class dialog: better times and rooms for this one class
 function editRecommendationsHtml(item) {
   const { activeTerm } = getActiveAcademicContext();
   const sec = ACADEMIC_SECTIONS.find(s => s.code === item.section && s.termId === activeTerm.id);
   const subj = sec && curriculumSubjectFor(sec, item.subjectCode, activeTerm.id);
   if (!sec || !subj) return '';
   const part = classPart(item, subj, sec.program);
-  // a college class that meets with another on a day pair stays on its day, so the pair keeps its days
   const partner = termSchoolLevel(activeTerm.id) !== 'shs' && activeTermClasses().some(c => c.id !== item.id && c.section === item.section
     && (c.subjectCode || '').toUpperCase() === item.subjectCode.toUpperCase() && classPart(c, subj, sec.program) === part && c.day !== item.day);
   const options = recommendPlacements({ sec, subj, part, meetings: [classMinutes(item)], ignoreIds: [item.id], preferTeacher: item.instructor,
@@ -188,7 +166,6 @@ function editRecommendationsHtml(item) {
       </div>`).join('') + '</div>';
 }
 
-// fills the edit form with a recommendation; the user still saves it
 window.useEditRecommendation = function(index) {
   const o = (window.editRecommendations || [])[index];
   if (!o) return;
@@ -200,15 +177,11 @@ window.useEditRecommendation = function(index) {
   set('editScheduleInstructor', o.teacher);
 };
 
-// after generate: rooms under 48 hours whose classes fit into other rooms in use
-// for each room in use under 48 hours: its classes keep their day, time, teacher and section, and move into other
-// rooms in use that are free then and stay at 60 hours or less. offered only when every class fits, so the room
-// becomes free and the others move toward the target.
 function findRoomMergeSuggestions() {
   const { termClasses, isFree, roomMinutes } = recommendContext();
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const minutes = { ...roomMinutes };
-  const taken = new Map();   // extra bookings from earlier suggestions, so two suggestions don't use the same time
+  const taken = new Map();
   const under = Object.keys(minutes).filter(r => minutes[r] / 60 < minRoomHours).sort((a, b) => minutes[a] - minutes[b]);
   const suggestions = [];
   under.forEach(from => {
@@ -228,7 +201,7 @@ function findRoomMergeSuggestions() {
           && (planned[r.code] + end - start) / 60 <= maxRoomHours
           && isFree('room', c.day, r.code, start, end) && !(plannedTaken.get(`${r.code}|${c.day}`) || []).some(([s, e]) => start < e && end > s))
         .sort((a, b) => (planned[b.code] || 0) - (planned[a.code] || 0))[0];
-      if (!to) return;   // a class that fits nowhere keeps the room in use, so no suggestion for it
+      if (!to) return;
       moves.push({ id: c.id, to: to.code });
       planned[to.code] += end - start;
       planned[from] -= end - start;
@@ -252,7 +225,6 @@ function roomMergeLinesHtml() {
       <button type="button" class="btn btn-outline btn-sm" onclick="applyRoomMerge(${i})">Apply Suggestion</button></li>`).join('');
 }
 
-// moves the classes (room only: day, time, teacher and section stay), then saves; undo last change can take it back
 window.applyRoomMerge = function(index) {
   const s = roomMergeSuggestions[index];
   if (!s) return;

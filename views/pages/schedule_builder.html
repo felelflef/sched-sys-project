@@ -1,6 +1,4 @@
-<!-- module 1: interactive schedule management -->
 <div class="module-page active" id="page-schedule">
-  <!-- lifecycle stepper navigation -->
   <div class="schedule-stepper-container">
     <div class="schedule-stepper">
       <div class="stepper-step" id="stepBtn-1" onclick="clickScheduleStep(1)">
@@ -69,7 +67,6 @@
 
   <div class="step-help" id="stepHelp" role="note"></div>
 
-  <!-- step 1: school year -->
   <div class="step-panel" id="stepPanel-1">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -99,7 +96,6 @@
             </tr>
           </thead>
           <tbody id="schoolYearTableBody">
-            <!-- populated via JS -->
           </tbody>
         </table>
       </div>
@@ -110,7 +106,6 @@
     </div>
   </div>
 
-  <!-- step 2: school term -->
   <div class="step-panel" id="stepPanel-2">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -126,7 +121,7 @@
         </div>
       </div>
 
-      <div id="schoolTermBoxes"><!-- populated via JS --></div>
+      <div id="schoolTermBoxes"></div>
 
       <div class="dialog-actions-spread">
         <button class="btn btn-outline" onclick="goToScheduleStep(1)">&larr; Back to Step 1</button>
@@ -135,7 +130,6 @@
     </div>
   </div>
 
-  <!-- step 3: load subjects -->
   <div class="step-panel" id="stepPanel-3">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -156,7 +150,6 @@
         </div>
       </div>
 
-      <!-- filter bar for subjects -->
       <div style="display:flex; gap:12px; margin-bottom:16px; flex-wrap:wrap; background:#F8FAFD; padding:12px; border-radius:8px; border:1px solid var(--border-subtle);">
         <div class="filter-group">
           <label>Term:</label>
@@ -211,7 +204,6 @@
             </tr>
           </thead>
           <tbody id="subjectOfferingTableBody">
-            <!-- populated via JS -->
           </tbody>
         </table>
       </div>
@@ -223,7 +215,6 @@
     </div>
   </div>
 
-  <!-- step 6: validate resources -->
   <div class="step-panel" id="stepPanel-6">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -237,11 +228,9 @@
           </div>
         </div>
         <div id="readinessStatusBadge">
-          <!-- populated via JS -->
         </div>
       </div>
 
-      <!-- top KPI stats for resources -->
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; margin-bottom:18px;">
         <div class="info-panel-flat">
           <div class="section-caption-plain">Lecture Rooms Available</div>
@@ -260,9 +249,7 @@
         </div>
       </div>
 
-      <!-- two column detailed audit -->
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
-        <!-- room inventory audit -->
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
           <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
             <span>Classroom Inventory & Capacity</span>
@@ -279,13 +266,11 @@
                 </tr>
               </thead>
               <tbody id="valRoomTableBody">
-                <!-- populated via JS -->
               </tbody>
             </table>
           </div>
         </div>
 
-        <!-- faculty specialization audit -->
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
           <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
             <span>Faculty Availability & Qualifications</span>
@@ -302,18 +287,15 @@
                 </tr>
               </thead>
               <tbody id="valFacultyTableBody">
-                <!-- populated via JS -->
               </tbody>
             </table>
           </div>
         </div>
       </div>
 
-      <!-- readiness checklist -->
       <div class="readiness-box" style="margin-top:16px;">
         <div style="font-weight:800; font-size:0.929rem; color:#1C3664; margin-bottom:6px;">Pre-Scheduling Readiness Checklist</div>
         <div id="readinessChecklistContainer">
-          <!-- populated via JS -->
         </div>
       </div>
 
@@ -324,7 +306,6 @@
     </div>
   </div>
 
-  <!-- step 4: create sections -->
   <div class="step-panel" id="stepPanel-4">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -334,7 +315,7 @@
             Academic Sections Configuration
           </div>
           <div class="text-hint-mt3">
-            Configure and split academic sections for the semester.
+            Configure academic sections for the semester.
           </div>
         </div>
         <div style="display:flex; gap:8px;">
@@ -343,8 +324,6 @@
         </div>
       </div>
 
-
-      <!-- sections table -->
       <div style="overflow-x:auto;">
         <table class="lifecycle-table">
           <thead>
@@ -363,7 +342,6 @@
             </tr>
           </thead>
           <tbody id="sectionsTableBody">
-            <!-- populated via JS -->
           </tbody>
         </table>
       </div>
@@ -375,7 +353,6 @@
     </div>
   </div>
 
-  <!-- step 5: rooms & instructors -->
   <div class="step-panel" id="stepPanel-5">
     <div class="lifecycle-card">
       <div class="lifecycle-card-header">
@@ -389,7 +366,7 @@
           </div>
         </div>
       </div>
-      <div id="roomPlanList"><!-- populated via JS --></div>
+      <div id="roomPlanList"></div>
       <div class="dialog-actions-spread">
         <button class="btn btn-outline" onclick="goToScheduleStep(4)">&larr; Back to Step 4</button>
         <button class="btn btn-primary" onclick="goToScheduleStep(6)">Next: Step 6, Validate Resources &rarr;</button>
@@ -397,12 +374,9 @@
     </div>
   </div>
 
-  <!-- step 7: schedule management & timetable view -->
   <div class="step-panel active" id="stepPanel-7">
-    <!-- what the last generate produced, shown right after it runs -->
     <div class="generate-summary" id="generateSummary" role="status" hidden></div>
 
-    <!-- diagnostics: unassigned classes alert banner -->
     <div class="unassigned-banner" id="unassignedBanner">
       <div class="unassigned-title">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -413,14 +387,11 @@
         <button type="button" class="btn btn-outline btn-sm" id="unassignedToggle" aria-controls="unassignedList" aria-expanded="true" onclick="toggleUnassignedList()">Hide details</button>
       </div>
       <ul class="unassigned-list" id="unassignedList">
-        <!-- populated if any item unassigned -->
       </ul>
     </div>
 
-    <!-- grid controls & toolbar: what to show on the first row, what to do on the second -->
     <div class="grid-controls">
       <div class="grid-controls-row">
-      <!-- show the timetable by section, room or teacher; all three can be edited -->
       <div class="grid-mode-switch" role="group" aria-label="Show the timetable by">
         <button type="button" class="btn btn-primary btn-sm" data-grid-mode="section" aria-pressed="true" onclick="setGridMode('section')">Section</button>
         <button type="button" class="btn btn-outline btn-sm" data-grid-mode="room" aria-pressed="false" onclick="setGridMode('room')">Room</button>
@@ -446,7 +417,6 @@
         </select>
         <label style="margin-left:4px;">Section:</label>
         <select id="sectionSelect" style="min-width:130px;">
-          <!-- populated dynamically -->
         </select>
         <input type="search" id="sectionSearchInput" placeholder="Search section..." aria-label="Search section" oninput="handleSectionSearch(this.value)" style="width:120px; margin-left:6px;" />
         </span>
@@ -454,14 +424,11 @@
           <label for="gridPickSelect" id="gridPickLabel">Room:</label>
           <select id="gridPickSelect" onchange="setGridSelection(this.value)" style="min-width:180px;"></select>
         </span>
-        <!-- the school year to look at (only your own view; step 1 sets it for everyone) -->
         <select id="masterScheduleSyFilter" onchange="handleActiveYearFilter(this)" aria-label="Academic year to view" title="Academic year to view">
-          <!-- populated dynamically via JS -->
         </select>
       </div>
       </div>
 
-      <!-- progress and actions. Less-used actions are under more. -->
       <div class="grid-controls-row grid-actions-row">
         <span class="schedule-progress" role="status"><strong id="statAssignedSections">0</strong> of <strong id="statTotalSections">0</strong> sections fully scheduled</span>
         <span id="publishStatus" class="publish-status" role="status" hidden></span>
@@ -508,9 +475,7 @@
       </div>
     </div>
 
-    <!-- section timetable sheet card (Spreadsheet-like) -->
     <div class="card timetable-sheet-card" id="sectionTimetableCard">
-      <!-- sheet header -->
       <div class="timetable-sheet-header">
         <div class="sheet-header-left">
           <div class="section-badge-program" id="sheetProgramYear">BS in Information Technology &bull; 1st Year</div>
@@ -532,7 +497,6 @@
         </div>
       </div>
 
-      <!-- spreadsheet grid container -->
       <div class="timetable-table-container">
         <table class="section-spreadsheet-table" id="sectionScheduleTable">
           <thead>
@@ -547,7 +511,6 @@
             </tr>
           </thead>
           <tbody id="sectionGridBody">
-            <!-- populated by JS with tight 30-min rows and merged class cells -->
           </tbody>
           <tfoot>
             <tr class="footer-hours-row">
@@ -569,7 +532,6 @@
         </table>
       </div>
 
-      <!-- legend bar -->
       <div class="timetable-legend-bar">
         <span class="legend-label">Colored by room:</span>
         <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>

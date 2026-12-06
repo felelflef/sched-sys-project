@@ -1,22 +1,18 @@
-// module 3 — room information (add / edit / remove)
-
 function saveRoomToServer(action, room) {
   if (IS_STANDALONE) return;
-  fetch('api/rooms.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action,
-      room_id: room.dbId,
-      room_name_number: room.code,
-      room_type: room.type,
-      capacity: room.cap,
-      floor_level: parseInt(room.floor, 10)
-    })
-  }).catch(() => {});
+  const body = JSON.stringify({
+    action,
+    room_id: room.dbId,
+    room_name_number: room.code,
+    room_type: room.type,
+    capacity: room.cap,
+    floor_level: parseInt(room.floor, 10)
+  });
+  flushScheduleSave()
+    .then(() => fetch('api/rooms.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }))
+    .catch(() => {});
 }
 
-// draws the room table with each room's type, seats, floor and how much it is used
 function renderRoomTable() {
   const tbody = document.getElementById('roomTableBody');
   if (!tbody) return;
@@ -76,7 +72,6 @@ function renderRoomTable() {
   }
 }
 
-// opens the room form empty
 window.openAddRoomModal = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add rooms.');
@@ -93,7 +88,6 @@ window.openAddRoomModal = function() {
   document.getElementById('roomModal').style.display = 'flex';
 };
 
-// opens the room form filled with a room's details
 window.openEditRoomModal = function(code) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit rooms.');
@@ -112,11 +106,8 @@ window.openEditRoomModal = function(code) {
   document.getElementById('roomModal').style.display = 'flex';
 };
 
-window.closeRoomModal = function() {
-  document.getElementById('roomModal').style.display = 'none';
-};
+window.closeRoomModal = () => closeModal('roomModal');
 
-// saves the room form: checks the code, seats and floor, then adds or edits the room through api/rooms.php
 window.submitRoomForm = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save room changes.');
@@ -143,7 +134,6 @@ window.submitRoomForm = async function() {
   if (origCode) {
     const room = ROOMS.find(r => r.code === origCode);
     if (room) {
-      // classes the room can no longer hold come off the schedule
       const updated = { ...room, floor, type, cap };
       const broken = MASTER_SCHEDULE_DATA.filter(c => {
         if (c.room !== origCode) return false;
@@ -178,7 +168,6 @@ window.submitRoomForm = async function() {
   renderGrid();
 };
 
-// opens the remove room window, listing the classes held there
 window.promptDeleteRoom = function(code) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove rooms.');
@@ -199,11 +188,8 @@ window.promptDeleteRoom = function(code) {
   document.getElementById('deleteRoomModal').style.display = 'flex';
 };
 
-window.closeDeleteRoomModal = function() {
-  document.getElementById('deleteRoomModal').style.display = 'none';
-};
+window.closeDeleteRoomModal = () => closeModal('deleteRoomModal');
 
-// removes a room through api/rooms.php; its classes are taken off the timetable
 window.confirmDeleteRoom = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove rooms.');

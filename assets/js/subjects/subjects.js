@@ -1,12 +1,9 @@
-// module — subject catalog & curriculum management
-
 function renderSubjectDeptFilterOptions() {
   const select = document.getElementById('subjectDeptFilter');
   if (!select) return;
   fillDepartmentSelect(select, select.value, '<option value="all">All Subject Areas</option>');
 }
 
-// fills the subject code suggestions used by the class forms
 function renderSubjectDatalist() {
   const dl = document.getElementById('subjectDatalist');
   if (!dl) return;
@@ -19,7 +16,6 @@ function renderSubjectDatalist() {
   });
 }
 
-// draws the subject catalog table with each subject's department, units, level and terms offered
 function renderSubjectTable() {
   const tbody = document.getElementById('subjectTableBody');
   if (!tbody) return;
@@ -43,13 +39,11 @@ function renderSubjectTable() {
   const searchVal = (document.getElementById('subjectSearchInput')?.value || '').trim().toLowerCase();
 
   const filtered = SUBJECTS.filter(s => {
-    // department / eligibility filter
     let matchDept = true;
     if (filterVal !== 'all') {
       matchDept = s.dept === filterVal;
     }
 
-    // search filter
     let matchSearch = true;
     if (searchVal) {
       matchSearch = s.code.toLowerCase().includes(searchVal) || s.title.toLowerCase().includes(searchVal);
@@ -58,7 +52,6 @@ function renderSubjectTable() {
     return matchDept && matchSearch && (levelFilter === 'all' || catalogFitsLevel(s, levelFilter));
   });
 
-  // a subject for both levels counts under college and under senior high school
   const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   setText('statTotalSubjects', SUBJECTS.length);
   setText('statCollegeSubjects', SUBJECTS.filter(s => catalogFitsLevel(s, 'tertiary')).length);
@@ -103,8 +96,6 @@ function renderSubjectTable() {
   });
 }
 
-// a subject is linked to the FCC certificates that cover it (its whole area, or the subject itself when chosen);
-// their holders may teach it
 function certificatesCoveringSubject(code, area) {
   return FCC_CERTIFICATES.filter(c => certificateCovers(c, code, area));
 }
@@ -119,7 +110,6 @@ function subjectCertificatesHtml(code, area) {
     return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600;" title="${holders} teacher${holders === 1 ? '' : 's'} hold this certificate">${escapeHtml(c.name)}</span>`;
   }).join('')}</div>`;
 }
-// the line under subject area in the subject form
 function renderSubjectCertLink() {
   const box = document.getElementById('subjectCertLink');
   const area = document.getElementById('subjectDeptSelect')?.value || '';
@@ -134,7 +124,6 @@ function renderSubjectCertLink() {
       }).join('; ')}</span>`;
 }
 
-// moving a catalog subject to another area must not strand classes taught through a certificate for its old area
 function areaChangeProblem(code, newArea) {
   const subj = SUBJECTS.find(s => s.code.toUpperCase() === code.toUpperCase());
   if (!subj || subj.dept === newArea) return null;
@@ -150,7 +139,6 @@ function areaChangeProblem(code, newArea) {
   return `${names} teach${lost.length === 1 && !names.includes(',') ? 'es' : ''} ${code} through an FCC certificate for ${oldArea}. Moving ${code} to ${newArea} would leave ${lost.length === 1 ? 'that class' : 'those classes'} without a qualified teacher. Give them a certificate covering ${newArea} or reassign the classes first.`;
 }
 
-// opens the catalog subject form empty
 window.openAddSubjectModal = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add subjects.');
@@ -173,7 +161,6 @@ window.openAddSubjectModal = function() {
   document.getElementById('subjectModal').style.display = 'flex';
 };
 
-// opens the catalog subject form filled with a subject's details
 window.openEditSubjectModal = function(code) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit subjects.');
@@ -197,11 +184,8 @@ window.openEditSubjectModal = function(code) {
   document.getElementById('subjectModal').style.display = 'flex';
 };
 
-window.closeSubjectModal = function() {
-  document.getElementById('subjectModal').style.display = 'none';
-};
+window.closeSubjectModal = () => closeModal('subjectModal');
 
-// saves a catalog subject (save_catalog_subject); checks code, title, units and department first
 window.submitSubjectForm = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save subjects.');
@@ -237,7 +221,6 @@ window.submitSubjectForm = async function() {
     return;
   }
   if (origCode) {
-    // edit existing
     const subj = SUBJECTS.find(s => s.code.toLowerCase() === origCode.toLowerCase());
     if (subj) {
       subj.title = title;
@@ -247,7 +230,6 @@ window.submitSubjectForm = async function() {
       saveCatalogSubject(subj);
     }
   } else {
-    // add new
     if (SUBJECTS.some(s => s.code.toLowerCase() === code.toLowerCase())) {
       alert(`Subject code ${code} already exists in the catalog.`);
       return;
@@ -268,7 +250,6 @@ window.submitSubjectForm = async function() {
   renderSubjectDatalist();
 };
 
-// opens the remove subject window, listing where the subject is still used
 window.promptDeleteSubject = function(code) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
@@ -283,18 +264,14 @@ window.promptDeleteSubject = function(code) {
   document.getElementById('deleteSubjectModal').style.display = 'flex';
 };
 
-window.closeDeleteSubjectModal = function() {
-  document.getElementById('deleteSubjectModal').style.display = 'none';
-};
+window.closeDeleteSubjectModal = () => closeModal('deleteSubjectModal');
 
-// removes a catalog subject (delete_catalog_subject)
 window.confirmDeleteSubject = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
     return;
   }
   const code = document.getElementById('deleteSubjectTargetCode').value;
-  // an FCC certificate only covers catalog subjects, so its holders would lose these classes (the server refuses the same)
   const certTaught = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === code.toUpperCase())
     .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, code); });
   if (certTaught.length > 0) {

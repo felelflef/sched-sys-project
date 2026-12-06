@@ -1,6 +1,3 @@
-// step 7: timetable grid — drawing the week, section search, stats
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
 function updateSectionDropdown() {
   const prog = document.getElementById('programFilter')?.value || 'all';
   const yr = document.getElementById('yearFilter')?.value || 'all';
@@ -29,22 +26,16 @@ function updateSectionDropdown() {
   }
 }
 
-// main timetable grid renderer
-// step 7 shows one section, room or teacher at a time. room and teacher views also show the classes of the
-// term running alongside (college with SHS), read-only, because those hold the same rooms and teachers.
 let gridMode = 'section';
 const gridSelection = { room: '', teacher: '' };
 const GRID_MODE_LABELS = { section: 'Section', room: 'Room', teacher: 'Teacher' };
 
-// only the open term's classes are shown. terms running alongside still hold their rooms and teachers: every
-// check (generate, edits, moves, the server) keeps them from being double-booked.
 function gridModeClasses() {
   if (gridMode === 'section') return activeTermClasses().filter(c => c.section === currentSelectedSection);
   const selected = gridSelection[gridMode];
   return activeTermClasses().filter(c => gridMode === 'room' ? c.room === selected : c.instructor === selected);
 }
 
-// switches the timetable between the section, room and teacher views
 window.setGridMode = function(mode) {
   gridMode = mode;
   document.querySelectorAll('[data-grid-mode]').forEach(btn => {
@@ -62,15 +53,12 @@ window.setGridSelection = function(value) {
   renderGrid();
 };
 
-// the line above the timetable's title. the term and school year stay off it on screen (the page subtitle and the
-// school-year picker show them); PDFs add them back from data-term (sheetHeaderFor in schedule/export.js).
 function setSheetSubtitle(text, activeTerm, activeSy) {
   const el = document.getElementById('sheetProgramYear');
   el.textContent = text;
   el.dataset.term = `${activeTerm.termName} ${activeSy.yearCode}`;
 }
 
-// draws the timetable for one room or one teacher, picked from a dropdown
 function renderRoomOrTeacherGrid(tbody) {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const options = gridMode === 'room'
@@ -101,7 +89,6 @@ function renderRoomOrTeacherGrid(tbody) {
   tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule(), gridMode);
   renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours');
 }
-// the three numbers under the timetable title
 function setSheetStat(index, label, value) {
   const labels = ['sheetStatLabel1', 'sheetStatLabel2', 'sheetStatLabel3'];
   const values = ['sheetTotalUnits', 'sheetStudentsCount', 'sheetAdviser'];
@@ -109,7 +96,6 @@ function setSheetStat(index, label, value) {
   document.getElementById(values[index]).textContent = value;
 }
 
-// draws the main timetable grid for the chosen section (or room or teacher), with each class as a block
 function renderGrid() {
   const tbody = document.getElementById('sectionGridBody');
   if (!tbody) return;
@@ -124,7 +110,6 @@ function renderGrid() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   let filteredClasses = [];
 
-  // section view
   {
     if (!currentSelectedSection) {
       setSheetSubtitle('', activeTerm, activeSy);
@@ -164,9 +149,6 @@ function renderGrid() {
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
 }
 
-// builds the timetable rows. readOnly leaves out editing, dragging and conflict notes.
-
-// " · Lab" or " · Lecture" on a class of a subject that has both parts
 function classPartTag(item) {
   const sec = ACADEMIC_SECTIONS.find(s => s.code === item.section && (!item.termId || s.termId === item.termId));
   const subj = sec && curriculumSubjectFor(sec, item.subjectCode, sec.termId);
@@ -174,13 +156,10 @@ function classPartTag(item) {
   return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
 }
 
-// view ('room' or 'teacher') leaves out what the whole sheet already shows: the room on a room's own timetable, the
-// teacher on a teacher's. the section always shows. without it, every line shows.
 function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
-  // auto-trim used range: calculate earliest start & latest end
-  let minMinutes = CLASS_DAY_START; // 6:30 AM
-  let maxMinutes = CLASS_DAY_END; // 7:00 PM
+  let minMinutes = CLASS_DAY_START;
+  let maxMinutes = CLASS_DAY_END;
 
   if (filteredClasses.length > 0) {
     let earliest = 24 * 60;
@@ -192,19 +171,16 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
       if (e > latest) latest = e;
     });
 
-    // round down to closest 30 min boundary, with 30 min buffer
     minMinutes = Math.max(CLASS_DAY_START, Math.floor((earliest - 30) / 30) * 30);
     maxMinutes = Math.min(CLASS_DAY_END, Math.ceil((latest + 30) / 30) * 30);
   }
 
-  // generate 30-min time slots within used range
   const slots = [];
   for (let m = minMinutes; m < maxMinutes; m += 30) {
     slots.push(m);
   }
 
-  // pre-calculate merged cells layout
-  const gridMatrix = {}; // key: day -> object of slotMin -> cell descriptor
+  const gridMatrix = {};
   DAYS.forEach(day => {
     gridMatrix[day] = {};
   });
@@ -221,14 +197,12 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
         classItem: c,
         rowspan
       };
-      // mark intermediate slots as consumed
       for (let s = sMin + 30; s < eMin; s += 30) {
         gridMatrix[c.day][s] = { type: 'consumed' };
       }
     }
   });
 
-  // check conflicts across global data (same room, instructor, or section overlap)
   function checkClassConflict(classItem) {
     const booked = findDoubleBooking(classItem);
     if (booked) return { room: 'Room double-booked', faculty: 'Faculty double-booked', section: 'Section double-booked' }[booked.clash];
@@ -240,11 +214,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
     return facultyAvailabilityProblem(classItem.instructor, classItem.day, classItem.startTime, classItem.endTime);
   }
 
-  // each block takes the colour of the room it meets in (lecture room, computer lab or specialized lab, see
-  // roomKindOf), and names that room type in words, so the colour is never the only cue
   const typeLabels = { lecture: 'Lecture', lab: 'Lab', pe: 'PE', special: 'Special' };
 
-  // render HTML rows: hour rows get a solid line and a full label, half-hour rows a lighter line
   let rowsHtml = '';
   slots.forEach(slotMin => {
     const timeStr = minutesToTime(slotMin);
@@ -256,27 +227,21 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
       const cell = gridMatrix[day][slotMin];
 
       if (cell && cell.type === 'consumed') {
-        // skip rendering because upper merged cell spans over this
         return;
       }
 
       if (cell && cell.type === 'class') {
         const item = cell.classItem;
-        // a class of the term running alongside is shown for reference; it is edited from its own term
         const cellReadOnly = readOnly || (item.termId && item.termId !== viewedTermId);
         const conflictReason = cellReadOnly ? null : checkClassConflict(item);
         const conflictClass = conflictReason ? 'has-conflict' : '';
         const itemType = (item.type || 'lecture').toLowerCase();
         const roomKind = roomKindOf(item.room);
         const roomKindLabel = ROOM_KIND_LABELS[roomKind];
-        // beside the course code: the room type in words (lecture, lab, special lab); PE and NSTP keep their own tag
         const kindTag = ['pe', 'special'].includes(itemType) ? typeLabels[itemType] : ROOM_KIND_SHORT[roomKind];
         const startLabel = formatTime12(item.startTime);
         const endLabel = formatTime12(item.endTime);
-        // "7:00 – 8:30 AM" when both ends share AM/PM, otherwise "11:30 AM – 1:00 PM"
         const timeRange = startLabel.slice(-2) === endLabel.slice(-2) ? `${startLabel.slice(0, -3)} – ${endLabel}` : `${startLabel} – ${endLabel}`;
-        // room and section on one line ("CL-101 · CS201A", short enough to fit a narrow box), the teacher on the next;
-        // a room's sheet leaves out the room, a teacher's the teacher
         const placeLine = [view !== 'room' ? escapeHtml(item.room) : '', `<span class="class-sec-badge">${escapeHtml(item.section)}</span>`]
           .filter(Boolean).join(' · ');
 
@@ -311,7 +276,6 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
       } else if (readOnly) {
         rowsHtml += `<td class="empty-cell"></td>`;
       } else {
-        // empty cell: droppable target & clickable manual schedule slot
         rowsHtml += `
           <td class="empty-cell" data-drop-day="${day}" data-drop-slot="${slotMin}"
               ondragover="handleSlotDragOver(event)"
@@ -330,7 +294,6 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
   return rowsHtml;
 }
 
-// fills in a timetable's daily and weekly hour totals
 function renderTimetableHours(filteredClasses, dayIdPrefix, totalId) {
   let weeklyTotalMins = 0;
   DAYS.forEach(day => {
@@ -349,7 +312,6 @@ function renderTimetableHours(filteredClasses, dayIdPrefix, totalId) {
   }
 }
 
-// section search handler
 function handleSectionSearch(query) {
   const q = (query || '').trim().toLowerCase();
   if (!q) return;
@@ -365,7 +327,6 @@ function handleSectionSearch(query) {
   }
 }
 
-// dynamic stats & subtitles updater
 function updateScheduleStats() {
   const summary = document.getElementById('generateSummary');
   if (summary && !summary.hidden && summary.dataset.termId !== String(getActiveAcademicContext().activeTerm.id)) summary.hidden = true;
@@ -403,7 +364,6 @@ function updateScheduleStats() {
 
   const sub4 = document.getElementById('stepSub-4');
   if (sub4) sub4.textContent = `${totalSections} Sections`;
-  // rooms & teachers is optional (anything left on automatic is picked when generating): how many sections have a room set
   const sub5 = document.getElementById('stepSub-5');
   if (sub5) {
     const withRoom = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && s.homeRoom).length;

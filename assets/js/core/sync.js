@@ -1,11 +1,6 @@
-// shared database sync
-// the database is the source of truth once published.
-// localStorage is only a cache and the file:// demo store.
-
-// saves that create records need a reload so the browser gets the server's IDs
 const RELOAD_AFTER_ACTIONS = new Set([
-  'save_school_year', 'save_term_subject', 'save_section',
-  'split_section', 'auto_generate_sections', 'delete_section',
+  'save_school_year', 'delete_school_year', 'save_term_subject', 'save_section',
+  'auto_generate_sections', 'delete_section',
   'delete_catalog_subject', 'save_departments', 'save_faculty_qualifications', 'add_term_subjects', 'edit_user',
   'save_term', 'delete_term', 'save_certificate', 'delete_certificate', 'save_catalog_subject'
 ]);
@@ -14,8 +9,8 @@ const MAX_DB_INT = 2147483647;
 let publishOffered = false;
 let reloadTimer = null;
 let scheduleSaveTimer = null;
+const pendingScheduleSaves = new Map();
 
-// turns one class row from the server into the class object the timetable uses (section, subject, hours, teacher)
 function mapServerClass(row, sections, subjects) {
   const termId = row.term_id ? Number(row.term_id) : undefined;
   const section = sections.find(s => s.code === row.section_name && (!termId || s.termId === termId));
@@ -34,7 +29,6 @@ function mapServerClass(row, sections, subjects) {
     subjectCode: row.subject_code,
     subjectTitle: subject ? subject.name : row.subject_code,
     type: subject ? subject.type : 'lecture',
-    // a class carries the share of the subject's units that its time represents
     units: weeklyHours > 0 ? Math.round((units * classHours / weeklyHours) * 100) / 100 : (units >= 3 ? 1.5 : units),
     room: row.room_name_number,
     instructor: row.faculty_name,
@@ -46,7 +40,6 @@ function mapServerClass(row, sections, subjects) {
   };
 }
 
-// replaces the browser's copy of all school data with what api/schedules.php sent (years, terms, subjects, sections, classes...)
 function applyServerState(data) {
   SCHOOL_YEARS = data.years.map(y => ({
     id: Number(y.year_id),
@@ -160,7 +153,6 @@ function applyServerState(data) {
   renderFacultyCards();
 }
 
-// the database decides each teacher's allowed subjects
 function applyServerFaculty(data) {
   const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
   data.faculty.forEach((row, index) => {
@@ -186,21 +178,15 @@ function applyServerFaculty(data) {
       .filter(c => c.email.toLowerCase() === email)
       .map(c => Number(c.cert_id));
   });
-  // teachers with no account in the database (such as the built-in demo ones) can't be given classes
   const onServer = new Set(data.faculty.map(row => row.email.toLowerCase()));
   FACULTY.splice(0, FACULTY.length, ...FACULTY.filter(f => f.email && onServer.has(f.email.toLowerCase())));
 }
 
-// whether the server answers. when it doesn't, a banner says the screen shows the last saved copy and that changes
-// can't be saved; the app retries every 15 seconds and reloads the saved data once the server is back.
 let serverReachable = true;
 let serverRetryTimer = null;
-// the last data loaded from the server, and how many saves succeeded since, so a change that couldn't be saved
-// can be taken off the screen without hiding changes that were saved
 let lastSavedServerData = null;
 let savesSinceServerLoad = 0;
 
-// shows or hides the "can't reach the server" bar at the top
 function markServerReachable(reachable) {
   if (IS_STANDALONE || reachable === serverReachable) return;
   serverReachable = reachable;
@@ -218,7 +204,6 @@ function markServerReachable(reachable) {
   serverRetryTimer = reachable ? null : setInterval(() => { if (CURRENT_USER) loadServerState(); }, 15000);
 }
 
-// a save that never reached the server: put the screen back to the saved data when that's safe, and say so
 function handleSaveUnreachable() {
   markServerReachable(false);
   if (lastSavedServerData && savesSinceServerLoad === 0) {
@@ -228,7 +213,6 @@ function handleSaveUnreachable() {
   return false;
 }
 
-// loads all school data from api/schedules.php?action=get_lifecycle and applies it, so every screen shows the database
 async function loadServerState() {
   if (IS_STANDALONE || !CURRENT_USER) return;
   try {
@@ -254,7 +238,6 @@ async function loadServerState() {
   }
 }
 
-// replaces client-generated term IDs that don't fit the database's INT columns
 function normalizeLocalTermIds() {
   let nextId = Math.max(0, ...SCHOOL_TERMS.map(t => t.id).filter(id => id <= MAX_DB_INT)) + 1;
   SCHOOL_TERMS.filter(t => t.id > MAX_DB_INT).forEach(term => {
@@ -266,7 +249,6 @@ function normalizeLocalTermIds() {
   });
 }
 
-// sends the whole local copy (years, terms, subjects, sections, classes) to api/schedules.php in one save
 async function publishLocalState() {
   normalizeLocalTermIds();
   const { activeTerm } = getActiveAcademicContext();
@@ -298,7 +280,6 @@ async function publishLocalState() {
 function queueServerReload() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    // let a pending schedule save finish so a reload can't undo it
     if (scheduleSaveTimer) queueServerReload();
     else loadServerState();
   }, 500);
@@ -312,11 +293,8 @@ function handleApiWriteSaved(url, body) {
   if (RELOAD_AFTER_ACTIONS.has(action) || /rooms\.php/.test(url)) queueServerReload();
 }
 
-// saves run one at a time, each carrying the version it was based on.
-// if someone else saved first the server refuses, and the latest schedule is loaded.
 let scheduleSaveChain = Promise.resolve();
 
-// adds each class's teacher email, which the server uses to find the teacher
 function withFacultyEmails(schedules) {
   return schedules.map(c => {
     const fac = FACULTY.find(f => f.name === c.instructor);
@@ -324,7 +302,6 @@ function withFacultyEmails(schedules) {
   });
 }
 
-// saves one term's timetable to api/schedules.php; saves run one after another and carry the term's version so two editors can't overwrite each other
 function saveTermSchedule(action, termId, schedules, extra = {}) {
   if (IS_STANDALONE) return Promise.resolve({ ok: true });
   const result = scheduleSaveChain.then(async () => {
@@ -348,14 +325,11 @@ function saveTermSchedule(action, termId, schedules, extra = {}) {
   return result;
 }
 
-// undo for hand edits (add, move, edit, delete, lock). each saved change remembers the timetable as it was just
-// before, up to the last 10. if someone else changes the same term, the list is cleared, so undo can never
-// remove their work.
 const EDIT_UNDO_LIMIT = 10;
-let editUndoStack = [];          // each entry: { termId, classes } — the timetable just before one change
-let editUndoBaseline = null;     // { termId, classes }: the open term's timetable as last saved or loaded
+let editUndoStack = [];
+let editUndoBaseline = null;
 let editUndoTermId = null;
-let editUndoKnownVersion = null; // the term's schedule version after our own last save
+let editUndoKnownVersion = null;
 let undoInProgress = false;
 const copyClasses = list => list.map(c => ({ ...c }));
 const currentTermSnapshot = () => ({ termId: getActiveAcademicContext().activeTerm.id, classes: copyClasses(activeTermClasses()) });
@@ -366,8 +340,6 @@ function clearEditUndo() {
   editUndoBaseline = currentTermSnapshot();
   updateUndoEditButton();
 }
-// after data loads or the open term changes: start over for a different term, or when the version moved because
-// of someone else's save; then take the open term's timetable as the starting point
 function refreshEditUndoBaseline() {
   const { activeTerm } = getActiveAcademicContext();
   if (!activeTerm) return;
@@ -383,12 +355,10 @@ function updateUndoEditButton() {
   btn.disabled = editUndoStack.length === 0 || !canEditSchedule();
   btn.textContent = editUndoStack.length ? `Undo Last Change (${editUndoStack.length})` : 'Undo Last Change';
 }
-// puts back the timetable as it was before the last edit and saves it
 window.undoLastEdit = function() {
   if (!editUndoStack.length || !canEditSchedule()) return;
   const { activeTerm } = getActiveAcademicContext();
   const previous = editUndoStack.pop();
-  // an entry only ever goes back into the term it came from
   if (previous.termId !== activeTerm.id) {
     editUndoStack = [];
     updateUndoEditButton();
@@ -406,11 +376,8 @@ window.undoLastEdit = function() {
   alert('Your last change was undone.');
 };
 
-// saves the active term's timetable after a manual change
 function queueScheduleSave() {
   if (IS_STANDALONE) return;
-  // remember the timetable as it was before this change, unless this save is itself an undo. A starting point
-  // from another term is never used: the list starts over in the term now open.
   const openTermId = getActiveAcademicContext().activeTerm.id;
   if (editUndoBaseline && editUndoBaseline.termId !== openTermId) {
     editUndoStack = [];
@@ -424,16 +391,25 @@ function queueScheduleSave() {
   undoInProgress = false;
   editUndoBaseline = currentTermSnapshot();
   updateUndoEditButton();
+  pendingScheduleSaves.set(openTermId, copyClasses(withFacultyEmails(
+    MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === openTermId)
+  )));
   clearTimeout(scheduleSaveTimer);
-  scheduleSaveTimer = setTimeout(async () => {
-    const { activeTerm } = getActiveAcademicContext();
-    try {
-      await saveTermSchedule('bulk_save_schedules', activeTerm.id, MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === activeTerm.id));
-    } catch (e) {
+  scheduleSaveTimer = setTimeout(() => { flushScheduleSave(); }, 600);
+}
+
+// sends a queued timetable save now and resolves once every pending timetable save has finished
+function flushScheduleSave() {
+  clearTimeout(scheduleSaveTimer);
+  scheduleSaveTimer = null;
+  const pending = [...pendingScheduleSaves];
+  pendingScheduleSaves.clear();
+  for (const [termId, classes] of pending) {
+    saveTermSchedule('bulk_save_schedules', termId, classes).catch(e => {
       if (!e || !e.reported) alert("Couldn't reach the server, so this schedule change wasn't saved. Check your connection and try again.");
-    }
-    scheduleSaveTimer = null;
-  }, 600);
+    });
+  }
+  return scheduleSaveChain;
 }
 
 function postScheduleAction(body) {
@@ -445,7 +421,6 @@ function postScheduleAction(body) {
   }).catch(e => { if (!e || !e.reported) alert("Couldn't reach the server, so this change wasn't saved. Check your connection and try again."); });
 }
 
-// removeProfile marks remove profile, which takes away all of the teacher's certificates, for the activity log
 function saveFacultyQualifications(fac, removeClasses = false, { removeProfile = false } = {}) {
   postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses, remove_profile: removeProfile });
 }
@@ -459,7 +434,8 @@ function deleteCertificateFromServer(certId, removeClasses = false) {
 }
 
 function saveFacultyAvailability(fac) {
-  postScheduleAction({ action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: facultyMinUnits(fac), teaching_level: facultyTeachingLevel(fac), seasoned: fac.seasoned ? 1 : 0 });
+  const body = { action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: facultyMinUnits(fac), teaching_level: facultyTeachingLevel(fac), seasoned: fac.seasoned ? 1 : 0 };
+  return flushScheduleSave().then(() => postScheduleAction(body));
 }
 
 function saveCatalogSubject(subj) {

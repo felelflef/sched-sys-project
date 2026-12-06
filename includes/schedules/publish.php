@@ -1,8 +1,5 @@
 <?php
-// api/schedules.php action: publish_state, the one-time publish of an admin browser's data.
-// included by api/schedules.php, which has already checked the login and set $db, $input and $action.
 
-// ─── 0. ONE-TIME PUBLISH OF AN ADMIN BROWSER'S DATA ───
 if ($action === 'publish_state') {
     requireAdminRole();
     if (isStatePublished($db)) {
@@ -30,7 +27,7 @@ if ($action === 'publish_state') {
         jsonResponse(['success' => false, 'message' => 'School years and terms are required.'], 400);
     }
 
-    $rows = resolveScheduleRows($db, $items, 0);
+    $rows = resolveScheduleRows($db, $items, 0, null, ['terms' => $terms, 'subjects' => $subjects, 'sections' => $sections]);
 
     $db->beginTransaction();
     try {
@@ -47,7 +44,6 @@ if ($action === 'publish_state') {
         foreach ($catalog as $c) {
             $insCatalog->execute([strtoupper(trim($c['code'])), $c['title'], $c['dept'], !empty($c['itOnly']) ? 1 : 0, (int)($c['units'] ?? 3), in_array($c['level'] ?? '', ['tertiary', 'shs', 'both'], true) ? $c['level'] : 'both']);
         }
-
 
         $insYear = $db->prepare("INSERT INTO school_years (year_id, year_code, is_active) VALUES (?, ?, ?)");
         foreach ($years as $y) {

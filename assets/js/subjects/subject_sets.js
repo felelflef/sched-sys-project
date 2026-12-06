@@ -1,17 +1,6 @@
-// MODULE — SAVED SUBJECT SETS (subject catalog, and load saved subjects in step 3)
-
-// saved subject sets
-// reusable subject lists (for example a 1st or 2nd semester), made here in the subject catalog
-// and loaded into a term with load saved subjects in step 3. both screens use SUBJECT_SETS.
-
 let subjectSetDraft = { id: null, items: [] };
 let loadSubjectSetTermId = null;
 
-function canManageSubjectSets() {
-  return canManageData();
-}
-
-// the same subject for the same program and year counts once
 function subjectSetKey(item) {
   return `${String(item.code || '').trim().toUpperCase()}|${item.program}|${Number(item.year)}`;
 }
@@ -23,7 +12,6 @@ function termLabelFor(termId) {
   return `${term.termName}${year ? ` ${year.yearCode}` : ''}`;
 }
 
-// a term's subjects as set items, without repeats
 function termSubjectSetItems(termId) {
   const seen = new Set();
   return CURRICULUM_SUBJECTS.filter(s => s.termId === termId).map(subjectSetItem).filter(item => {
@@ -38,9 +26,7 @@ function sortSubjectSetItems(items) {
   return items.sort((a, b) => a.program.localeCompare(b.program) || Number(a.year) - Number(b.year) || a.code.localeCompare(b.code));
 }
 
-// the subject catalog shows its subjects or its saved subject sets, one tab at a time
 let catalogTab = 'subjects';
-// switches the subject catalog page between the subjects tab and the saved sets tab
 function showCatalogTab(tab) {
   catalogTab = tab === 'sets' ? 'sets' : 'subjects';
   [['subjects', 'catalogTabSubjects', 'subjectCatalogCard'], ['sets', 'catalogTabSets', 'subjectSetsCard']].forEach(([name, tabId, panelId]) => {
@@ -55,7 +41,6 @@ function showCatalogTab(tab) {
   });
 }
 
-// draws the saved subject sets table
 function renderSubjectSetTable() {
   const tbody = document.getElementById('subjectSetTableBody');
   if (!tbody) return;
@@ -63,7 +48,7 @@ function renderSubjectSetTable() {
   if (countBadge) countBadge.textContent = String(SUBJECT_SETS.length);
   const setsTile = document.getElementById('statSubjectSets');
   if (setsTile) setsTile.textContent = String(SUBJECT_SETS.length);
-  const canManage = canManageSubjectSets();
+  const canManage = canManageData();
   const btn = document.getElementById('btnAddSubjectSet');
   if (btn) btn.style.display = canManage ? 'inline-flex' : 'none';
 
@@ -95,9 +80,8 @@ function showSubjectSetError(message) {
   el.style.display = message ? 'block' : 'none';
 }
 
-// opens the set editor for a new set, an existing set, or a ready-made list (preset)
 function openSubjectSetModal(id, preset) {
-  if (!canManageSubjectSets()) {
+  if (!canManageData()) {
     alert('Only the Academic Head/Admin or a Program Head/Assistant Principal can make or edit subject sets.');
     return;
   }
@@ -116,11 +100,8 @@ function openSubjectSetModal(id, preset) {
   document.getElementById('subjectSetModal').style.display = 'flex';
 }
 
-function closeSubjectSetModal() {
-  document.getElementById('subjectSetModal').style.display = 'none';
-}
+function closeSubjectSetModal() { closeModal('subjectSetModal'); }
 
-// draws the subjects in the set being edited
 function renderSubjectSetItems() {
   const items = subjectSetDraft.items;
   document.getElementById('subjectSetItemsBody').innerHTML = items.length === 0
@@ -139,7 +120,6 @@ function renderSubjectSetItems() {
   renderSubjectSetPicker();
 }
 
-// checkboxes for the catalog subjects. ones already in the set for the chosen program and year are ticked and locked.
 function renderSubjectSetPicker() {
   const picker = document.getElementById('subjectSetPicker');
   if (!picker) return;
@@ -163,7 +143,6 @@ function tickAllSubjectSetPicker() {
   boxes.forEach(box => { box.checked = tickAll; });
 }
 
-// copies a term's subjects into the set being edited
 function copyTermIntoSubjectSet() {
   const termId = parseInt(document.getElementById('subjectSetCopyTerm').value, 10);
   if (!termId) {
@@ -179,8 +158,6 @@ function copyTermIntoSubjectSet() {
   renderSubjectSetItems();
 }
 
-// adds every ticked subject for the chosen program and year.
-// hours and type come from the newest curriculum entry with the same code, as in the step 3 form.
 function addCatalogSubjectToSet() {
   const codes = [...document.querySelectorAll('#subjectSetPicker input:checked:not(:disabled)')].map(box => box.value);
   if (codes.length === 0) {
@@ -220,9 +197,8 @@ function removeSubjectSetItem(index) {
 
 let subjectSetSaving = false;
 
-// saves a subject set (save_subject_set): checks the name is valid and unused and the set isn't empty
 async function submitSubjectSet() {
-  if (!canManageSubjectSets() || subjectSetSaving) return;
+  if (!canManageData() || subjectSetSaving) return;
   const name = document.getElementById('subjectSetName').value.trim().replace(/\s+/g, ' ');
   if (!name) return showSubjectSetError('Please name the subject set.');
   const nameProblem = name.length > 60 ? 'Set name must be 60 characters or fewer.' : INPUT_RULES.text('Set name', name);
@@ -235,7 +211,6 @@ async function submitSubjectSet() {
   let id = subjectSetDraft.id;
   const items = subjectSetDraft.items.map(item => ({ ...item }));
 
-  // online, the set is only shown once the server has saved it
   if (!IS_STANDALONE) {
     subjectSetSaving = true;
     const btn = document.getElementById('subjectSetSaveBtn');
@@ -271,9 +246,8 @@ async function submitSubjectSet() {
   renderSubjectSetTable();
 }
 
-// deletes a subject set (delete_subject_set); subjects already loaded into terms stay there
 async function deleteSubjectSet(id) {
-  if (!canManageSubjectSets()) return;
+  if (!canManageData()) return;
   const set = SUBJECT_SETS.find(s => s.id === id);
   if (!set) return;
   if (!(await askConfirm(`"${set.name}" will be deleted. Subjects already loaded into a term stay in that term.`, { title: 'Delete this subject set?', confirmLabel: 'Delete Set', danger: true }))) return;
@@ -283,10 +257,7 @@ async function deleteSubjectSet(id) {
   postScheduleAction({ action: 'delete_subject_set', set_id: id });
 }
 
-// ── step 3: load saved subjects ──
-
 function openLoadSubjectSetModal() {
-  // the same term the step 3 add subject form adds to
   const { activeTerm } = getActiveAcademicContext();
   const termFilter = document.getElementById('curriculumTermFilter')?.value;
   loadSubjectSetTermId = (termFilter && termFilter !== 'all') ? parseInt(termFilter, 10) : (activeTerm ? activeTerm.id : null);
@@ -294,8 +265,6 @@ function openLoadSubjectSetModal() {
 
   document.getElementById('loadSubjectSetTarget').innerHTML = `Subjects are added to <strong>${escapeHtml(termLabelFor(loadSubjectSetTermId))}</strong>. Subjects this term already offers are skipped.`;
 
-  // several sets can be ticked. sets for the same kind of term start ticked, such as every "... 1st Term" set
-  // for a 1st term term; sets with no subjects for this term's level (college or SHS) can't be ticked.
   const term = SCHOOL_TERMS.find(t => t.id === loadSubjectSetTermId);
   const termName = term ? term.termName.toLowerCase() : '';
   const fits = loadSubjectSetFits(loadSubjectSetTermId);
@@ -315,22 +284,18 @@ function openLoadSubjectSetModal() {
     : '<div style="padding:8px; font-size:0.857rem; color:var(--text-secondary);">No saved subject sets yet.</div>';
 
   document.getElementById('btnSaveTermAsSet').style.display =
-    canManageSubjectSets() && CURRICULUM_SUBJECTS.some(s => s.termId === loadSubjectSetTermId) ? '' : 'none';
+    canManageData() && CURRICULUM_SUBJECTS.some(s => s.termId === loadSubjectSetTermId) ? '' : 'none';
   renderLoadSubjectSetPreview();
   document.getElementById('loadSubjectSetModal').style.display = 'flex';
 }
 
-function closeLoadSubjectSetModal() {
-  document.getElementById('loadSubjectSetModal').style.display = 'none';
-}
+function closeLoadSubjectSetModal() { closeModal('loadSubjectSetModal'); }
 
-// only subjects for the term's level can be loaded: college programs, or SHS strands
 function loadSubjectSetFits(termId) {
   const level = termSchoolLevel(termId);
   return item => LEVEL_PROGRAMS[level].includes(item.program) && LEVEL_YEARS[level].includes(Number(item.year));
 }
 
-// the ticked sets, in the order the list shows them
 function selectedLoadSubjectSets() {
   return [...document.querySelectorAll('#loadSubjectSetList .load-set-choice:checked')]
     .map(box => SUBJECT_SETS.find(s => s.id === Number(box.value)))
@@ -346,7 +311,6 @@ function filterLoadSubjectSetList() {
 
 const LOAD_SET_NOTE_STYLE = 'padding:8px 12px; font-size:0.857rem; color:var(--text-secondary); border-bottom:1px solid var(--border-subtle);';
 
-// the subjects of every ticked set, under each set's name. A subject in more than one ticked set is listed once.
 function renderLoadSubjectSetPreview() {
   const preview = document.getElementById('loadSubjectSetPreview');
   const sets = selectedLoadSubjectSets();
@@ -354,7 +318,7 @@ function renderLoadSubjectSetPreview() {
   if (sets.length === 0) {
     preview.innerHTML = `<div style="padding:18px; text-align:center; color:var(--text-secondary); font-size:0.893rem;">${SUBJECT_SETS.length
       ? 'Tick one or more subject sets above.'
-      : `No saved subject sets yet. ${canManageSubjectSets() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Academic Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}`}</div>`;
+      : `No saved subject sets yet. ${canManageData() ? 'Make one in Subject Catalog, or save this term as a set.' : 'The Academic Head/Admin or a Program Head/Assistant Principal can make one in Subject Catalog.'}`}</div>`;
     updateLoadSubjectSetSummary();
     return;
   }
@@ -393,7 +357,6 @@ function renderLoadSubjectSetPreview() {
   updateLoadSubjectSetSummary();
 }
 
-// updates the "x of y selected" line and the load button
 function updateLoadSubjectSetSummary() {
   const boxes = [...document.querySelectorAll('#loadSubjectSetPreview .load-set-item')];
   const open = boxes.filter(b => !b.disabled);
@@ -412,11 +375,9 @@ function tickAllLoadSubjectSet(checked) {
   updateLoadSubjectSetSummary();
 }
 
-// loads the ticked subjects into the term (add_term_subjects), each once and none the term already has
 function submitLoadSubjectSet() {
   const termId = loadSubjectSetTermId;
   if (!termId) return;
-  // each subject once, and none the term already offers
   const seen = new Set(CURRICULUM_SUBJECTS.filter(s => s.termId === termId).map(subjectSetKey));
   const toAdd = [...document.querySelectorAll('#loadSubjectSetPreview .load-set-item:checked')]
     .map(b => SUBJECT_SETS.find(s => s.id === Number(b.dataset.set))?.items[Number(b.dataset.index)])
@@ -451,14 +412,12 @@ function submitLoadSubjectSet() {
   closeLoadSubjectSetModal();
   renderSubjectOfferingTable();
 
-  // the server adds the same subjects; the reload after it brings back their database IDs
   postScheduleAction({ action: 'add_term_subjects', term_id: termId, items: toAdd });
 }
 
-// opens the set editor filled with the step 3 term's subjects
 function saveTermAsSubjectSet() {
   const termId = loadSubjectSetTermId;
-  if (!termId || !canManageSubjectSets()) return;
+  if (!termId || !canManageData()) return;
   let name = termLabelFor(termId);
   if (SUBJECT_SETS.some(s => s.name.toLowerCase() === name.toLowerCase())) name = `${name} (copy)`.slice(0, 60);
   closeLoadSubjectSetModal();

@@ -1,9 +1,5 @@
 <?php
-require_once __DIR__ . '/../config/db.php';
-require_once __DIR__ . '/../includes/auth.php';
-require_once __DIR__ . '/../includes/functions.php';
-
-header('Content-Type: application/json');
+require_once __DIR__ . '/../includes/api.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
@@ -17,9 +13,8 @@ if ($apiKey === '') {
     jsonResponse(['success' => false, 'code' => 'KEY_REQUIRED', 'message' => 'The AI service is not configured. Set GEMINI_API_KEY on the server.'], 503);
 }
 
-// Gemini can take many seconds; don't hold the session and block this user's other requests
 session_write_close();
-set_time_limit(120); // room for the main model and its backup to each reach their 45-second timeout
+set_time_limit(120);
 
 $input = json_decode(file_get_contents('php://input'), true) ?? [];
 $termId = (int)($input['term_id'] ?? 0);
@@ -40,7 +35,6 @@ try {
     $stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift, home_room FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
     $stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
 } catch (\Throwable $e) {
-    // before the home room column exists
     $stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
     $stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
 }
@@ -55,8 +49,6 @@ $subjects = $stmt->fetchAll();
 
 $rooms = $db->query("SELECT room_name_number, room_type, capacity, floor_level FROM classrooms ORDER BY floor_level, room_name_number")->fetchAll();
 
-// each teacher's subjects use the same rule as the save check: the areas their FCC certificates cover.
-// only subjects these sections need are listed, and only teachers set to teach this term's level.
 $neededCodes = [];
 foreach ($subjects as $subject) {
     foreach ($sections as $section) {
@@ -90,7 +82,6 @@ foreach ($db->query("
     ];
 }
 
-// short teacher IDs keep the response small; emails are never sent to the AI
 $teacherNames = [];
 $teacherLines = [];
 foreach (array_values($teachers) as $index => $teacher) {
@@ -107,7 +98,6 @@ foreach ($sections as $section) {
     $needs = [];
     foreach ($subjects as $subject) {
         if ($subject['program'] === $section['program'] && (int)$subject['year_level'] === (int)$section['year_level']) {
-            // lecture hours meet in a lecture room and lab hours in a lab, as separate meetings
             $lec = (float)$subject['lecture_hours'];
             $lab = (float)$subject['lab_hours'];
             if ($subject['subject_type'] === 'lab' && $lab <= 0) {
@@ -179,7 +169,6 @@ $payload = [
     ],
 ];
 
-// posts the prompt to the gemini api with curl and returns the decoded answer, or an error message
 function callGemini(string $model, array $payload, string $apiKey): array {
     $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent");
     curl_setopt_array($ch, [
@@ -190,7 +179,6 @@ function callGemini(string $model, array $payload, string $apiKey): array {
         CURLOPT_TIMEOUT => 45,
         CURLOPT_CONNECTTIMEOUT => 10,
     ]);
-    // PHP on Windows has no certificate list of its own, so it checks Google's certificate against Windows' list
     if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
     $body = curl_exec($ch);
     $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -216,7 +204,6 @@ if (!is_array($classes)) {
     jsonResponse(['success' => false, 'message' => 'The AI returned an incomplete draft.'], 502);
 }
 
-// hand back real teacher names; every class is still checked before it can be used
 $draft = [];
 foreach ($classes as $class) {
     if (is_array($class)) {

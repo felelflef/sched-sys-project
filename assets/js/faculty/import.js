@@ -1,10 +1,4 @@
-// faculty import (user management, admin only)
-// reads faculty from an Excel or CSV file, has the server check every row (missing details, invalid values,
-// duplicates) and shows the result before anything is saved. new emails become accounts with temporary passwords;
-// emails that already have a faculty or program Head/Assistant principal account update it (blank cells keep what it has).
-
 const FACULTY_IMPORT_COLUMNS = [
-  // [field sent to the server, template header, other header spellings accepted]
   ['first_name', 'First Name', ['first', 'givenname']],
   ['last_name', 'Last Name', ['last', 'surname', 'familyname']],
   ['email', 'Email', ['emailaddress', 'institutionalemail']],
@@ -19,8 +13,6 @@ const FACULTY_IMPORT_COLUMNS = [
   ['teaches', 'Teaches', ['teachinglevel', 'level']],
   ['fcc_certificates', 'FCC Certificates', ['certificates', 'fcc', 'certificate']]
 ];
-// only email is needed in every file: a file that updates existing accounts may hold just the columns it changes.
-// a new account's missing name or department is reported on its row.
 const FACULTY_IMPORT_REQUIRED = ['email'];
 let facultyImportRows = [];
 let facultyImportCreated = [];
@@ -29,7 +21,6 @@ function facultyImportHeaderKey(text) {
   return String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-// loads the spreadsheet reader (xlsx) only when a file is first imported
 function loadSpreadsheetReader() {
   if (window.XLSX) return Promise.resolve();
   return new Promise((resolve, reject) => {
@@ -55,7 +46,6 @@ function showFacultyImportError(message) {
   box.style.display = message ? 'block' : 'none';
 }
 
-// opens the import faculty window, empty
 window.openFacultyImportModal = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') return;
   facultyImportRows = [];
@@ -69,11 +59,9 @@ window.openFacultyImportModal = function() {
 
 window.closeFacultyImportModal = function() {
   document.getElementById('facultyImportModal').style.display = 'none';
-  // passwords are shown once; leaving the window drops them from the page
   facultyImportCreated = [];
 };
 
-// downloads text as a file (used for the import template and the new passwords list)
 function downloadTextFile(name, text, type) {
   const url = URL.createObjectURL(new Blob(['﻿' + text], { type }));
   const a = document.createElement('a');
@@ -99,15 +87,12 @@ window.downloadFacultyImportTemplate = function() {
   downloadTextFile('faculty-import-template.csv', [header, ...examples].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-// an import file must be an Excel or CSV file of at most 2 MB. returns the problem, or '' when it is fine.
 function importFileProblem(file) {
   if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return 'Choose an Excel (.xlsx, .xls) or CSV (.csv) file.';
   if (file.size > 2 * 1024 * 1024) return 'The file is larger than 2 MB. Split it into smaller files.';
   return '';
 }
 
-// reads the first sheet: the first non-empty row is the header, the rest are rows to import. row numbers match the sheet.
-// columns lists [field, header, other header names]; noun names the rows in messages; limit is the most rows at once.
 async function readImportSheet(file, columns, required, noun, limit) {
   await loadSpreadsheetReader();
   const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
@@ -142,7 +127,6 @@ async function readImportSheet(file, columns, required, noun, limit) {
   return rows;
 }
 
-// sends an import to the server (mode "check" only reports, "save" saves). returns the server's data, or throws its message.
 async function postImport(url, body) {
   const res = await fetch(url, {
     method: 'POST',
@@ -160,7 +144,6 @@ async function postFacultyImport(mode) {
   return postImport('api/users.php', { action: 'import_faculty', mode, rows: facultyImportRows, send_email: sendEmail });
 }
 
-// reads the chosen spreadsheet and asks api/users.php (import_faculty, check) which rows are new, changed or wrong
 window.handleFacultyImportFile = async function(input) {
   showFacultyImportError('');
   const file = input.files && input.files[0];
@@ -186,7 +169,6 @@ window.handleFacultyImportFile = async function(input) {
   }
 };
 
-// shows the import check: each row as new, update, up to date or needs fixing
 function renderFacultyImportCheck(result, fileName) {
   const c = result.counts;
   const statusBadge = {
@@ -209,7 +191,6 @@ function renderFacultyImportCheck(result, fileName) {
       <td>${statusBadge[r.status] || escapeHtml(r.status)}</td>
       <td style="font-size:0.857rem;">${r.notes.length ? r.notes.map(n => escapeHtml(n)).join('<br>') : '—'}</td>
     </tr>`).join('');
-  // new accounts can be emailed their sign-in details once the server has email set up
   const emailRow = document.getElementById('facultyImportEmailRow');
   const emailBox = document.getElementById('facultyImportSendEmail');
   const emailNote = document.getElementById('facultyImportEmailNote');
@@ -229,7 +210,6 @@ function renderFacultyImportCheck(result, fileName) {
   button.textContent = toSave === 1 ? 'Save 1 Row' : `Save ${toSave} Rows`;
 }
 
-// saves the import (import_faculty, save): creates and updates the accounts and offers the new passwords as a file
 window.saveFacultyImport = async function() {
   const button = document.getElementById('btnFacultyImportSave');
   button.disabled = true;
@@ -261,7 +241,6 @@ window.saveFacultyImport = async function() {
     const download = document.getElementById('btnFacultyImportPasswords');
     if (download) download.style.display = result.created.length ? '' : 'none';
     setFacultyImportStep('facultyImportStepDone');
-    // the new accounts and profiles appear in user management and faculty profiles
     if (typeof syncUsersFromDB === 'function') syncUsersFromDB();
     if (typeof loadServerState === 'function') loadServerState();
   } catch (e) {

@@ -1,6 +1,3 @@
-// steps 1 and 2: school years and school terms
-// part of the master schedule; the schedule/*.js files load in order (see the page's script tags).
-
 function renderSchoolYearTable() {
   const tbody = document.getElementById('schoolYearTableBody');
   if (!tbody) return;
@@ -44,7 +41,6 @@ function renderSchoolYearTable() {
   }).join('');
 }
 
-// sections or subjects tie a term to its level
 function termHasLevelData(termId) {
   return ACADEMIC_SECTIONS.some(s => s.termId === termId) || CURRICULUM_SUBJECTS.some(s => s.termId === termId);
 }
@@ -67,8 +63,6 @@ function openEditSchoolYearModal(id) {
   document.getElementById('schoolYearModal').style.display = 'flex';
 }
 
-// the terms a new school year starts with: college 1st sem, 2nd sem and summer; SHS 1st, 2nd, 3rd term and summer.
-// they can be renamed, added to or removed in step 2.
 function defaultTermsFor(level, startYr, endYr) {
   const summer = { termName: 'Summer', startDate: `${endYr}-06-07`, endDate: `${endYr}-07-23` };
   return level === 'shs' ? [
@@ -86,8 +80,6 @@ function defaultYearTerms(startYr, endYr) {
   return ['tertiary', 'shs'].flatMap(level => defaultTermsFor(level, startYr, endYr).map(d => ({ ...d, level })));
 }
 
-// years saved in this browser before terms had levels lack one level's terms. once per browser they get that
-// level's standard terms, as the server does for its database; terms deleted later on purpose don't come back.
 function fillSavedYearsMissingLevelTerms() {
   try {
     if (localStorage.getItem('sti_term_levels_filled')) return;
@@ -117,12 +109,8 @@ function yearSpanOf(yearCode) {
   return { startYr, endYr };
 }
 
-function closeSchoolYearModal() {
-  const modal = document.getElementById('schoolYearModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeSchoolYearModal() { closeModal('schoolYearModal'); }
 
-// program and year dropdowns list the active school year's programs or strands, and years or grades
 const LEVEL_PROGRAM_SELECTS = ['programFilter', 'slotProgramSelect', 'curricSubjProgram', 'secProgramInput', 'autoGenProgram'];
 const LEVEL_YEAR_SELECTS = ['yearFilter', 'curricSubjYear', 'secYearInput', 'autoGenYear'];
 
@@ -135,13 +123,11 @@ function fillLevelSelect(id, values, label) {
   select.value = [...select.options].some(o => o.value === current) ? current : select.options[0].value;
 }
 
-// fills every program and year dropdown with the options of the open term's level (college or SHS)
 function applySchoolLevelOptions() {
   const level = activeSchoolLevel();
   LEVEL_PROGRAM_SELECTS.forEach(id => fillLevelSelect(id, LEVEL_PROGRAMS[level], p => p));
   LEVEL_YEAR_SELECTS.forEach(id => fillLevelSelect(id, LEVEL_YEARS[level], yearLevelOptionLabel));
 
-  // saved subject sets are shared by every year, so they list both levels
   const setProgram = document.getElementById('subjectSetProgram');
   if (setProgram && !setProgram.querySelector('optgroup')) {
     setProgram.innerHTML = Object.keys(LEVEL_PROGRAMS).map(lv => `<optgroup label="${LEVEL_NAMES[lv]}">${LEVEL_PROGRAMS[lv].map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}</optgroup>`).join('');
@@ -152,7 +138,6 @@ function applySchoolLevelOptions() {
   }
 }
 
-// redraws every schedule builder view after the year, term or data changes
 function refreshAllSchedulingViews() {
   if (typeof refreshEditUndoBaseline === 'function') refreshEditUndoBaseline();
   applySchoolLevelOptions();
@@ -171,7 +156,6 @@ function refreshAllSchedulingViews() {
   if (typeof renderScheduleReports === 'function') renderScheduleReports();
 }
 
-// keeps the school year dropdowns showing the active year
 function syncAllSyFilters() {
   if (typeof SCHOOL_YEARS === 'undefined') return;
   const { activeSy } = getActiveAcademicContext();
@@ -189,19 +173,16 @@ function syncAllSyFilters() {
   });
 }
 
-// the year field takes only numbers and a dash, such as 2026-2027; the dash is added after the first 4 digits
 function formatSchoolYearInput(input) {
   const digits = input.value.replace(/\D/g, '').slice(0, 8);
   input.value = digits.length > 4 ? `${digits.slice(0, 4)}-${digits.slice(4)}` : digits;
 }
 
-// saves the school year form ("AY 2026-2027"): checks the format and that it's new, then saves it with save_school_year
 async function submitSchoolYearModal() {
   const idVal = document.getElementById('syEditId').value;
   const typed = document.getElementById('syCodeInput').value.trim();
   const isActiveVal = document.getElementById('syIsActiveInput').checked;
 
-  // saved as "AY 2026-2027"
   const codeVal = `AY ${typed}`;
   if (!typed || INPUT_RULES.schoolYear(codeVal)) {
     alert('Type the school year as numbers, like 2026-2027, with the second year right after the first.');
@@ -215,7 +196,6 @@ async function submitSchoolYearModal() {
 
   const { startYr, endYr } = yearSpanOf(codeVal);
 
-  // making a year active changes it for everyone, so ask first, as the year dropdown does
   const editedYear = idVal ? SCHOOL_YEARS.find(y => String(y.id) === idVal) : null;
   if (isActiveVal && SCHOOL_YEARS.length > 0 && !(editedYear && editedYear.isActive)
     && !(await askConfirm(`This makes ${codeVal} the active school year for all users, not just this view.`, { title: 'Make this the active school year?', confirmLabel: 'Make Active' }))) return;
@@ -243,7 +223,6 @@ async function submitSchoolYearModal() {
     });
   }
 
-  // a new year starts with its college and SHS terms. an edited year's standard terms move to the new dates.
   const defaults = defaultYearTerms(startYr, endYr);
   let yearTerms = SCHOOL_TERMS.filter(t => t.yearId === targetSyId);
   if (yearTerms.length === 0) {
@@ -260,7 +239,6 @@ async function submitSchoolYearModal() {
     });
   }
 
-  // an active year opens on its earliest term
   if (isActiveVal) {
     const firstTerm = termsOfYear(targetSyId)[0];
     SCHOOL_TERMS.forEach(t => {
@@ -270,28 +248,23 @@ async function submitSchoolYearModal() {
 
   saveStateToStorage();
   closeSchoolYearModal();
-  // step 2 shows the saved year; a new year opens step 2 right away
   termViewYearCode = codeVal;
   refreshAllSchedulingViews();
   if (!idVal) goToScheduleStep(2);
 
-  // try API sync if connected
   postScheduleAction({ action: 'save_school_year', year_id: idVal ? targetSyId : 0, year_code: codeVal, is_active: isActiveVal,
     terms: yearTerms.map(t => ({ ...t, level: schoolLevelOfTerm(t) })) });
 }
 
-// makes a school year the current one for everyone, opening on its earliest term, and saves it
 function setActiveSchoolYear(id) {
   SCHOOL_YEARS.forEach(y => y.isActive = (y.id === id));
 
-  // the year opens on its earliest term
   const firstTerm = termsOfYear(id)[0];
   if (firstTerm) {
     SCHOOL_TERMS.forEach(t => {
       t.isActive = t.id === firstTerm.id;
     });
   }
-  // the person who changed it works on the new current term too
   viewingTermId = firstTerm ? firstTerm.id : null;
   try { if (viewingTermId) localStorage.setItem('sti_viewing_term', String(viewingTermId)); else localStorage.removeItem('sti_viewing_term'); } catch (e) {}
 
@@ -301,37 +274,39 @@ function setActiveSchoolYear(id) {
   postScheduleAction({ action: 'set_active_year', year_id: id });
 }
 
-// the year dropdowns change the shared active year, so confirm before switching
 async function handleActiveYearFilter(select) {
   const id = parseInt(select.value, 10);
   const target = SCHOOL_YEARS.find(y => y.id === id);
   if (!target) return syncAllSyFilters();
-  // only your own view: the year's current term if it has one, otherwise its first term (step 1 changes it for everyone)
   const terms = termsOfYear(target.id);
   const term = terms.find(t => t.isActive) || terms[0];
   if (term) setViewingTerm(term.id);
   else syncAllSyFilters();
 }
 
-// deletes a school year after asking (at least one must remain)
 async function deleteSchoolYear(id) {
   if (SCHOOL_YEARS.length <= 1) {
     alert('At least one school year must remain in the system.');
     return;
   }
   if (!(await askConfirm('This school year will be removed from the system.', { title: 'Delete this school year?', confirmLabel: 'Delete School Year', danger: true }))) return;
+  await flushScheduleSave();
+  const res = await postScheduleAction({ action: 'delete_school_year', year_id: id });
+  if (!IS_STANDALONE && (!res || !res.ok)) return;
+  const removedTerms = new Set(SCHOOL_TERMS.filter(t => t.yearId === id).map(t => t.id));
   SCHOOL_YEARS = SCHOOL_YEARS.filter(y => y.id !== id);
+  SCHOOL_TERMS = SCHOOL_TERMS.filter(t => !removedTerms.has(t.id));
+  CURRICULUM_SUBJECTS = CURRICULUM_SUBJECTS.filter(s => !removedTerms.has(s.termId));
+  ACADEMIC_SECTIONS = ACADEMIC_SECTIONS.filter(s => !removedTerms.has(s.termId));
+  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !removedTerms.has(c.termId));
+  SCHEDULE_SNAPSHOTS = SCHEDULE_SNAPSHOTS.filter(s => !removedTerms.has(Number(s.term_id)));
+  SCHEDULE_PUBLICATIONS = SCHEDULE_PUBLICATIONS.filter(p => !removedTerms.has(Number(p.term_id)));
+  if (removedTerms.has(viewingTermId)) viewingTermId = null;
   if (!SCHOOL_YEARS.some(y => y.isActive)) SCHOOL_YEARS[0].isActive = true;
   saveStateToStorage();
-  renderSchoolYearTable();
-
-  postScheduleAction({ action: 'delete_school_year', year_id: id });
+  refreshAllSchedulingViews();
 }
 
-// step 2: school term management
-
-// the school year step 2 is showing. picking one only changes the view, not the active year.
-// it is kept by year code, which stays the same when a reload from the server renumbers a new year.
 let termViewYearCode = null;
 function termViewYear() {
   return SCHOOL_YEARS.find(y => y.yearCode === termViewYearCode) || getActiveAcademicContext().activeSy || SCHOOL_YEARS[0];
@@ -342,7 +317,6 @@ function changeTermViewYear(yearId) {
   renderSchoolTermTable();
 }
 
-// step 2 shows the picked year's terms as boxes, one row for college and one for SHS
 function renderSchoolTermTable() {
   const container = document.getElementById('schoolTermBoxes');
   if (!container) return;
@@ -359,7 +333,6 @@ function renderSchoolTermTable() {
     return;
   }
 
-  // a year with no terms gets the standard college and SHS terms; only the active year's first one becomes the working term
   let terms = termsOfYear(viewSy.id);
   if (terms.length === 0) {
     const { startYr, endYr } = yearSpanOf(viewSy.yearCode);
@@ -411,7 +384,6 @@ function renderSchoolTermTable() {
   }).join('');
 }
 
-// changes a term's status (draft, open, closed) and saves it with save_term
 function updateTermStatusDirectly(termId, newStatus) {
   const term = SCHOOL_TERMS.find(t => t.id === termId);
   if (term) {
@@ -423,19 +395,16 @@ function updateTermStatusDirectly(termId, newStatus) {
   }
 }
 
-// makes a term the current one for everyone after asking (and its year too if needed), then saves it
 async function setActiveSchoolTerm(termId) {
   const targetTerm = SCHOOL_TERMS.find(t => t.id === termId);
   if (!targetTerm) return;
 
-  // the active term changes for everyone, so ask first, as switching the school year does
   const targetYear = SCHOOL_YEARS.find(y => y.id === targetTerm.yearId);
   const changesYear = targetYear && !targetYear.isActive;
   const termLabel = `${targetTerm.termName}${targetYear ? ` ${targetYear.yearCode}` : ''}`;
   if (!(await askConfirm(`This makes ${termLabel} the school's current term for everyone: faculty and anyone signing in will see it. To only work on a term yourself, click its box instead.${changesYear ? ` The school's current year also changes to ${targetYear.yearCode}.` : ''}`,
     { title: 'Make this the current term for everyone?', confirmLabel: 'Make Current' }))) return;
 
-  // make sure parent year is active
   SCHOOL_YEARS.forEach(y => y.isActive = (y.id === targetTerm.yearId));
   SCHOOL_TERMS.forEach(t => t.isActive = (t.id === termId));
   viewingTermId = termId;
@@ -447,14 +416,12 @@ async function setActiveSchoolTerm(termId) {
   postScheduleAction({ action: 'set_active_term', term_id: termId });
 }
 
-// suggested names in the term name field, by the term's level
 function fillTermNameSuggestions(level) {
   const list = document.getElementById('termNameSuggestions');
   if (list) list.innerHTML = (level === 'shs' ? ['1st Term', '2nd Term', '3rd Term', 'Summer'] : ['1st Sem', '2nd Sem', 'Summer'])
     .map(name => `<option value="${name}"></option>`).join('');
 }
 
-// the level field: locked once the term has sections or subjects, which follow its level
 function setTermLevelField(level, locked) {
   const select = document.getElementById('termLevelSelect');
   select.value = level;
@@ -466,7 +433,6 @@ function setTermLevelField(level, locked) {
 }
 window.updateTermLevelField = () => fillTermNameSuggestions(document.getElementById('termLevelSelect').value);
 
-// opens the term form filled with an existing term's details
 function openEditTermModal(termId) {
   const term = SCHOOL_TERMS.find(t => t.id === termId);
   if (!term) return;
@@ -480,7 +446,6 @@ function openEditTermModal(termId) {
   document.getElementById('termModal').style.display = 'flex';
 }
 
-// a new college or SHS term for the school year step 2 is showing, starting the day after that level's last term ends
 function openAddTermModal(level = 'tertiary') {
   const activeSy = termViewYear();
   if (!activeSy) return;
@@ -500,7 +465,6 @@ function openAddTermModal(level = 'tertiary') {
   document.getElementById('termModal').style.display = 'flex';
 }
 
-// deleting is refused for the active term, a year's last term, or a term with sections or classes
 async function deleteSchoolTerm(termId) {
   const term = SCHOOL_TERMS.find(t => t.id === termId);
   if (!term) return;
@@ -529,12 +493,8 @@ async function deleteSchoolTerm(termId) {
   postScheduleAction({ action: 'delete_term', term_id: termId });
 }
 
-function closeTermModal() {
-  const modal = document.getElementById('termModal');
-  if (modal) modal.style.display = 'none';
-}
+function closeTermModal() { closeModal('termModal'); }
 
-// saves the term form: checks the name, dates and level, then adds or updates the term and saves it with save_term
 function submitTermModal() {
   const termId = parseInt(document.getElementById('termEditId').value, 10) || 0;
   const nameVal = document.getElementById('termNameInput').value.trim().replace(/\s+/g, ' ');
@@ -578,6 +538,5 @@ function submitTermModal() {
   closeTermModal();
   refreshAllSchedulingViews();
 
-  // a new term gets its database ID from the reload that follows the save
   postScheduleAction({ action: 'save_term', term_id: termId, year_id: yearId, term_name: nameVal, level: levelVal, start_date: startVal, end_date: endVal, status: statusVal });
 }

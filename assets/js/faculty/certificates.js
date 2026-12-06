@@ -1,5 +1,3 @@
-// module 4 — fcc certificates
-
 function renderCertificatePicker(containerId, selected = []) {
   const box = document.getElementById(containerId);
   if (!box) return;
@@ -12,7 +10,6 @@ function readCertificatePicker(containerId) {
   return [...document.querySelectorAll(`input[data-cert="${containerId}"]:checked`)].map(i => Number(i.value));
 }
 
-// ─── FCC certificate manager ───
 window.openCertModal = function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
@@ -23,9 +20,7 @@ window.openCertModal = function() {
   document.getElementById('certModal').style.display = 'flex';
 };
 
-window.closeCertModal = function() {
-  document.getElementById('certModal').style.display = 'none';
-};
+window.closeCertModal = () => closeModal('certModal');
 
 function renderCertAreaPicker(selected = []) {
   document.getElementById('certAreaPicker').innerHTML = DEPARTMENTS.map(dept =>
@@ -33,14 +28,12 @@ function renderCertAreaPicker(selected = []) {
   ).join('');
 }
 
-// the subjects ticked in "Only selected subjects" (codes in capitals); kept while areas or the search change
 let certChosenSubjects = new Set();
 
 function certFormAreas() {
   return [...document.querySelectorAll('input[data-group="cert-area"]:checked')].map(i => i.value);
 }
 
-// "Only selected subjects": a checklist of the catalog subjects in the ticked areas, grouped by area
 window.renderCertSubjectPicker = function() {
   const chosenMode = document.querySelector('input[name="certScope"]:checked')?.value === 'chosen';
   const wrap = document.getElementById('certSubjectPickerWrap');
@@ -72,7 +65,6 @@ window.toggleCertSubject = function(code, checked) {
   updateCertSubjectCount();
 };
 
-// only subjects that are still in a ticked area count
 function certChosenInAreas() {
   const areas = certFormAreas();
   return [...certChosenSubjects].filter(code => areas.includes(subjectArea(code))).sort();
@@ -100,7 +92,6 @@ function resetCertForm() {
   setCertScope([]);
 }
 
-// draws the fcc certificate list with the subjects each covers and who holds it
 function renderCertList() {
   const box = document.getElementById('certListContainer');
   if (!box) return;
@@ -125,7 +116,6 @@ function renderCertList() {
   }).join('') || '<div style="font-size:0.857rem; color:var(--text-secondary);">No certificates yet.</div>';
 }
 
-// fills the certificate form with an existing certificate to edit it
 window.editCertificate = function(id) {
   const cert = FCC_CERTIFICATES.find(c => c.id === id);
   if (!cert) return;
@@ -149,7 +139,6 @@ function refreshAfterCertificateChange() {
   if (typeof renderGrid === 'function') renderGrid();
 }
 
-// saves the certificate form (save_certificate); if teachers would lose classes they no longer qualify for, asks first
 window.submitCertificate = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
@@ -192,7 +181,6 @@ window.submitCertificate = async function() {
   refreshAfterCertificateChange();
 };
 
-// deletes a certificate (delete_certificate) after asking; classes its holders lose are listed first
 window.deleteCertificate = async function(id) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can manage FCC certificates.');
@@ -214,7 +202,6 @@ window.deleteCertificate = async function(id) {
   refreshAfterCertificateChange();
 };
 
-// card quick actions: add or remove one FCC certificate
 window.toggleAddCertDropdown = function(email, event) {
   if (event) event.stopPropagation();
   const safeId = email.replace(/[^a-zA-Z0-9]/g, '_');
@@ -241,7 +228,6 @@ window.toggleAddCertDropdown = function(email, event) {
   container.style.display = 'block';
 };
 
-// gives a teacher the ticked certificates and saves them with save_faculty_qualifications
 window.confirmAddFacultyCert = function(email) {
   const safeId = email.replace(/[^a-zA-Z0-9]/g, '_');
   const picker = document.getElementById(`selectAddCert-${safeId}`);
@@ -259,7 +245,6 @@ window.confirmAddFacultyCert = function(email) {
   if (typeof renderGrid === 'function') renderGrid();
 };
 
-// takes a certificate from a teacher; asks first if they'd lose classes, then saves with save_faculty_qualifications
 window.removeFacultyCertificate = async function(email, certId, event) {
   if (event) event.stopPropagation();
   const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
