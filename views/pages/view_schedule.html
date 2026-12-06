@@ -1,5 +1,7 @@
 <div class="module-page" id="page-viewer">
   <div class="viewer-controls">
+    <label for="viewerTermSelect" id="viewerTermLabel" hidden>Term:</label>
+    <select id="viewerTermSelect" onchange="setViewingTerm(Number(this.value))" hidden></select>
     <div class="viewer-mode-buttons" role="group" aria-label="View schedule by">
       <button class="btn btn-primary btn-sm" data-viewer-mode="section" onclick="setViewerMode('section')">Section</button>
       <button class="btn btn-outline btn-sm" data-viewer-mode="teacher" onclick="setViewerMode('teacher')">Teacher</button>

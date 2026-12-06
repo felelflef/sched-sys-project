@@ -48,14 +48,6 @@ function loadStateFromStorage() {
     const storedCerts = JSON.parse(localStorage.getItem('sti_fcc_certificates') || 'null');
     if (Array.isArray(storedCerts)) FCC_CERTIFICATES = storedCerts;
 
-    const activeSy = SCHOOL_YEARS.find(y => y.isActive) || SCHOOL_YEARS[0];
-    if (activeSy && !SCHOOL_TERMS.some(t => t.yearId === activeSy.id && t.isActive)) {
-      const firstTerm = SCHOOL_TERMS.find(t => t.yearId === activeSy.id && t.termName === '1st Sem') 
-        || SCHOOL_TERMS.find(t => t.yearId === activeSy.id);
-      if (firstTerm) {
-        SCHOOL_TERMS.forEach(t => t.isActive = (t.id === firstTerm.id));
-      }
-    }
   } catch (e) {
     console.warn('LocalStorage load warning:', e);
   }

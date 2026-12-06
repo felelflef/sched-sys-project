@@ -94,18 +94,16 @@ function getSchoolCurrentContext() {
     || (typeof SCHOOL_YEARS !== 'undefined' && SCHOOL_YEARS.length > 0 ? SCHOOL_YEARS[0] : { id: 1, yearCode: 'AY 2026-2027' });
 
   const terms = (typeof SCHOOL_TERMS !== 'undefined') ? termsOfYear(activeSy.id) : [];
-  let activeTerm = terms.find(t => t.isActive);
+  const college = terms.find(t => t.isActive && schoolLevelOfTerm(t) === 'tertiary');
+  const shs = terms.find(t => t.isActive && schoolLevelOfTerm(t) === 'shs');
+  const currentTerms = [college, shs].filter(Boolean);
+  const faculty = typeof CURRENT_USER !== 'undefined' && CURRENT_USER?.role === 'faculty'
+    ? FACULTY.find(f => f.email?.toLowerCase() === CURRENT_USER.email?.toLowerCase()) : null;
+  const preferred = faculty && facultyTeachingLevel(faculty) === 'shs' ? shs : college;
+  const activeTerm = preferred || currentTerms[0] || terms[0]
+    || { id: 1, yearId: activeSy.id, termName: '1st Sem', status: 'active' };
 
-  if (!activeTerm && terms.length > 0) {
-    activeTerm = terms[0];
-    activeTerm.isActive = true;
-  }
-
-  if (!activeTerm) {
-    activeTerm = { id: 1, yearId: activeSy.id, termName: '1st Sem', status: 'active', isActive: true };
-  }
-
-  return { activeSy, activeTerm };
+  return { activeSy, activeTerm, currentTerms };
 }
 
 function firstIncompleteStep() {

@@ -80,6 +80,23 @@ function defaultYearTerms(startYr, endYr) {
   return ['tertiary', 'shs'].flatMap(level => defaultTermsFor(level, startYr, endYr).map(d => ({ ...d, level })));
 }
 
+function currentTermIdsForYear(yearId, selectedTerm) {
+  const terms = termsOfYear(yearId);
+  const sameYear = SCHOOL_YEARS.some(y => y.id === yearId && y.isActive);
+  return ['tertiary', 'shs'].flatMap(level => {
+    const levelTerms = terms.filter(t => schoolLevelOfTerm(t) === level);
+    const previous = levelTerms.find(t => t.isActive);
+    const fallback = !selectedTerm || !sameYear ? levelTerms[0] : null;
+    const chosen = selectedTerm && schoolLevelOfTerm(selectedTerm) === level ? selectedTerm : previous || fallback;
+    return chosen ? [chosen.id] : [];
+  });
+}
+
+function applyCurrentSchoolYear(yearId, termIds) {
+  SCHOOL_YEARS.forEach(y => { y.isActive = y.id === yearId; });
+  SCHOOL_TERMS.forEach(t => { t.isActive = t.yearId === yearId && termIds.includes(t.id); });
+}
+
 function fillSavedYearsMissingLevelTerms() {
   try {
     if (localStorage.getItem('sti_term_levels_filled')) return;
@@ -181,7 +198,7 @@ function formatSchoolYearInput(input) {
 async function submitSchoolYearModal() {
   const idVal = document.getElementById('syEditId').value;
   const typed = document.getElementById('syCodeInput').value.trim();
-  const isActiveVal = document.getElementById('syIsActiveInput').checked;
+  const isActiveVal = document.getElementById('syIsActiveInput').checked || SCHOOL_YEARS.length === 0;
 
   const codeVal = `AY ${typed}`;
   if (!typed || INPUT_RULES.schoolYear(codeVal)) {
@@ -200,11 +217,6 @@ async function submitSchoolYearModal() {
   if (isActiveVal && SCHOOL_YEARS.length > 0 && !(editedYear && editedYear.isActive)
     && !(await askConfirm(`This makes ${codeVal} the active school year for all users, not just this view.`, { title: 'Make this the active school year?', confirmLabel: 'Make Active' }))) return;
 
-  if (isActiveVal) {
-    SCHOOL_YEARS.forEach(y => y.isActive = false);
-    SCHOOL_TERMS.forEach(t => t.isActive = false);
-  }
-
   let targetSyId;
   if (idVal) {
     targetSyId = parseInt(idVal, 10);
@@ -218,7 +230,7 @@ async function submitSchoolYearModal() {
     SCHOOL_YEARS.push({
       id: targetSyId,
       yearCode: codeVal,
-      isActive: isActiveVal || SCHOOL_YEARS.length === 0,
+      isActive: isActiveVal,
       created: new Date().toISOString().split('T')[0]
     });
   }
@@ -240,10 +252,9 @@ async function submitSchoolYearModal() {
   }
 
   if (isActiveVal) {
-    const firstTerm = termsOfYear(targetSyId)[0];
-    SCHOOL_TERMS.forEach(t => {
-      t.isActive = !!firstTerm && t.id === firstTerm.id;
-    });
+    applyCurrentSchoolYear(targetSyId, currentTermIdsForYear(targetSyId));
+  } else {
+    yearTerms.forEach(t => { t.isActive = false; });
   }
 
   saveStateToStorage();
@@ -256,22 +267,20 @@ async function submitSchoolYearModal() {
     terms: yearTerms.map(t => ({ ...t, level: schoolLevelOfTerm(t) })) });
 }
 
-function setActiveSchoolYear(id) {
-  SCHOOL_YEARS.forEach(y => y.isActive = (y.id === id));
-
-  const firstTerm = termsOfYear(id)[0];
-  if (firstTerm) {
-    SCHOOL_TERMS.forEach(t => {
-      t.isActive = t.id === firstTerm.id;
-    });
-  }
-  viewingTermId = firstTerm ? firstTerm.id : null;
-  try { if (viewingTermId) localStorage.setItem('sti_viewing_term', String(viewingTermId)); else localStorage.removeItem('sti_viewing_term'); } catch (e) {}
-
+async function setActiveSchoolYear(id) {
+  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_year', year_id: id }, id);
+  if (!currentIds) return;
+  applyCurrentSchoolYear(id, currentIds);
   saveStateToStorage();
-  refreshAllSchedulingViews();
+  setViewingTerm(null);
+}
 
-  postScheduleAction({ action: 'set_active_year', year_id: id });
+async function saveCurrentSchoolTerms(action, yearId, term) {
+  if (IS_STANDALONE) return currentTermIdsForYear(yearId, term);
+  const res = await postScheduleAction(action);
+  if (!res?.ok) return null;
+  const { data } = await res.json();
+  return Object.values(data.current_terms).map(Number);
 }
 
 async function handleActiveYearFilter(select) {
@@ -302,7 +311,10 @@ async function deleteSchoolYear(id) {
   SCHEDULE_SNAPSHOTS = SCHEDULE_SNAPSHOTS.filter(s => !removedTerms.has(Number(s.term_id)));
   SCHEDULE_PUBLICATIONS = SCHEDULE_PUBLICATIONS.filter(p => !removedTerms.has(Number(p.term_id)));
   if (removedTerms.has(viewingTermId)) viewingTermId = null;
-  if (!SCHOOL_YEARS.some(y => y.isActive)) SCHOOL_YEARS[0].isActive = true;
+  if (!SCHOOL_YEARS.some(y => y.isActive)) {
+    const yearId = SCHOOL_YEARS[0].id;
+    applyCurrentSchoolYear(yearId, currentTermIdsForYear(yearId));
+  }
   saveStateToStorage();
   refreshAllSchedulingViews();
 }
@@ -338,7 +350,7 @@ function renderSchoolTermTable() {
     const { startYr, endYr } = yearSpanOf(viewSy.yearCode);
     const baseId = Date.now();
     terms = defaultYearTerms(startYr, endYr)
-      .map((d, i) => ({ id: baseId + i + 1, yearId: viewSy.id, ...d, status: i === 0 && viewSy.isActive ? 'active' : 'draft', isActive: i === 0 && !!viewSy.isActive }));
+      .map((d, i) => ({ id: baseId + i + 1, yearId: viewSy.id, ...d, status: 'draft', isActive: false }));
     SCHOOL_TERMS.push(...terms);
     saveStateToStorage();
   }
@@ -351,6 +363,7 @@ function renderSchoolTermTable() {
     : status === 'closed' ? '<span class="badge term-status-closed">Closed</span>' : '<span class="badge term-status-draft">Draft</span>';
 
   container.innerHTML = ['tertiary', 'shs'].map(level => {
+    const levelLabel = level === 'shs' ? 'SHS' : 'Tertiary';
     const boxes = terms.filter(t => schoolLevelOfTerm(t) === level).map(term => `
       <div class="term-box${term.id === activeTerm.id ? ' is-current' : ''}" ${term.id === activeTerm.id ? '' : `role="button" tabindex="0" title="Work on ${escapeHtml(term.termName)}"
         onclick="setViewingTerm(${term.id})" onkeydown="if (event.key === 'Enter') setViewingTerm(${term.id})"`}>
@@ -360,9 +373,9 @@ function renderSchoolTermTable() {
         </div>
         <div class="term-box-dates">${escapeHtml(term.startDate || '')} – ${escapeHtml(term.endDate || '')}</div>
         <div class="term-box-current">${term.id === activeTerm.id ? '✓ You are working on this term' : 'Click to work on this term'}</div>
-        ${term.isActive ? '<div class="term-box-school">School\'s current term</div>'
+        ${term.isActive ? `<div class="term-box-school">Current ${levelLabel} Term</div>`
           : `<button type="button" class="btn btn-outline btn-sm term-box-make-current" onclick="event.stopPropagation(); setActiveSchoolTerm(${term.id})"
-              title="Faculty and new sign-ins open this term">Make Current for Everyone</button>`}
+              title="Set the current ${levelLabel} term for everyone">Make Current ${levelLabel}</button>`}
         <div class="term-box-actions" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">
           <select onchange="updateTermStatusDirectly(${term.id}, this.value)" aria-label="Status of ${escapeHtml(term.termName)}">
             <option value="draft" ${term.status === 'draft' ? 'selected' : ''}>Draft</option>
@@ -401,19 +414,16 @@ async function setActiveSchoolTerm(termId) {
 
   const targetYear = SCHOOL_YEARS.find(y => y.id === targetTerm.yearId);
   const changesYear = targetYear && !targetYear.isActive;
+  const levelLabel = schoolLevelOfTerm(targetTerm) === 'shs' ? 'SHS' : 'Tertiary';
   const termLabel = `${targetTerm.termName}${targetYear ? ` ${targetYear.yearCode}` : ''}`;
-  if (!(await askConfirm(`This makes ${termLabel} the school's current term for everyone: faculty and anyone signing in will see it. To only work on a term yourself, click its box instead.${changesYear ? ` The school's current year also changes to ${targetYear.yearCode}.` : ''}`,
-    { title: 'Make this the current term for everyone?', confirmLabel: 'Make Current' }))) return;
+  if (!(await askConfirm(`This makes ${termLabel} the current ${levelLabel} term for everyone.${changesYear ? ` The current school year will also change to ${targetYear.yearCode}, and the other level will use its first term in that year if available.` : ''}`,
+    { title: `Make Current ${levelLabel}?`, confirmLabel: `Make Current ${levelLabel}` }))) return;
 
-  SCHOOL_YEARS.forEach(y => y.isActive = (y.id === targetTerm.yearId));
-  SCHOOL_TERMS.forEach(t => t.isActive = (t.id === termId));
-  viewingTermId = termId;
-  try { localStorage.setItem('sti_viewing_term', String(termId)); } catch (e) {}
-
+  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_term', term_id: termId }, targetTerm.yearId, targetTerm);
+  if (!currentIds) return;
+  applyCurrentSchoolYear(targetTerm.yearId, currentIds);
   saveStateToStorage();
-  refreshAllSchedulingViews();
-
-  postScheduleAction({ action: 'set_active_term', term_id: termId });
+  setViewingTerm(termId);
 }
 
 function fillTermNameSuggestions(level) {
@@ -442,7 +452,10 @@ function openEditTermModal(termId) {
   document.getElementById('termStartDateInput').value = term.startDate || '2026-08-17';
   document.getElementById('termEndDateInput').value = term.endDate || '2026-12-18';
   document.getElementById('termStatusSelect').value = term.status || 'draft';
-  setTermLevelField(schoolLevelOfTerm(term), termHasLevelData(term.id));
+  setTermLevelField(schoolLevelOfTerm(term), term.isActive || termHasLevelData(term.id));
+  if (term.isActive && !termHasLevelData(term.id)) {
+    document.getElementById('termLevelHint').textContent = 'Select another current term before changing this term’s level.';
+  }
   document.getElementById('termModal').style.display = 'flex';
 }
 

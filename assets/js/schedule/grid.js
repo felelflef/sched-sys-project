@@ -331,7 +331,7 @@ function updateScheduleStats() {
   const summary = document.getElementById('generateSummary');
   if (summary && !summary.hidden && summary.dataset.termId !== String(getActiveAcademicContext().activeTerm.id)) summary.hidden = true;
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  const schoolTerm = getSchoolCurrentContext().activeTerm;
+  const schoolTerm = getSchoolCurrentContext().currentTerms.find(t => schoolLevelOfTerm(t) === schoolLevelOfTerm(activeTerm));
   const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   const totalSections = termSections.length;
   const fullyScheduledSections = termSections.filter(isSectionFullyScheduled).length;
@@ -347,7 +347,7 @@ function updateScheduleStats() {
   const headerSub = document.getElementById('headerSubtitle');
   if (headerSub && document.getElementById('page-schedule')?.classList.contains('active')) {
     headerSub.textContent = `${activeTerm.termName} ${activeSy.yearCode} · ${totalSections} sections across ${totalRooms} rooms`
-      + (schoolTerm && schoolTerm.id !== activeTerm.id ? ` · You're working on this term; the school's current term is ${schoolTerm.termName}` : '');
+      + (schoolTerm && schoolTerm.id !== activeTerm.id ? ` · Current ${schoolLevelOfTerm(activeTerm) === 'shs' ? 'SHS' : 'Tertiary'} term: ${termLabelFor(schoolTerm.id)}` : '');
   }
 
   const sub1 = document.getElementById('stepSub-1');
