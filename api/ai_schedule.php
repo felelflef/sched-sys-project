@@ -130,6 +130,11 @@ foreach ($booked as $b) {
     }
 }
 
+$shiftHours = [];
+foreach (SHIFT_WINDOWS as $shift => [$start, $end]) {
+    $shiftHours[] = $shift . ' ' . substr($start, 0, 5) . '-' . substr($end, 0, 5);
+}
+
 $prompt = "Create a weekly class timetable.\n\n"
     . "SECTIONS AND REQUIRED SUBJECTS:\n" . implode("\n", $sectionLines) . "\n\n"
     . "ROOMS:\n" . implode("\n", $roomLines) . "\n\n"
@@ -140,9 +145,10 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "- Use only days Mon, Tue, Wed, Thu, Fri, Sat and times from 06:30 to 19:00 in 24-hour HH:MM format.\n"
     . "- A room, teacher or section can never be in two classes at overlapping times.\n"
     . "- A teacher may only be given subjects listed for them, and must stay within their maximum units. A subject's meetings carry its units in proportion to their hours.\n"
-    . "- A teacher marked [only ...] may only teach on those days and within those hours (or shifts: AM is 06:30-15:00, MIDSHIFT is 08:30-17:00, PM is 10:30-19:00).\n"
+    . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"
+    . "- A teacher marked [only ...] may only teach on those days and within their listed hours or shift windows.\n"
     . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Lab hours use CompLab rooms, except HRS and HTCUA use the Kitchen Lab and BSTM and HTTO use the Tourism Lab. A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
-    . "- Keep each section mostly within its shift: AM is morning, MIDSHIFT is midday, PM is afternoon and evening.\n"
+    . "- Prefer to keep each section's meetings within its shift hours.\n"
     . "- Keep each section in one room per room type as much as possible: use its home room when the room type fits, otherwise reuse the same room for its other classes.\n"
     . "- Give part-time teachers their classes first, since their available times are limited.\n"
     . "- When several teachers may teach a subject, prefer seasoned teachers, but keep loads balanced.\n"
