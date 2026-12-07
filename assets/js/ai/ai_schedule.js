@@ -97,11 +97,8 @@ function aiDraftBuildClass(raw, sections, termId, index) {
 }
 
 function aiDraftInShift(cls, shift) {
-  const start = timeToMinutes(cls.startTime);
-  const end = timeToMinutes(cls.endTime);
-  if (shift === 'PM') return start >= 13 * 60;
-  if (shift === 'MIDSHIFT') return start >= 10 * 60 && end <= 16 * 60;
-  return end <= 13 * 60;
+  const [from, to] = SHIFT_WINDOWS[shift] || SHIFT_WINDOWS.AM;
+  return timeToMinutes(cls.startTime) >= from && timeToMinutes(cls.endTime) <= to;
 }
 
 function aiDraftWarnings(schedules, sections, termId) {

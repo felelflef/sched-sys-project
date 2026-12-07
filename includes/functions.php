@@ -27,9 +27,9 @@ const TEACHING_LEVELS = ['tertiary', 'shs', 'mixed'];
 const SCHOOL_DAY_START = '06:30:00';
 const SCHOOL_DAY_END = '19:00:00';
 const SHIFT_WINDOWS = [
-    'AM' => ['06:30:00', '15:00:00'],
-    'MIDSHIFT' => ['08:30:00', '17:00:00'],
-    'PM' => ['10:30:00', '19:00:00'],
+    'AM' => [SCHOOL_DAY_START, '16:00:00'],
+    'MIDSHIFT' => ['09:00:00', SCHOOL_DAY_END],
+    'PM' => ['10:00:00', SCHOOL_DAY_END],
 ];
 
 function rejectInput(string $message): void {

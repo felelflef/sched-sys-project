@@ -1,7 +1,11 @@
 // school day and shift windows in minutes; keep in sync with includes/functions.php
 const CLASS_DAY_START = 6 * 60 + 30;
 const CLASS_DAY_END = 19 * 60;
-const SHIFT_WINDOWS = { AM: [CLASS_DAY_START, 900], MIDSHIFT: [510, 1020], PM: [630, CLASS_DAY_END] };
+const SHIFT_WINDOWS = {
+  AM: [CLASS_DAY_START, 16 * 60],
+  MIDSHIFT: [9 * 60, CLASS_DAY_END],
+  PM: [10 * 60, CLASS_DAY_END]
+};
 
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
