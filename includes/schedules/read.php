@@ -72,18 +72,36 @@ if ($action === 'publish_preview') {
         jsonResponse(['success' => false, 'error' => 'Only the Academic Head/Admin or a Program Head can see unpublished changes.'], 403);
     }
     $termId = (int)($_GET['term_id'] ?? 0);
-    requireTermExists($db, $termId);
-    $before = publishedScheduleRows($db, $termId);
-    $after = termScheduleRows($db, $termId);
+    try {
+        $db->beginTransaction();
+        $db->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        $term = $db->prepare('SELECT schedule_version FROM school_terms WHERE term_id = ?');
+        $term->execute([$termId]);
+        $version = $term->fetchColumn();
+        if ($version === false) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'That school term no longer exists. Please reload and try again.'], 400);
+        }
+        $before = publishedScheduleRows($db, $termId);
+        $after = termScheduleRows($db, $termId);
+        $issues = timetablePublicationIssues($db, $termId, $after);
+        $db->commit();
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('schedules.php publish preview: ' . $e->getMessage());
+        jsonResponse(['success' => false, 'error' => 'Could not check the timetable. Please try again.'], 500);
+    }
     $difference = scheduleDifference($before ?? [], $after);
     require_once __DIR__ . '/../mailer.php';
     jsonResponse(['success' => true, 'data' => [
+        'term_id' => $termId,
+        'schedule_version' => (int)$version,
         'mailConfigured' => mailConfigured(),
         'neverPublished' => $before === null,
         'classes' => count($after),
         'added' => $difference['added'],
         'removed' => $difference['removed'],
-        'issues' => timetablePublicationIssues($db, $termId, $after),
+        'issues' => $issues,
         'teachers' => array_values(array_filter($difference['teachers']))
     ]]);
 }
