@@ -16,6 +16,22 @@ function canPublish() {
   return !IS_STANDALONE && !!CURRENT_USER && CURRENT_USER.role === 'admin';
 }
 
+let publishReview = null;
+
+function matchesPublishReview(review) {
+  const { activeTerm } = getActiveAcademicContext();
+  return activeTerm.id === review.termId && activeTerm.scheduleVersion === review.version;
+}
+
+function showStalePublishReview() {
+  publishReview = null;
+  document.getElementById('btnConfirmPublish').disabled = true;
+  document.getElementById('btnDiscardUnpublished').style.display = 'none';
+  document.getElementById('publishRequirements').replaceChildren();
+  document.getElementById('publishDetails').hidden = false;
+  document.getElementById('publishSummary').textContent = 'The timetable changed. Close and reopen Publish to review the latest draft.';
+}
+
 function updatePublishStatus() {
   const chip = document.getElementById('publishStatus');
   const btn = document.getElementById('btnPublish');
@@ -41,86 +57,89 @@ function updatePublishStatus() {
 window.openPublishModal = async function() {
   if (!canPublish()) return;
   const { activeTerm } = getActiveAcademicContext();
+  const review = { termId: activeTerm.id, version: null };
+  publishReview = review;
   const publication = termPublication(activeTerm.id);
+  const details = document.getElementById('publishDetails');
   const summary = document.getElementById('publishSummary');
-  const teachers = document.getElementById('publishTeachers');
-  const notify = document.getElementById('publishNotify');
+  const requirements = document.getElementById('publishRequirements');
+  const confirm = document.getElementById('btnConfirmPublish');
   document.getElementById('publishTermName').textContent = termLabelFor(activeTerm.id);
-  summary.textContent = 'Checking what changed…';
-  teachers.innerHTML = '';
-  notify.checked = false;
-  notify.disabled = true;
-  document.getElementById('publishNotifyLabel').textContent = 'Email the teachers whose classes changed';
+  details.hidden = false;
+  summary.textContent = 'Checking timetable requirements.';
+  requirements.innerHTML = '';
   document.getElementById('btnDiscardUnpublished').style.display = publication && hasUnpublishedChanges(activeTerm) ? '' : 'none';
-  document.getElementById('btnConfirmPublish').disabled = true;
+  confirm.disabled = true;
   document.getElementById('publishModal').style.display = 'flex';
 
   let data;
   try {
     await flushScheduleSave();
-    const res = await fetch(`api/schedules.php?action=publish_preview&term_id=${activeTerm.id}`, { headers: { 'Accept': 'application/json' } });
+    if (publishReview !== review) return;
+    const res = await fetch(`api/schedules.php?action=publish_preview&term_id=${review.termId}`, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
     if (res.ok) data = (await res.json()).data;
   } catch (e) {
     data = null;
   }
-  if (!Array.isArray(data?.issues)) {
+  if (publishReview !== review) return;
+  if (!Array.isArray(data?.issues) || data.term_id !== review.termId || !Number.isSafeInteger(data.schedule_version)) {
     summary.textContent = 'Couldn\'t check the timetable. Close this dialog and try again.';
+    return;
+  }
+  review.version = data.schedule_version;
+  if (!matchesPublishReview(review)) {
+    showStalePublishReview();
+    await loadServerState();
     return;
   }
   if (data.issues.length) {
     summary.textContent = 'Complete these timetable requirements before publishing.';
     const more = data.issues.length - 5;
-    teachers.innerHTML = `<ul>${data.issues.slice(0, 5).map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
+    requirements.innerHTML = `<ul>${data.issues.slice(0, 5).map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
       + (more > 0 ? `<p>${more} more ${more === 1 ? 'requirement' : 'requirements'} to complete. See the timetable for details.</p>` : '');
     return;
   }
-  const count = (n, word) => `${n} ${word}${n === 1 ? '' : (word.endsWith('s') ? 'es' : 's')}`;
-  summary.textContent = data.neverPublished
-    ? `This is the first publish: faculty will see all ${count(data.classes, 'class')} of this term.`
-    : `Since the last publish (${publishedAtLabel(publication)}): ${count(data.added, 'class')} added or moved in, ${count(data.removed, 'class')} removed or moved out.`;
-  teachers.innerHTML = data.teachers.length
-    ? `<p class="section-caption" style="margin-top:12px;">Timetables that change (${data.teachers.length})</p><p class="text-hint-m0">${data.teachers.map(escapeHtml).join(', ')}</p>`
-    : '';
-  notify.disabled = !data.mailConfigured || data.teachers.length === 0;
-  notify.checked = !notify.disabled;
-  document.getElementById('publishNotifyLabel').textContent = !data.mailConfigured
-    ? 'Email the teachers whose classes changed (email is not set up on this server)'
-    : `Email the ${count(data.teachers.length, 'teacher')} whose classes changed`;
-  document.getElementById('btnConfirmPublish').disabled = false;
+  details.hidden = true;
+  confirm.disabled = false;
 };
 
-window.closePublishModal = () => closeModal('publishModal');
+window.closePublishModal = () => {
+  publishReview = null;
+  closeModal('publishModal');
+};
 
 window.confirmPublish = async function() {
-  const { activeTerm } = getActiveAcademicContext();
+  const review = publishReview;
   const btn = document.getElementById('btnConfirmPublish');
-  if (btn.disabled) return;
+  if (!canPublish() || btn.disabled || !review || review.version === null) return;
   btn.disabled = true;
   let body = {};
   let ok = false;
   try {
+    await flushScheduleSave();
+    if (publishReview !== review) return;
+    if (!matchesPublishReview(review)) {
+      showStalePublishReview();
+      return;
+    }
     const res = await fetch('api/schedules.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       quietFailure: true,
-      body: JSON.stringify({ action: 'publish_schedule', term_id: activeTerm.id, notify: document.getElementById('publishNotify').checked, expected_version: activeTerm.scheduleVersion })
+      body: JSON.stringify({ action: 'publish_schedule', term_id: review.termId, expected_version: review.version })
     });
     body = await res.json().catch(() => ({}));
     ok = res.ok && body.success;
   } catch (e) {
     body = { error: 'Couldn\'t reach the server, so the timetable wasn\'t published.' };
   }
-  btn.disabled = false;
-  closePublishModal();
+  if (publishReview === review) closePublishModal();
   await loadServerState();
   if (!ok) {
     alert(`The timetable wasn't published.\n\n${body.error || body.message || ''}`);
     return;
   }
-  const d = body.data || {};
-  const emailed = d.emailed ? ` ${d.emailed} teacher${d.emailed === 1 ? ' was' : 's were'} emailed.` : '';
-  const failed = (d.emailErrors || []).length ? `\n\nSome emails couldn't be sent:\n${d.emailErrors.join('\n')}` : '';
-  alert(`${termLabelFor(activeTerm.id)} is published. Faculty now see its ${d.classes} classes.${emailed}${failed}`);
+  alert(`${termLabelFor(review.termId)} timetable published.`);
 };
 
 window.discardUnpublished = async function() {
