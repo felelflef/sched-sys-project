@@ -49,6 +49,11 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   const end = timeToMinutes(raw.end);
   if (start < CLASS_DAY_START || end > CLASS_DAY_END || end - start < 60 || end - start > 240) return 'Time is outside school hours or an invalid length';
 
+  const isShs = termSchoolLevel(termId) === 'shs';
+  if (isShs) {
+    if (!aiDraftInShift({ startTime: raw.start, endTime: raw.end }, section.shift)) return 'Outside the SHS section shift';
+  }
+
   if (facultyAvailabilityProblem(raw.teacher, raw.day, raw.start, raw.end)) return 'Teacher is not available at that time';
 
   for (const other of accepted) {
@@ -60,6 +65,13 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
     }
   }
   if (overlappingTermClash({ termId, day: raw.day, startTime: raw.start, endTime: raw.end, room: raw.room, instructor: raw.teacher })) return 'Room or teacher is booked in a term running at the same time';
+
+  const concurrent = concurrentClasses(termId).filter(c => c.instructor === raw.teacher && c.day === raw.day);
+  const sameDay = accepted.filter(c => c.instructor === raw.teacher && c.day === raw.day);
+  const toBlock = c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)];
+  const shsBlocks = concurrent.filter(c => termSchoolLevel(c.termId) === 'shs').map(toBlock);
+  if ((isShs || shsBlocks.length) && !teacherGetsBreakIn([...sameDay, ...concurrent].map(toBlock), start, end,
+    isShs ? SHS_MAX_STRETCH_MINUTES : MAX_STRETCH_MINUTES, shsBlocks)) return 'Teacher needs a 1-hour break between teaching stretches';
 
   const hours = (end - start) / 60;
   const part = classPart({ room: raw.room }, subject, section.program);
@@ -102,7 +114,8 @@ function aiDraftInShift(cls, shift) {
 }
 
 function aiDraftWarnings(schedules, sections, termId) {
-  const warnings = [];
+  const warnings = generatedLoadWarnings(schedules, termId).map(warning => generatedLoadMessage(warning, termId));
+  if (termSchoolLevel(termId) === 'shs') warnings.push(...shsSectionGaps(schedules, concurrentClasses(termId)).filter(g => !g.teacherBreak).map(shsGapMessage));
   sections.forEach(section => {
     aiDraftSubjectsFor(section, termId).forEach(subject => {
       subjectParts(subject).forEach(({ part, minutes }) => {
@@ -178,6 +191,7 @@ async function aiDraftRequestBatch(body) {
 
 window.runAiDraft = async function() {
   const { activeTerm } = getActiveAcademicContext();
+  const expectedVersion = activeTerm.scheduleVersion;
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   if (sections.length === 0) {
     aiDraftShowError('Create sections in Step 4 before generating a schedule.');
@@ -194,7 +208,8 @@ window.runAiDraft = async function() {
   document.getElementById('aiDraftError').style.display = 'none';
   aiDraftSetStage('aiDraftProgress');
 
-  const accepted = [];
+  const locked = activeTermClasses().filter(c => c.locked);
+  const accepted = [...locked];
   const rejected = {};
   let proposed = 0;
   let failedBatches = 0;
@@ -223,6 +238,11 @@ window.runAiDraft = async function() {
   }
 
   if (document.getElementById('aiDraftModal').style.display === 'none') return;
+  if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) {
+    aiDraftSetStage('aiDraftSetup');
+    aiDraftShowError('The selected term changed. Create a new draft for the current term.');
+    return;
+  }
 
   if (failedBatches === batches.length) {
     aiDraftSetStage('aiDraftSetup');
@@ -230,23 +250,26 @@ window.runAiDraft = async function() {
     return;
   }
 
-  const complete = accepted.filter(cls => {
+  const proposedClasses = accepted.slice(locked.length);
+  const complete = proposedClasses.filter(cls => {
     const section = sections.find(s => s.code === cls.section);
     const subject = aiDraftSubjectsFor(section, activeTerm.id).find(s => s.code === cls.subjectCode);
     const part = classPart(cls, subject, section.program);
     return aiDraftPartHours(accepted, cls, subject, section) >= Math.min(subjectPartMinutes(subject)[part] / 60, 3);
   });
-  if (complete.length < accepted.length) {
-    rejected['Too few valid meetings for the subject, so it was rescheduled whole'] = accepted.length - complete.length;
+  if (complete.length < proposedClasses.length) {
+    rejected['Too few valid meetings for the subject, so it was rescheduled whole'] = proposedClasses.length - complete.length;
   }
 
-  const schedules = generateBestSchedules({ seed: complete });
-  aiDraftResult = { schedules, termId: activeTerm.id };
+  const schedules = generateBestSchedules({ seed: locked, preferred: complete });
+  const kept = schedules.filter(c => c.aiPlaced && !c.locked).length;
+  if (complete.length > kept) rejected['Replaced by the regular generator to improve the timetable'] = complete.length - kept;
+  aiDraftResult = { schedules, termId: activeTerm.id, expectedVersion };
   aiDraftRenderPreview({
     schedules,
     sections,
     proposed,
-    accepted: complete.length,
+    accepted: kept,
     rejected,
     failedBatches,
     totalBatches: batches.length,
@@ -317,16 +340,21 @@ function aiDraftRenderPreview(r) {
 window.applyAiDraft = async function() {
   if (!aiDraftResult) return;
   const btn = document.getElementById('aiDraftApplyBtn');
-  const { schedules, termId } = aiDraftResult;
+  const { schedules, termId, expectedVersion } = aiDraftResult;
+  if (termSchoolLevel(termId) === 'shs') {
+    const breakIssue = shsDraftBreakIssue(schedules, termId);
+    if (breakIssue) { aiDraftShowError(breakIssue); return; }
+  }
   btn.disabled = true;
   try {
-    const res = await saveTermSchedule('generate_baseline', termId, schedules, { strict: true });
+    const res = await saveTermSchedule('generate_baseline', termId, schedules, { strict: true, expected_version: expectedVersion });
     if (!res.ok) return;
+    const saved = !IS_STANDALONE ? await res.json().catch(() => null) : null;
     closeAiDraftModal();
     await loadServerState();
     clearEditUndo();
     alert(`AI schedule applied: ${schedules.length} classes saved.`);
-    if (typeof renderGenerateSummary === 'function') renderGenerateSummary();
+    if (getActiveAcademicContext().activeTerm.id === termId) renderGenerateSummary(saved?.load_warnings);
   } catch (e) {
     aiDraftShowError('Could not reach the server. Your current schedule was not changed.');
   } finally {

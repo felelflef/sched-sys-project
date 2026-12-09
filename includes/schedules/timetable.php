@@ -34,8 +34,9 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
                 jsonResponse(['success' => false, 'message' => 'This change would remove ' . ($existing - count($rows)) . ' classes at once, so it was stopped and nothing was changed. Reload the page and try again.'], 409);
             }
         }
-        requireNoNewClashesOrOverloads($db, $rows, $term_id);
-        if ($action !== 'bulk_save_schedules') {
+        $generated = $action === 'generate_baseline';
+        $warnings = requireNoNewClashesOrOverloads($db, $rows, $term_id, allowOverload: $generated, generated: $generated);
+        if ($generated) {
             saveScheduleSnapshot($db, $term_id);
         } else {
             setActivitySummary(describeScheduleChanges($db, $term_id, $rows));
@@ -45,7 +46,8 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
         insertScheduleRows($db, $rows);
         bumpScheduleVersion($db, $term_id);
         $db->commit();
-        jsonResponse(['success' => true, 'message' => 'Baseline schedules successfully persisted to database', 'count' => count($schedules), 'schedule_version' => $newVersion]);
+        jsonResponse(['success' => true, 'message' => 'Baseline schedules successfully persisted to database', 'count' => count($schedules),
+            'schedule_version' => $newVersion, 'load_warnings' => $warnings]);
     } catch (Exception $e) {
         $db->rollBack();
         error_log('schedules.php baseline: ' . $e->getMessage());
