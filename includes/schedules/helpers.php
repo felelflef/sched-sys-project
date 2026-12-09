@@ -176,7 +176,7 @@ function scheduleRoomProblem(array $room, array $subject, array $section, bool $
 }
 
 // refuses a save that adds a room, teacher or section clash or pushes a teacher over their maximum load
-function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId): void {
+function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool $allowOverload = false, bool $generated = false): array {
     $old = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $old->execute([$termId]);
     $oldRows = array_map(fn($r) => [null, (int)$r['room_id'], (int)$r['faculty_id'], $r['subject_code'], $r['subject_category'], $r['section_name'], $r['day_of_week'], $r['start_time'], $r['end_time']], $old->fetchAll());
@@ -236,6 +236,37 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId): void
         jsonResponse(['success' => false, 'message' => "The {$what} of {$a[3]} for {$a[5]} is already booked on {$a[6]} at " . substr($b[7], 0, 5) . " for {$b[3]} ({$b[5]}) in {$other['term_name']} ({$levelName}), which runs at the same time. No changes were made."], 409);
     }
 
+    if ($generated) {
+        $currentIsShs = termSchoolLevel($db, $termId) === 'shs';
+        $teacherDays = [];
+        foreach (array_merge($rows, $otherRows) as $r) {
+            $current = (int)$r[0] === $termId;
+            $isShs = $current ? $currentIsShs : ($concurrent[$r[0]]['level'] ?? '') === 'shs';
+            $teacherDays[$r[2]][$r[6]][] = [$r[7], $r[8], $isShs, $current];
+        }
+        foreach ($teacherDays as $days) {
+            foreach ($days as $day => $meetings) {
+                usort($meetings, fn($a, $b) => strcmp($a[0], $b[0]));
+                $start = $end = null;
+                $hasShs = $includesGenerated = false;
+                foreach ($meetings as [$from, $to, $isShs, $current]) {
+                    $from = strtotime($from);
+                    $to = strtotime($to);
+                    if ($end === null || $from - $end >= 3600) {
+                        $start = $from;
+                        $hasShs = $includesGenerated = false;
+                    }
+                    $end = max($end ?? $to, $to);
+                    $hasShs = $hasShs || $isShs;
+                    $includesGenerated = $includesGenerated || $current;
+                    if ($includesGenerated && $hasShs && $end - $start > 270 * 60) {
+                        jsonResponse(['success' => false, 'error' => "A teacher on {$day} would have a teaching stretch over 4.5 hours without a 1-hour break. Review the SHS timetable and overlapping terms."], 409);
+                    }
+                }
+            }
+        }
+    }
+
     $subjectUnits = [];
     try {
         $termIds = array_merge([$termId], array_keys($concurrent));
@@ -275,16 +306,21 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId): void
         foreach ($loads as $facultyId => $u) $otherLoad[$facultyId] = ($otherLoad[$facultyId] ?? 0) + $u;
     }
     $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load FROM users")->fetchAll();
+    $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
         $limit = (int)$t['max_load'] ?: 30;
         $total = ($newLoad[$id] ?? 0) + ($otherLoad[$id] ?? 0);
-        if ($total > $limit + 0.001 && ($newLoad[$id] ?? 0) > ($oldLoad[$id] ?? 0) + 0.001) {
+        if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
+        if ($allowOverload) {
+            $warnings[] = ['teacher' => $t['name'], 'assigned' => $total, 'limit' => $limit];
+        } elseif ($newLoad[$id] > ($oldLoad[$id] ?? 0) + 0.001) {
             $loadUnits = round($total, 1);
             $counting = ($otherLoad[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
             jsonResponse(['success' => false, 'message' => "{$t['name']} would teach {$loadUnits} units{$counting}, over their {$limit}-unit max load. No changes were made."], 409);
         }
     }
+    return $warnings;
 }
 
 function isStatePublished(PDO $db): bool {
@@ -464,7 +500,7 @@ function lockScheduleVersion(PDO $db, int $termId, $expected): int {
 function replaceTermSchedule(PDO $db, int $termId, array $rows, $expectedVersion): void {
     lockScheduleVersion($db, $termId, $expectedVersion);
     requireScheduleResources($db, $rows);
-    requireNoNewClashesOrOverloads($db, $rows, $termId);
+    requireNoNewClashesOrOverloads($db, $rows, $termId, allowOverload: true);
     saveScheduleSnapshot($db, $termId);
     $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL")->execute([$termId]);
     insertScheduleRows($db, $rows);

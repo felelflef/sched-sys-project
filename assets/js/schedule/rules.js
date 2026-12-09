@@ -189,9 +189,10 @@ function isWithinAvailability(days, shifts, day, startTime, endTime) {
 const HEALTHY_DAY_MINUTES = 6 * 60;
 const HEALTHY_RUN_MINUTES = 3 * 60;
 const MAX_STRETCH_MINUTES = 6 * 60;
+const SHS_MAX_STRETCH_MINUTES = 4.5 * 60;
 const BREAK_MINUTES = 60;
 
-function stretchMinutes(blocks, start, end, gap = 0) {
+function teachingStretch(blocks, start, end, gap = 0) {
   let runStart = start, runEnd = end, grew = true;
   const joins = (s, e) => gap > 0 ? s < runEnd + gap && e > runStart - gap : s <= runEnd && e >= runStart;
   while (grew) {
@@ -204,11 +205,18 @@ function stretchMinutes(blocks, start, end, gap = 0) {
       }
     }
   }
-  return runEnd - runStart;
+  return [runStart, runEnd];
 }
 
-function teacherGetsBreakIn(blocks, start, end) {
-  return stretchMinutes(blocks, start, end, BREAK_MINUTES) <= MAX_STRETCH_MINUTES;
+function stretchMinutes(blocks, start, end) {
+  const [from, to] = teachingStretch(blocks, start, end);
+  return to - from;
+}
+
+function teacherGetsBreakIn(blocks, start, end, limit = MAX_STRETCH_MINUTES, shsBlocks = []) {
+  const [from, to] = teachingStretch(blocks, start, end, BREAK_MINUTES);
+  const includesShs = shsBlocks.some(([s, e]) => s < to && e > from);
+  return to - from <= (includesShs ? Math.min(limit, SHS_MAX_STRETCH_MINUTES) : limit);
 }
 
 function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
@@ -300,10 +308,13 @@ function placementProblem(cls, ignoreId = null) {
   const fac = FACULTY.find(f => f.name === cls.instructor);
   if (fac) {
     const otherUnits = concurrentLoadUnits(fac.name, termId);
-    const units = facultyLoadUnits(fac.name, MASTER_SCHEDULE_DATA.filter(c => c.id !== ignoreId && (c.termId || termId) === termId))
-      + classUnits({ ...cls, termId }) + otherUnits;
+    const termClasses = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId);
+    const currentUnits = facultyLoadUnits(fac.name, termClasses);
+    const units = facultyLoadUnits(fac.name, termClasses.filter(c => c.id !== ignoreId)) + classUnits({ ...cls, termId });
     const maxLoad = facultyMaxUnits(fac);
-    if (units > maxLoad + 0.001) return `${fac.name} would teach ${formatUnits(units)} units${otherUnits > 0 ? ' a week, counting their classes in overlapping terms' : ''}, over their ${maxLoad}-unit max load.`;
+    if (units > currentUnits + 0.001 && units + otherUnits > maxLoad + 0.001) {
+      return `${fac.name} would teach ${formatUnits(units + otherUnits)} units${otherUnits > 0 ? ' a week, counting their classes in overlapping terms' : ''}, over their ${maxLoad}-unit max load.`;
+    }
   }
   return null;
 }
