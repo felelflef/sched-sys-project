@@ -189,7 +189,7 @@ function isWithinAvailability(days, shifts, day, startTime, endTime) {
 const HEALTHY_DAY_MINUTES = 6 * 60;
 const HEALTHY_RUN_MINUTES = 3 * 60;
 // Both levels share a teaching stretch, including classes in overlapping terms.
-const MAX_STRETCH_MINUTES = 270;
+const MAX_STRETCH_MINUTES = 360;
 const BREAK_MINUTES = 60;
 
 function teachingStretch(blocks, start, end, gap = 0) {
@@ -225,7 +225,7 @@ function teacherBreakProblem(cls, ignoreId = null) {
     .filter(c => c.day === cls.day && c.instructor === cls.instructor)
     .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
   if (teacherGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
-  return `${cls.instructor} on ${cls.day} needs a full 1-hour break before exceeding 4.5 hours.`;
+  return `${cls.instructor} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
 }
 
 function isHealthyTeacherDay(blocks, start, end, dayMinutes) {

@@ -203,7 +203,7 @@ function draftBreakIssue(classes, alongside) {
   }
   for (const c of classes) {
     if (!teacherGetsBreakIn(byTeacherDay.get(`${c.instructor}|${c.day}`), timeToMinutes(c.startTime), timeToMinutes(c.endTime))) {
-      return `${c.instructor} on ${c.day} has a teaching stretch over 4.5 hours without a 1-hour break. Review locked classes and overlapping terms before generating again.`;
+      return `${c.instructor} on ${c.day} has a teaching stretch over 6 hours without a 1-hour break. Review locked classes and overlapping terms before generating again.`;
     }
   }
   return null;
@@ -1073,5 +1073,5 @@ function explainUnplacedTask(task, teachers, weeklyMinutes, partLabel) {
   const clock = minutes => formatTime12(minutesToTime(minutes));
   const windowText = `${shift === 'MIDSHIFT' ? 'midshift' : shift} shift (${clock(from)} to ${clock(Math.min(to, LAST_GENERATED_MINUTE))})`;
   return `No clash-free ${hours}-hour weekly schedule is left inside ${sec.code}'s ${windowText}. `
-    + `Check suitable rooms, qualified teachers (${names(teachersToTry)}), and the 1-hour break required after a 4.5-hour teaching stretch.${blockHint}`;
+    + `Check suitable rooms, qualified teachers (${names(teachersToTry)}), and the 1-hour break required after a 6-hour teaching stretch.${blockHint}`;
 }
