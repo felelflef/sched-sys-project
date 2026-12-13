@@ -353,7 +353,7 @@ function updateUndoEditButton() {
   const btn = document.getElementById('btnUndoEdit');
   if (!btn) return;
   btn.disabled = editUndoStack.length === 0 || !canEditSchedule();
-  btn.textContent = editUndoStack.length ? `Undo Last Change (${editUndoStack.length})` : 'Undo Last Change';
+  btn.textContent = editUndoStack.length ? `Undo edit (${editUndoStack.length})` : 'Undo edit';
 }
 window.undoLastEdit = function() {
   if (!editUndoStack.length || !canEditSchedule()) return;

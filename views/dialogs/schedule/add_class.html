@@ -5,7 +5,7 @@
       <button class="btn-close" onclick="closeSlotModal()" aria-label="Close">&times;</button>
     </div>
     <div style="padding:20px 24px;">
-      <div id="slotModalError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
+      <div id="slotModalError" role="alert" tabindex="-1" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
 
       <div class="form-row grid-2col">
         <div class="form-group" style="margin-bottom:0;">
@@ -27,29 +27,29 @@
       </div>
 
       <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label">Teacher</label>
+        <label class="form-label" for="slotFacultySelect">Teacher</label>
         <select id="slotFacultySelect" class="form-input">
         </select>
-        <span style="font-size:0.857rem; color:var(--text-secondary); margin-top:4px; display:block;">Only teachers registered in User Management & Faculty Profiles are schedulable.</span>
+        <span style="font-size:0.857rem; color:var(--text-secondary); margin-top:4px; display:block;">Choose a teacher registered in Faculty Profiles.</span>
       </div>
 
       <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label">Course / Subject Code</label>
-        <input type="text" id="slotSubjectInput" list="subjectDatalist" class="form-input" placeholder="Course code or subject title, e.g. GE 2 or Rizal" oninput="handleSlotSubjectInput()" />
+        <label class="form-label" for="slotSubjectInput">Course / Subject Code <span class="slot-required">Required</span></label>
+        <input type="text" id="slotSubjectInput" required list="subjectDatalist" aria-describedby="slotSubjectHint" class="form-input" placeholder="e.g. GE 2 or Rizal" oninput="handleSlotSubjectInput()" />
         <datalist id="subjectDatalist"></datalist>
         <span id="slotSubjectHint" class="slot-subject-hint" aria-live="polite">Type a course code, or part of a subject title to find its code.</span>
       </div>
 
-      <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:0;">
+      <div class="form-row grid-2col" style="margin-bottom:0;">
         <div class="form-group" style="margin-bottom:0;">
-          <label class="form-label">Academic Program</label>
+          <label class="form-label" for="slotProgramSelect">Academic Program</label>
           <select id="slotProgramSelect" class="form-input">
             <!-- @include shared/program_options.html -->
           </select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
-          <label class="form-label">Section Name</label>
-          <input type="text" id="slotSectionInput" class="form-input" placeholder="e.g. BSIT 1A" oninput="handleSlotSubjectInput()" />
+          <label class="form-label" for="slotSectionInput">Section Name <span class="slot-required">Required</span></label>
+          <input type="text" id="slotSectionInput" required class="form-input" placeholder="e.g. BSIT 1A" oninput="handleSlotSubjectInput()" />
         </div>
       </div>
       <div id="slotRecommendations" class="rec-box" style="margin-top:14px;"></div>

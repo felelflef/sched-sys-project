@@ -374,10 +374,7 @@
     <div class="unassigned-banner" id="unassignedBanner">
       <div class="unassigned-title">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Unassigned Classes & Diagnostic Warning</span>
-      </div>
-      <div style="font-size:0.893rem; display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
-        <span id="unassignedSummary">These subjects don't have their full weekly hours on the schedule yet:</span>
+        <span id="unassignedSummary" role="status">Incomplete subjects</span>
         <button type="button" class="btn btn-outline btn-sm" id="unassignedToggle" aria-controls="unassignedList" aria-expanded="true" onclick="toggleUnassignedList()">Hide details</button>
       </div>
       <ul class="unassigned-list" id="unassignedList">
@@ -393,17 +390,17 @@
       </div>
       <div id="filterGroupSection" class="filter-group" style="display:flex;">
         <span id="gridSectionPickers" class="grid-pickers">
-        <label>Program:</label>
+        <label for="programFilter">Program</label>
         <select id="programFilter">
           <option value="all">All Programs</option>
           <!-- @include shared/program_options.html -->
         </select>
-        <label style="margin-left:4px;">Year:</label>
+        <label for="yearFilter">Year</label>
         <select id="yearFilter">
           <option value="all">All Years</option>
           <!-- @include shared/year_options.html -->
         </select>
-        <label style="margin-left:4px;">Section:</label>
+        <label for="sectionSelect">Section</label>
         <select id="sectionSelect" style="min-width:130px;">
         </select>
         <input type="search" id="sectionSearchInput" placeholder="Search section..." aria-label="Search section" oninput="handleSectionSearch(this.value)" style="width:120px; margin-left:6px;" />
@@ -421,9 +418,11 @@
         <span class="schedule-progress" role="status"><strong id="statAssignedSections">0</strong> of <strong id="statTotalSections">0</strong> sections fully scheduled</span>
         <span id="publishStatus" class="publish-status" role="status" hidden></span>
         <div class="grid-actions">
-        <button class="btn btn-outline" id="btnPublish" onclick="openPublishModal()" style="display:none;" title="Show faculty the timetable as it is now">Publish</button>
-        <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo Last Change</button>
-        <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo Last Generate</button>
+        <div class="schedule-action-group" role="group" aria-label="Undo changes">
+        <button class="btn btn-outline" id="btnUndoEdit" onclick="undoLastEdit()" disabled>Undo edit</button>
+        <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo generation</button>
+        </div>
+        <div class="schedule-action-group" role="group" aria-label="Schedule tools">
         <button class="btn btn-outline" id="btnLockClasses" onclick="openLockClassesModal()" title="Lock or unlock a whole section, program or term so Generate keeps it where it is">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
           Lock
@@ -455,10 +454,15 @@
             </a>
           </div>
         </div>
+        </div>
+        <div class="schedule-action-group" role="group" aria-label="Generate and publish">
+        <button class="btn btn-outline" id="btnPublish" onclick="openPublishModal()" style="display:none;" title="Show faculty the timetable as it is now">Publish</button>
         <button class="btn btn-primary" id="btnGenerate" onclick="openConfirmRegenerateModal()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           Generate
         </button>
+        </div>
+        <span id="generationStatus" class="generation-status" role="status"></span>
         </div>
       </div>
     </div>

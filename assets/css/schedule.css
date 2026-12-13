@@ -250,12 +250,20 @@ select:focus, input:focus {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  flex-wrap: wrap;
 }
+.unassigned-title button { margin-left: auto; }
 .unassigned-list {
-  margin: 6px 0 0 18px;
-  line-height: 1.6;
+  margin: 10px 0 0;
+  list-style: none;
+  padding: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
+.unassigned-list li { border-top: 1px solid #f5d994; padding: 9px 0; }
+.unassigned-list li:last-child { padding-bottom: 0; }
+.unassigned-list li div { color: #624219; margin-top: 3px; }
+.missing-hours { display: inline-block; margin-left: 6px; font-weight: 600; font-size: .86rem; }
 
 .timetable-sheet-card {
   background: #FFFFFF;
@@ -333,7 +341,7 @@ select:focus, input:focus {
   margin-bottom: 12px;
 }
 
-@media screen and (min-width: 1024px) {
+@media screen and (min-width: 1200px) {
   .timetable-table-container { overflow-x: visible; }
   .section-spreadsheet-table thead th { position: sticky; top: var(--timetable-head-top, 0px); z-index: 5; }
 }
@@ -413,8 +421,8 @@ select:focus, input:focus {
   border-top-color: transparent;
 }
 .time-half-label {
-  color: #9CA3AF;
-  font-weight: 500;
+  color: #526178;
+  font-weight: 600;
   font-size: 0.75rem;
 }
 
@@ -582,8 +590,8 @@ select:focus, input:focus {
   font-weight: 600;
 }
 .class-meta-line {
-  font-weight: 500;
-  opacity: 0.85;
+  font-weight: 600;
+  color: var(--block-text);
 }
 .class-sec-badge {
   font-weight: 700;
@@ -740,11 +748,30 @@ select:focus, input:focus {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   transform: none;
 }
-@media (max-width: 800px) {
-  .schedule-viewer-sheet .section-spreadsheet-table,
-  #sectionScheduleTable {
-    min-width: 760px;
+@media screen {
+  .section-spreadsheet-table tbody tr { height: 44px; }
+  .class-block-cell:is([rowspan="1"], [rowspan="2"]) .class-cell-inner {
+    padding: 2px 5px;
+    gap: 0;
   }
+  .class-block-cell:is([rowspan="1"], [rowspan="2"]) .class-subj-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .class-block-cell[rowspan="1"] .class-subj-title { order: -1; }
+  .class-block-cell[rowspan="1"] .class-time-row { min-height: 15px; }
+  .class-block-cell[rowspan="2"] .class-subj-name { order: 1; }
+  .class-block-cell[rowspan="2"] .class-meta-line { line-height: 1.22; }
+}
+@media screen and (max-width: 1199px) {
+  .timetable-table-container { max-height: 70vh; max-height: 70dvh; overflow: auto; }
+  .timetable-table-container .section-spreadsheet-table { min-width: 920px; }
+  .section-spreadsheet-table thead th { position: sticky; top: 0; z-index: 5; }
+  .section-spreadsheet-table :is(.time-col-cell, .time-col-footer, .time-col-header) {
+    position: sticky; left: 0; z-index: 4; box-shadow: 1px 0 var(--tt-line);
+  }
+  .section-spreadsheet-table thead .time-col-header { z-index: 6; }
 }
 .legend-swatch {
   width: 14px;
