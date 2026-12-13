@@ -779,13 +779,15 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
 }
 
 // copies the current timetable into schedule_publications, which is what faculty see
-function publishTermSchedule(PDO $db, int $termId, string $by): array {
+function publishTermSchedule(PDO $db, int $termId, string $by, bool $force = false): array {
     $before = publishedScheduleRows($db, $termId);
     $rows = termScheduleRows($db, $termId);
-    $issues = timetablePublicationIssues($db, $termId, $rows);
-    if ($issues) {
-        $db->rollBack();
-        jsonResponse(['success' => false, 'error' => 'Complete the timetable before publishing. ' . $issues[0], 'issues' => $issues], 409);
+    if (!$force) {
+        $issues = timetablePublicationIssues($db, $termId, $rows);
+        if ($issues) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'Complete the timetable before publishing. ' . $issues[0], 'issues' => $issues], 409);
+        }
     }
     $db->prepare("INSERT INTO schedule_publications (term_id, published_version, published_at, published_by, schedule_json)
             SELECT term_id, schedule_version, NOW(), ?, ? FROM school_terms WHERE term_id = ?
