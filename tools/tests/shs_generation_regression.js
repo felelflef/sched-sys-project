@@ -111,54 +111,54 @@ test('SHS schedules can extend a locked block that ends off the half-hour grid',
   assert.equal(shsSectionGaps(classes).length, 0);
 });
 
-test('a 270-minute stretch and a full 60-minute break meet the SHS boundary', () => {
-  assert.equal(teacherGetsBreakIn([[390, 600]], 600, 660, SHS_MAX_STRETCH_MINUTES), true);
-  assert.equal(teacherGetsBreakIn([[390, 600]], 600, 661, SHS_MAX_STRETCH_MINUTES), false);
-  assert.equal(teacherGetsBreakIn([[390, 660]], 719, 779, SHS_MAX_STRETCH_MINUTES), false);
-  assert.equal(teacherGetsBreakIn([[390, 660]], 720, 780, SHS_MAX_STRETCH_MINUTES), true);
-  assert.equal(teacherGetsBreakIn([[390, 660]], 660, 720), true);
+test('a 360-minute stretch and a full 60-minute break meet the shared boundary', () => {
+  assert.equal(teacherGetsBreakIn([[390, 600]], 600, 750), true);
+  assert.equal(teacherGetsBreakIn([[390, 600]], 600, 751), false);
+  assert.equal(teacherGetsBreakIn([[390, 750]], 809, 869), false);
+  assert.equal(teacherGetsBreakIn([[390, 750]], 810, 870), true);
+  assert.equal(teacherGetsBreakIn([[390, 750]], 750, 810), false);
 });
 
 test('an overlapping College class counts toward the SHS teacher break', () => {
   reset();
   subject('A', 1);
-  teacher('Teacher A', ['A'], ['11:00-13:00']);
+  teacher('Teacher A', ['A'], ['12:30-14:30']);
   SCHOOL_TERMS.push({ ...SCHOOL_TERMS[0], id: 2, level: 'tertiary' });
-  MASTER_SCHEDULE_DATA = [{ ...locked('OTHER', '06:30', '11:00', 'Teacher A', 'COLLEGE1'), termId: 2, room: 'LR-201' }];
+  MASTER_SCHEDULE_DATA = [{ ...locked('OTHER', '06:30', '12:30', 'Teacher A', 'COLLEGE1'), termId: 2, room: 'LR-201' }];
   const classes = generate();
   assert.equal(classes.length, 1);
-  assert.equal(classes[0].startTime, '12:00');
+  assert.equal(classes[0].startTime, '13:30');
 });
 
 test('College generation leaves the required break when the teaching stretch includes SHS', () => {
   reset('tertiary');
   subject('A', 1);
-  teacher('Teacher A', ['A'], ['11:00-13:00']);
+  teacher('Teacher A', ['A'], ['12:30-14:30']);
   SCHOOL_TERMS.push({ ...SCHOOL_TERMS[0], id: 2, level: 'shs' });
-  MASTER_SCHEDULE_DATA = [{ ...locked('OTHER', '06:30', '11:00', 'Teacher A', 'SHS1'), termId: 2, room: 'LR-201' }];
-  assert.equal(generate()[0].startTime, '12:00');
+  MASTER_SCHEDULE_DATA = [{ ...locked('OTHER', '06:30', '12:30', 'Teacher A', 'SHS1'), termId: 2, room: 'LR-201' }];
+  assert.equal(generate()[0].startTime, '13:30');
 });
 
 test('generation can leave a required teacher break, and detects an invalid locked stretch', () => {
   reset();
-  subject('A', 2); subject('B', 2.5); subject('C', 1);
+  subject('A', 2); subject('B', 4); subject('C', 1);
   teacher('Teacher A', ['A', 'B', 'C'], ['AM']);
   const classes = generate();
   const gaps = shsSectionGaps(classes);
   assert.equal(gaps.length, 1);
   assert.equal(gaps[0].to - gaps[0].from, 60);
   assert.equal(gaps[0].teacherBreak, true);
-  assert.equal(shsDraftBreakIssue(classes, 1), null);
-  assert.match(shsDraftBreakIssue([locked('A', '06:30', '11:00'), locked('C', '11:30', '12:30')], 1), /4.5 hours/);
+  assert.equal(draftBreakIssue(classes, []), null);
+  assert.match(draftBreakIssue([locked('A', '06:30', '12:30'), locked('C', '13:00', '14:00')], []), /6 hours/);
 });
 
 test('a required teacher break is distinguished from an unrelated locked gap', () => {
   reset();
-  const full = locked('A', '06:30', '11:00');
-  const after = locked('B', '12:00', '13:00');
+  const full = locked('A', '06:30', '12:30');
+  const after = locked('B', '13:30', '14:30');
   assert.equal(shsSectionGaps([full, after])[0].teacherBreak, true);
   assert.equal(shsSectionGaps([full, { ...after, instructor: 'Teacher B' }])[0].teacherBreak, false);
-  const anotherSection = locked('C', '11:00', '11:30', 'Teacher A', 'TEST2');
+  const anotherSection = locked('C', '12:30', '13:00', 'Teacher A', 'TEST2');
   assert.equal(shsSectionGaps([full, after, anotherSection])[0].teacherBreak, false);
 });
 
@@ -212,14 +212,14 @@ test('a room booked by an overlapping College term cannot be used at that time',
   assert.equal(generate()[0].startTime, '07:30');
 });
 
-test('local draft validation applies the SHS break without contacting any provider', () => {
+test('local draft validation applies the 6-hour break without contacting any provider', () => {
   reset();
   subject('A', 1);
   teacher('Teacher A', ['A'], ['AM']);
-  const earlier = locked('OTHER', '06:30', '11:00');
-  const draft = { section: 'TEST1', subject: 'A', room: 'LR-101', teacher: 'Teacher A', day: 'Mon', start: '11:30', end: '12:30' };
+  const earlier = locked('OTHER', '06:30', '12:30');
+  const draft = { section: 'TEST1', subject: 'A', room: 'LR-101', teacher: 'Teacher A', day: 'Mon', start: '13:00', end: '14:00' };
   assert.match(aiDraftRejectReason(draft, [earlier], ACADEMIC_SECTIONS, 1), /1-hour break/);
-  assert.equal(aiDraftRejectReason({ ...draft, start: '12:00', end: '13:00' }, [earlier], ACADEMIC_SECTIONS, 1), null);
+  assert.equal(aiDraftRejectReason({ ...draft, start: '13:30', end: '14:30' }, [earlier], ACADEMIC_SECTIONS, 1), null);
 });
 
 reset();
@@ -234,10 +234,10 @@ executeGenerateBaseline().then(() => {
 `;
 
 vm.runInContext(tests, context, { filename: 'generation cases' }).then(passes => {
-  assert.equal(alerts.length, 0);
-  assert.equal(reviews.length, 1);
-  assert.match(reviews[0], /TEST1 on Mon.*gap between classes/);
-  passes.push('locked gap prompts for review, and cancellation makes no save');
+  assert.equal(alerts.length, 1);
+  assert.equal(reviews.length, 0);
+  assert.match(alerts[0], /TEST1 on Mon.*gap between classes/);
+  passes.push('a locked SHS gap blocks saving and preserves the current timetable');
   for (const name of passes) console.log('PASS ' + name);
   console.log(passes.length + '/' + passes.length + ' scheduling checks passed');
 }).catch(error => { console.error(error); process.exitCode = 1; });
