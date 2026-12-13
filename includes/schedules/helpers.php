@@ -89,6 +89,19 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
     return $rows;
 }
 
+function scheduleShiftProblem(array $section, string $code, string $day, string $start, string $end): ?string {
+    $shift = $section['shift'] ?? 'AM';
+    if (!isset(SHIFT_WINDOWS[$shift])) return "Choose a valid shift for {$section['section_code']}.";
+    [$from, $to] = SHIFT_WINDOWS[$shift];
+    if ($start >= $from && $end <= $to) return null;
+    return "{$section['section_code']} {$code} on {$day} runs " . clockLabel($start) . ' to ' . clockLabel($end)
+        . ", outside its {$shift} shift (" . clockLabel($from) . ' to ' . clockLabel($to) . ').';
+}
+
+function scheduleIsTourismLab(array $room): bool {
+    return $room['room_type'] === 'Special' && stripos($room['room_name_number'], 'tourism') !== false;
+}
+
 // Initial publishing validates against the submitted data before it is inserted.
 function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): void {
     if (!$rows) return;
@@ -96,7 +109,7 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
     $hasTourismLab = false;
     foreach ($db->query("SELECT room_id, room_name_number, room_type, capacity FROM classrooms")->fetchAll() as $room) {
         $rooms[(int)$room['room_id']] = $room;
-        $hasTourismLab = $hasTourismLab || preg_match('/tourism/i', $room['room_name_number']);
+        $hasTourismLab = $hasTourismLab || scheduleIsTourismLab($room);
     }
     $teachers = array_fill_keys($db->query("SELECT user_id FROM users WHERE role IN ('faculty', 'program-head')")->fetchAll(PDO::FETCH_COLUMN), true);
     $terms = [];
@@ -104,11 +117,11 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
     $subjects = [];
     if ($draft === null) {
         $termRows = $db->query("SELECT term_id FROM school_terms")->fetchAll();
-        $sectionRows = $db->query("SELECT term_id, section_code, program, year_level, student_count FROM academic_sections")->fetchAll();
+        $sectionRows = $db->query("SELECT term_id, section_code, program, year_level, student_count, shift FROM academic_sections")->fetchAll();
         $subjectRows = $db->query("SELECT term_id, subject_code, program, year_level, units, lecture_hours, lab_hours, subject_type, is_included FROM term_subjects")->fetchAll();
     } else {
         $termRows = array_map(fn($t) => ['term_id' => (int)$t['id']], $draft['terms'] ?? []);
-        $sectionRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'section_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'student_count' => (int)$s['studentCount']], $draft['sections'] ?? []);
+        $sectionRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'section_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'student_count' => (int)$s['studentCount'], 'shift' => $s['shift'] ?? 'AM'], $draft['sections'] ?? []);
         $subjectRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'subject_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'units' => $s['units'] ?? 3, 'lecture_hours' => $s['lecHours'] ?? 3, 'lab_hours' => $s['labHours'] ?? 0, 'subject_type' => $s['type'] ?? 'lecture', 'is_included' => ($s['isIncluded'] ?? true) ? 1 : 0], $draft['subjects'] ?? []);
     }
     foreach ($termRows as $t) $terms[(int)$t['term_id']] = true;
@@ -118,6 +131,7 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
             $subjects[(int)$s['term_id'] . '|' . $s['program'] . '|' . (int)$s['year_level'] . '|' . strtoupper($s['subject_code'])] = $s;
         }
     }
+    $scheduled = [];
     foreach ($rows as $r) {
         if (!isset($terms[(int)$r[0]])) rejectInput('That school term no longer exists. Please reload and try again.');
         $room = $rooms[(int)$r[1]] ?? null;
@@ -130,8 +144,20 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
         if (!in_array($r[6], ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], true) || !isValidClassTime($r[7], $r[8])) {
             rejectInput("{$r[5]} {$r[3]} has an invalid day or class time. No changes were made.");
         }
-        $problem = scheduleRoomProblem($room, $subject, $section, $hasTourismLab);
+        $problem = scheduleShiftProblem($section, $r[3], $r[6], $r[7], $r[8])
+            ?? scheduleRoomProblem($room, $subject, $section, $hasTourismLab);
         if ($problem !== null) rejectInput($problem . ' No changes were made.');
+
+        // A draft can be incomplete, but extra minutes in one part cannot cover another.
+        $required = scheduleSubjectMinutes($subject);
+        $part = $required[1] && scheduleRoomIsLab($room, $section['program'], $hasTourismLab) ? 1 : 0;
+        $key = [(int)$r[0], strtoupper($r[5]), strtoupper($r[3]), $part];
+        $bucket = json_encode($key, JSON_THROW_ON_ERROR);
+        $scheduled[$bucket] = ($scheduled[$bucket] ?? 0) + strtotime($r[8]) - strtotime($r[7]);
+        if ($scheduled[$bucket] > $required[$part] * 60) {
+            $label = $part ? 'lab' : 'lecture';
+            rejectInput("{$r[5]} {$r[3]} exceeds the required {$required[$part]} weekly {$label} minutes. No changes were made.");
+        }
     }
 }
 
@@ -152,10 +178,10 @@ function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab): b
     $name = $room['room_name_number'];
     $type = $room['room_type'];
     if (in_array($program, ['HRS', 'HTCUA'], true)) {
-        return preg_match('/kitchen/i', $name) || ($type === 'Special' && !preg_match('/tourism/i', $name));
+        return $type === 'Kitchen' || ($type === 'Special' && preg_match('/kitchen/i', $name));
     }
     if (in_array($program, ['BSTM', 'HTTO'], true)) {
-        return preg_match('/tourism/i', $name) || ($type === 'CompLab' && !$hasTourismLab);
+        return scheduleIsTourismLab($room) || ($type === 'CompLab' && !$hasTourismLab);
     }
     return $type === 'CompLab';
 }
@@ -169,19 +195,125 @@ function scheduleRoomProblem(array $room, array $subject, array $section, bool $
     [$lec, $lab] = scheduleSubjectMinutes($subject);
     if ($lab > 0 && scheduleRoomIsLab($room, $section['program'], $hasTourismLab)) return null;
     if ($lec == 0) return "{$subject['subject_code']} requires a suitable lab; {$name} does not match its program.";
-    if ($room['room_type'] === 'Special' || preg_match('/kitchen|tourism/i', $name)) {
-        return "{$name} is a specialized lab and cannot be used for {$subject['subject_code']}'s lecture hours.";
+    if ($room['room_type'] !== 'Lecture' || preg_match('/kitchen|tourism/i', $name)) {
+        return "{$name} cannot be used for {$subject['subject_code']}. Choose a lecture room or a suitable lab.";
+    }
+    return null;
+}
+
+function timetableCheckRow(array $r): array {
+    return [(int)$r['term_id'], (int)$r['room_id'], (int)$r['faculty_id'], $r['subject_code'],
+        $r['subject_category'] ?? null, $r['section_name'], $r['day_of_week'], $r['start_time'], $r['end_time']];
+}
+
+// While editing, compare drafts. At publication use the schedules faculty actually see.
+function concurrentTimetableRows(PDO $db, int $termId, bool $published = false): array {
+    $concurrent = [];
+    $findTerms = $db->prepare("SELECT o.term_id, o.term_name, o.level FROM school_terms t JOIN school_terms o ON o.term_id <> t.term_id AND o.start_date <= t.end_date AND o.end_date >= t.start_date WHERE t.term_id = ?");
+    $findTerms->execute([$termId]);
+    foreach ($findTerms->fetchAll() as $other) $concurrent[(int)$other['term_id']] = $other;
+    $otherRows = [];
+    if (!$concurrent) return [[], []];
+    $params = implode(',', array_fill(0, count($concurrent), '?'));
+    if ($published) {
+        $findOther = $db->prepare("SELECT term_id, schedule_json FROM schedule_publications WHERE term_id IN ($params)");
+        $findOther->execute(array_keys($concurrent));
+        foreach ($findOther->fetchAll() as $publication) {
+            foreach (json_decode($publication['schedule_json'], true, 512, JSON_THROW_ON_ERROR) as $row) {
+                $row['term_id'] = $publication['term_id'];
+                $otherRows[] = timetableCheckRow($row);
+            }
+        }
+    } else {
+        $findOther = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time FROM schedules WHERE term_id IN ($params)");
+        $findOther->execute(array_keys($concurrent));
+        $otherRows = array_map('timetableCheckRow', $findOther->fetchAll());
+    }
+    return [$concurrent, $otherRows];
+}
+
+function concurrentBookingConflict(array $a, array $b): bool {
+    return $a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7]
+        && ((int)$a[1] === (int)$b[1] || (int)$a[2] === (int)$b[2]);
+}
+
+// Both levels share one clock for each teacher, including classes in overlapping terms.
+// A section may pause only when the next class needs the same teacher's full break.
+function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionGaps): ?string {
+    $limit = 270 * 60;
+    $break = 60 * 60;
+    $teachers = $sections = [];
+    foreach ([$rows, $otherRows] as $source => $list) {
+        foreach ($list as $r) {
+            $from = strtotime($r[7]);
+            $to = strtotime($r[8]);
+            $teachers[$r[2]][$r[6]][] = [$from, $to, $source === 0];
+            if ($checkSectionGaps && $source === 0) {
+                $sections[strtoupper($r[5])][$r[6]][] = [$from, $to, (int)$r[2]];
+            }
+        }
+    }
+    $required = [];
+    foreach ($teachers as $teacher => $days) {
+        foreach ($days as $day => $blocks) {
+            sort($blocks);
+            $start = $end = null;
+            $current = false;
+            foreach ($blocks as [$from, $to, $own]) {
+                if ($end === null || $from - $end >= $break) {
+                    if ($own && $end !== null && $from - $end === $break && $end - $start + $to - $from > $limit) {
+                        $required[$teacher][$day][$from] = true;
+                    }
+                    $start = $from;
+                    $current = false;
+                }
+                $current = $current || $own;
+                $end = max($end ?? $to, $to);
+                if ($current && $end - $start > $limit) {
+                    return "A teacher on {$day} would teach over 4.5 hours without a 1-hour break. Check overlapping terms too.";
+                }
+            }
+        }
+    }
+    foreach ($sections as $section => $days) {
+        foreach ($days as $day => $blocks) {
+            sort($blocks);
+            $end = $previous = null;
+            foreach ($blocks as [$from, $to, $teacher]) {
+                if ($end !== null && $from > $end) {
+                    $allowed = $from - $end === $break && $teacher === $previous && isset($required[$teacher][$day][$from]);
+                    if (!$allowed) {
+                        return "{$section} on {$day} has a gap from " . date('g:i A', $end) . ' to ' . date('g:i A', $from)
+                            . '. Keep SHS classes together except for a required teacher break.';
+                    }
+                }
+                $end = $to;
+                $previous = $teacher;
+            }
+        }
     }
     return null;
 }
 
 // refuses a save that adds a room, teacher or section clash or pushes a teacher over their maximum load
 function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool $allowOverload = false, bool $generated = false): array {
-    $old = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time FROM schedules WHERE term_id = ? OR term_id IS NULL");
+    $old = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, is_locked FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $old->execute([$termId]);
-    $oldRows = array_map(fn($r) => [null, (int)$r['room_id'], (int)$r['faculty_id'], $r['subject_code'], $r['subject_category'], $r['section_name'], $r['day_of_week'], $r['start_time'], $r['end_time']], $old->fetchAll());
-
-    $sig = fn($r) => implode('|', [$r[2], $r[1], strtoupper($r[5]), $r[6], $r[7], $r[8], strtoupper($r[3])]);
+    $existing = $old->fetchAll();
+    $oldRows = array_map('timetableCheckRow', $existing);
+    $sig = fn($r) => json_encode([$r[2], $r[1], strtoupper($r[5]), $r[6], $r[7], $r[8], strtoupper($r[3])], JSON_THROW_ON_ERROR);
+    if ($generated) {
+        $retained = [];
+        foreach ($rows as $row) {
+            if (!empty($row[10])) $retained[$sig($row)] = true;
+        }
+        foreach ($oldRows as $i => $row) {
+            if (!empty($existing[$i]['is_locked']) && !isset($retained[$sig($row)])) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'error' => "{$row[5]} {$row[3]} on {$row[6]} is locked. Unlock it before moving or removing it."], 409);
+            }
+        }
+    }
     $clashes = function (array $list) use ($sig): array {
         $found = [];
         foreach ($list as $i => $a) {
@@ -203,24 +335,12 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         jsonResponse(['success' => false, 'message' => "Two classes would overlap on {$a[6]} at {$time} ({$a[3]} for {$a[5]} and {$b[3]} for {$b[5]}) in the same room, teacher or section. No changes were made."], 409);
     }
 
-    $concurrent = [];
-    try {
-        $findTerms = $db->prepare("SELECT o.term_id, o.term_name, o.level FROM school_terms t JOIN school_terms o ON o.term_id <> t.term_id AND o.start_date <= t.end_date AND o.end_date >= t.start_date WHERE t.term_id = ?");
-        $findTerms->execute([$termId]);
-        foreach ($findTerms->fetchAll() as $other) $concurrent[(int)$other['term_id']] = $other;
-    } catch (\Throwable $e) {
-    }
-    $otherRows = [];
-    if ($concurrent) {
-        $findOther = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time FROM schedules WHERE term_id IN (" . implode(',', array_fill(0, count($concurrent), '?')) . ")");
-        $findOther->execute(array_keys($concurrent));
-        $otherRows = array_map(fn($r) => [(int)$r['term_id'], (int)$r['room_id'], (int)$r['faculty_id'], $r['subject_code'], $r['subject_category'], $r['section_name'], $r['day_of_week'], $r['start_time'], $r['end_time']], $findOther->fetchAll());
-    }
+    [$concurrent, $otherRows] = concurrentTimetableRows($db, $termId);
     $crossClashes = function (array $list) use ($otherRows, $sig): array {
         $found = [];
         foreach ($list as $a) {
             foreach ($otherRows as $b) {
-                if ($a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7] && ((int)$a[1] === (int)$b[1] || (int)$a[2] === (int)$b[2])) {
+                if (concurrentBookingConflict($a, $b)) {
                     $found[$sig($a) . '#' . $sig($b)] = [$a, $b];
                 }
             }
@@ -236,35 +356,11 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         jsonResponse(['success' => false, 'message' => "The {$what} of {$a[3]} for {$a[5]} is already booked on {$a[6]} at " . substr($b[7], 0, 5) . " for {$b[3]} ({$b[5]}) in {$other['term_name']} ({$levelName}), which runs at the same time. No changes were made."], 409);
     }
 
-    if ($generated) {
-        $currentIsShs = termSchoolLevel($db, $termId) === 'shs';
-        $teacherDays = [];
-        foreach (array_merge($rows, $otherRows) as $r) {
-            $current = (int)$r[0] === $termId;
-            $isShs = $current ? $currentIsShs : ($concurrent[$r[0]]['level'] ?? '') === 'shs';
-            $teacherDays[$r[2]][$r[6]][] = [$r[7], $r[8], $isShs, $current];
-        }
-        foreach ($teacherDays as $days) {
-            foreach ($days as $day => $meetings) {
-                usort($meetings, fn($a, $b) => strcmp($a[0], $b[0]));
-                $start = $end = null;
-                $hasShs = $includesGenerated = false;
-                foreach ($meetings as [$from, $to, $isShs, $current]) {
-                    $from = strtotime($from);
-                    $to = strtotime($to);
-                    if ($end === null || $from - $end >= 3600) {
-                        $start = $from;
-                        $hasShs = $includesGenerated = false;
-                    }
-                    $end = max($end ?? $to, $to);
-                    $hasShs = $hasShs || $isShs;
-                    $includesGenerated = $includesGenerated || $current;
-                    if ($includesGenerated && $hasShs && $end - $start > 270 * 60) {
-                        jsonResponse(['success' => false, 'error' => "A teacher on {$day} would have a teaching stretch over 4.5 hours without a 1-hour break. Review the SHS timetable and overlapping terms."], 409);
-                    }
-                }
-            }
-        }
+    // Allow intermediate manual edits while a section is still being assembled.
+    $problem = timetableTimingIssue($rows, $otherRows, $generated && termSchoolLevel($db, $termId) === 'shs');
+    if ($problem) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'error' => $problem], 409);
     }
 
     $subjectUnits = [];
@@ -537,7 +633,7 @@ function publishedScheduleRows(PDO $db, int $termId): ?array {
 }
 
 function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
-    $find = $db->prepare("SELECT a.section_code, a.program, t.subject_code, t.units, t.lecture_hours, t.lab_hours, t.subject_type
+    $find = $db->prepare("SELECT a.section_code, a.program, a.shift, a.student_count, t.subject_code, t.units, t.lecture_hours, t.lab_hours, t.subject_type
         FROM academic_sections a LEFT JOIN term_subjects t ON t.term_id = a.term_id
             AND t.program = a.program AND t.year_level = a.year_level AND t.is_included = 1
         WHERE a.term_id = ? ORDER BY a.section_code, t.subject_code");
@@ -547,16 +643,44 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
 
     $rooms = [];
     $hasTourismLab = false;
-    foreach ($db->query("SELECT room_id, room_name_number, room_type FROM classrooms")->fetchAll() as $room) {
+    foreach ($db->query("SELECT room_id, room_name_number, room_type, capacity FROM classrooms")->fetchAll() as $room) {
         $rooms[(int)$room['room_id']] = $room;
-        $hasTourismLab = $hasTourismLab || preg_match('/tourism/i', $room['room_name_number']);
+        $hasTourismLab = $hasTourismLab || scheduleIsTourismLab($room);
+    }
+    $subjects = [];
+    foreach ($requirements as $subject) {
+        $subjects[strtoupper($subject['section_code'])][strtoupper($subject['subject_code'] ?? '')] = $subject;
     }
     $meetings = [];
+    $issues = [];
+    [$concurrent, $otherRows] = concurrentTimetableRows($db, $termId, published: true);
+    $timingRows = array_map('timetableCheckRow', $rows);
+    foreach ($timingRows as $row) {
+        foreach ($otherRows as $other) {
+            if (!concurrentBookingConflict($row, $other)) continue;
+            $resource = $row[2] === $other[2] ? 'teacher' : 'room';
+            $termName = $concurrent[$other[0]]['term_name'];
+            $issues[] = "{$row[5]} {$row[3]} on {$row[6]} shares a {$resource} with {$other[5]} {$other[3]} in the published timetable for {$termName}.";
+            break;
+        }
+    }
+    $timing = timetableTimingIssue($timingRows, $otherRows, termSchoolLevel($db, $termId) === 'shs');
+    if ($timing) $issues[] = $timing;
     foreach ($rows as $row) {
-        $meetings[strtoupper($row['section_name'])][strtoupper($row['subject_code'])][] = $row;
+        $section = strtoupper($row['section_name']);
+        $code = strtoupper($row['subject_code']);
+        $subject = $subjects[$section][$code] ?? null;
+        $room = $rooms[(int)$row['room_id']] ?? null;
+        if (!$subject || !$room) {
+            $issues[] = "{$section} {$code} needs a valid section, subject and room.";
+            continue;
+        }
+        $problem = scheduleShiftProblem($subject, $code, $row['day_of_week'], $row['start_time'], $row['end_time'])
+            ?? scheduleRoomProblem($room, $subject, $subject, $hasTourismLab);
+        if ($problem) $issues[] = $problem;
+        $meetings[$section][$code][] = $row;
     }
 
-    $issues = [];
     foreach ($requirements as $subject) {
         $section = $subject['section_code'];
         $code = $subject['subject_code'];
@@ -573,10 +697,12 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
             $scheduled[$part] += max(0, strtotime($row['end_time']) - strtotime($row['start_time']));
         }
         foreach ([$lecture, $lab] as $part => $required) {
-            $missing = (int)ceil(($required * 60 - $scheduled[$part]) / 60);
-            if ($missing <= 0) continue;
+            $difference = $required * 60 - $scheduled[$part];
+            if ($difference === 0) continue;
+            $minutes = (int)ceil(abs($difference) / 60);
             $label = $part === 1 ? 'lab' : ($lab > 0 ? 'lecture' : 'class');
-            $issues[] = "{$section} {$code} needs {$missing} more {$label} " . ($missing === 1 ? 'minute.' : 'minutes.');
+            $reason = $difference > 0 ? "needs {$minutes} more" : "has {$minutes} extra";
+            $issues[] = "{$section} {$code} {$reason} {$label} " . ($minutes === 1 ? 'minute.' : 'minutes.');
         }
     }
     return $issues;

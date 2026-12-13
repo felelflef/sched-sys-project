@@ -10,8 +10,14 @@ function moveTarget(item, day, startMin) {
   const endMin = startMin + Math.max(30, timeToMinutes(item.endTime) - timeToMinutes(item.startTime));
   if (endMin > CLASS_DAY_END) return { problem: `It would end at ${formatTime12(minutesToTime(endMin))}, after the ${formatTime12(minutesToTime(CLASS_DAY_END))} closing time` };
   const moved = { ...item, day, startTime: minutesToTime(startMin), endTime: minutesToTime(endMin) };
+  const termId = item.termId || getActiveAcademicContext().activeTerm.id;
+  const sec = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code === item.section);
+  const shiftProblem = sec && sectionShiftProblem(moved, sec);
+  if (shiftProblem) return { problem: shiftProblem };
   const availability = facultyAvailabilityProblem(item.instructor, day, moved.startTime, moved.endTime);
   if (availability) return { problem: availability };
+  const restProblem = teacherBreakProblem(moved, item.id);
+  if (restProblem) return { problem: restProblem };
   const conflict = checkGlobalClassConflict(moved);
   if (!conflict) return { day, start: moved.startTime, end: moved.endTime, room: item.room };
   if (checkGlobalClassConflict({ ...moved, room: '\u0000no room' }) !== null) return { problem: conflict };

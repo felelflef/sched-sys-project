@@ -22,16 +22,10 @@
         <label class="form-label" for="subjectSetProgram" style="font-weight:700; font-size:0.857rem;">Add From Subject Catalog</label>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
           <select id="subjectSetProgram" class="form-input" aria-label="Program" onchange="renderSubjectSetPicker()" style="flex:0 0 100px;">
-            <option value="BSCS">BSCS</option>
-            <option value="BSIT">BSIT</option>
-            <option value="BSTM">BSTM</option>
-            <option value="HRS">HRS</option>
+            <!-- @include shared/program_options.html -->
           </select>
           <select id="subjectSetYear" class="form-input" aria-label="Year level" onchange="renderSubjectSetPicker()" style="flex:0 0 105px;">
-            <option value="1">1st Year</option>
-            <option value="2">2nd Year</option>
-            <option value="3">3rd Year</option>
-            <option value="4">4th Year</option>
+            <!-- @include shared/year_options.html -->
           </select>
           <span class="text-hint">Tick the subjects this program and year take.</span>
         </div>

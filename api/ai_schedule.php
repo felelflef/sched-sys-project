@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../includes/gemini.php';
 require_once __DIR__ . '/../includes/api.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -148,7 +149,7 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"
     . "- A teacher marked [only ...] may only teach on those days and within their listed hours or shift windows.\n"
     . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Lab hours use CompLab rooms, except HRS and HTCUA use the Kitchen Lab and BSTM and HTTO use the Tourism Lab. A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
-    . "- Prefer to keep each section's meetings within its shift hours.\n"
+    . "- Every meeting must start and end within its section's shift hours.\n"
     . "- Keep each section in one room per room type as much as possible: use its home room when the room type fits, otherwise reuse the same room for its other classes.\n"
     . "- Give part-time teachers their classes first, since their available times are limited.\n"
     . "- When several teachers may teach a subject, prefer seasoned teachers, but keep loads balanced.\n"
@@ -175,28 +176,8 @@ $payload = [
     ],
 ];
 
-function callGemini(string $model, array $payload, string $apiKey): array {
-    $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent");
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
-        CURLOPT_TIMEOUT => 45,
-        CURLOPT_CONNECTTIMEOUT => 10,
-    ]);
-    if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-    $body = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    return [$status, $error, is_string($body) ? json_decode($body, true) : null];
-}
-
-$model = getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest';
-[$status, $error, $result] = callGemini($model, $payload, $apiKey);
-if ($error || in_array($status, [404, 429, 500, 503], true)) {
-    [$status, $error, $result] = callGemini('gemini-3.5-flash', $payload, $apiKey);
-}
+[$body, $status, $error] = requestGemini($payload, $apiKey, forSchedule: true);
+$result = is_string($body) ? json_decode($body, true) : null;
 
 if ($error || $status !== 200) {
     error_log('AI schedule failed: HTTP ' . $status . ' ' . $error . ' ' . ($result['error']['message'] ?? ''));

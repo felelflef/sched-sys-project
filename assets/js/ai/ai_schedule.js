@@ -10,10 +10,7 @@ function aiDraftSubjectsFor(section, termId) {
 }
 
 function aiDraftRoomFits(room, subject, section) {
-  if (room.cap < section.studentCount) return false;
-  const { lec, lab } = subjectPartMinutes(subject);
-  if (lab > 0 && isLabRoomFor(room, section.program)) return true;
-  return lec > 0 && room.type === 'Lecture';
+  return !roomFitProblem(room, subject, section);
 }
 
 function aiDraftPartHours(classes, cls, subject, section) {
@@ -50,8 +47,8 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   if (start < CLASS_DAY_START || end > CLASS_DAY_END || end - start < 60 || end - start > 240) return 'Time is outside school hours or an invalid length';
 
   const isShs = termSchoolLevel(termId) === 'shs';
-  if (isShs) {
-    if (!aiDraftInShift({ startTime: raw.start, endTime: raw.end }, section.shift)) return 'Outside the SHS section shift';
+  if (!aiDraftInShift({ startTime: raw.start, endTime: raw.end }, section.shift)) {
+    return isShs ? 'Outside the SHS section shift' : 'Outside the College section shift';
   }
 
   if (facultyAvailabilityProblem(raw.teacher, raw.day, raw.start, raw.end)) return 'Teacher is not available at that time';
@@ -69,9 +66,7 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   const concurrent = concurrentClasses(termId).filter(c => c.instructor === raw.teacher && c.day === raw.day);
   const sameDay = accepted.filter(c => c.instructor === raw.teacher && c.day === raw.day);
   const toBlock = c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)];
-  const shsBlocks = concurrent.filter(c => termSchoolLevel(c.termId) === 'shs').map(toBlock);
-  if ((isShs || shsBlocks.length) && !teacherGetsBreakIn([...sameDay, ...concurrent].map(toBlock), start, end,
-    isShs ? SHS_MAX_STRETCH_MINUTES : MAX_STRETCH_MINUTES, shsBlocks)) return 'Teacher needs a 1-hour break between teaching stretches';
+  if (!teacherGetsBreakIn([...sameDay, ...concurrent].map(toBlock), start, end)) return 'Teacher needs a 1-hour break between teaching stretches';
 
   const hours = (end - start) / 60;
   const part = classPart({ room: raw.room }, subject, section.program);
@@ -209,6 +204,12 @@ window.runAiDraft = async function() {
   aiDraftSetStage('aiDraftProgress');
 
   const locked = activeTermClasses().filter(c => c.locked);
+  const lockedProblem = retainedClassProblem(locked, sections);
+  if (lockedProblem) {
+    aiDraftSetStage('aiDraftSetup');
+    aiDraftShowError(lockedProblem);
+    return;
+  }
   const accepted = [...locked];
   const rejected = {};
   let proposed = 0;
@@ -341,10 +342,8 @@ window.applyAiDraft = async function() {
   if (!aiDraftResult) return;
   const btn = document.getElementById('aiDraftApplyBtn');
   const { schedules, termId, expectedVersion } = aiDraftResult;
-  if (termSchoolLevel(termId) === 'shs') {
-    const breakIssue = shsDraftBreakIssue(schedules, termId);
-    if (breakIssue) { aiDraftShowError(breakIssue); return; }
-  }
+  const problem = generatedDraftProblem(schedules, termId);
+  if (problem) { aiDraftShowError(problem); return; }
   btn.disabled = true;
   try {
     const res = await saveTermSchedule('generate_baseline', termId, schedules, { strict: true, expected_version: expectedVersion });

@@ -318,6 +318,46 @@ window.handleFacultyUserDropdownChange = function(email) {
   }
 };
 
+// Both forms save the same fields. Keep their original validation order.
+function readFacultySettings(prefix, status, teachingLevel) {
+  const load = readLoadInputs(prefix);
+  const picked = readAvailabilityPicker(prefix);
+  const hoursProblem = availabilityFormProblem(status, picked);
+  const problem = prefix === 'newFac' ? load.problem || hoursProblem : hoursProblem || load.problem;
+  if (problem) {
+    alert(problem);
+    return null;
+  }
+  return {
+    status, teachingLevel,
+    minLoad: load.min,
+    maxLoad: load.max,
+    availableDays: status === 'Part-time' ? picked.days : [],
+    availableShifts: status === 'Part-time' ? picked.shifts : [],
+    certificates: readCertificatePicker(prefix + 'CertPicker'),
+    seasoned: document.getElementById(prefix + 'Seasoned').checked
+  };
+}
+
+// Check the existing timetable before changing the profile or removing classes.
+async function confirmFacultyChanges(fac, settings) {
+  const { status, availableDays, availableShifts, maxLoad, teachingLevel, certificates } = settings;
+  const impact = facultyChangeImpact(fac, status, availableDays, availableShifts, maxLoad);
+  if (impact.refuse) {
+    alert(impact.refuse);
+    return null;
+  }
+  if (!(await askAvailabilityUnschedule(fac, impact.broken))) return null;
+  const levelBroken = teachingLevelBroken(fac, teachingLevel).filter(c => !impact.broken.includes(c));
+  if (!(await askTeachingLevelUnschedule(fac, levelBroken, teachingLevel))) return null;
+
+  const lost = classesLosingQualification({ fac: { email: fac.email, certificates } });
+  const removal = await confirmClassRemoval(lost);
+  if (!removal) return null;
+  removeClassesAndSave([...impact.broken, ...levelBroken]);
+  return removal;
+}
+
 window.submitAddFaculty = async function() {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save faculty profiles.');
@@ -338,82 +378,30 @@ window.submitAddFaculty = async function() {
 
   const dept = document.getElementById('newFacDept').value;
   const status = document.getElementById('newFacStatus').value;
-  const load = readLoadInputs('newFac');
-  if (load.problem) {
-    alert(load.problem);
-    return;
-  }
-  const picked = readAvailabilityPicker('newFac');
-  const availabilityProblem = availabilityFormProblem(user.name, status, picked);
-  if (availabilityProblem) {
-    alert(availabilityProblem);
-    return;
-  }
-  const availableDays = status === 'Part-time' ? picked.days : [];
-  const availableShifts = status === 'Part-time' ? picked.shifts : [];
-  const maxLoad = load.max;
-  const minLoad = load.min;
-  const teachingLevel = document.getElementById('newFacLevel').value;
-  const certificates = readCertificatePicker('newFacCertPicker');
-  const seasoned = document.getElementById('newFacSeasoned').checked;
+  const settings = readFacultySettings('newFac', status, document.getElementById('newFacLevel').value);
+  if (!settings) return;
 
-  const existingFacIndex = FACULTY.findIndex(f => f.email.toLowerCase() === email.toLowerCase());
+  const existing = FACULTY.find(f => f.email.toLowerCase() === email.toLowerCase());
   let removeClasses = false;
-  if (existingFacIndex >= 0) {
-    const impact = facultyChangeImpact(FACULTY[existingFacIndex], status, availableDays, availableShifts, maxLoad);
-    if (impact.refuse) {
-      alert(impact.refuse);
-      return;
-    }
-    if (!(await askAvailabilityUnschedule(FACULTY[existingFacIndex], impact.broken))) return;
-    const levelBroken = teachingLevelBroken(FACULTY[existingFacIndex], teachingLevel).filter(c => !impact.broken.includes(c));
-    if (!(await askTeachingLevelUnschedule(FACULTY[existingFacIndex], levelBroken, teachingLevel))) return;
-    impact.broken.push(...levelBroken);
-    const removal = await confirmClassRemoval(classesLosingQualification({ fac: { email, certificates } }));
+  if (existing) {
+    const removal = await confirmFacultyChanges(existing, settings);
     if (!removal) return;
     removeClasses = removal.removeClasses;
-    removeClassesAndSave(impact.broken);
-  }
-  const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
-
-  if (existingFacIndex >= 0) {
-    FACULTY[existingFacIndex].dept = dept;
-    FACULTY[existingFacIndex].status = status;
-    FACULTY[existingFacIndex].maxLoad = maxLoad;
-    FACULTY[existingFacIndex].minLoad = minLoad;
-    FACULTY[existingFacIndex].teachingLevel = teachingLevel;
-    FACULTY[existingFacIndex].certificates = certificates;
-    FACULTY[existingFacIndex].seasoned = seasoned;
-    FACULTY[existingFacIndex].availableDays = availableDays;
-    FACULTY[existingFacIndex].availableShifts = availableShifts;
+    Object.assign(existing, settings, { dept });
   } else {
-    FACULTY.push({
-      name: user.name,
-      email: user.email,
-      dept,
-      status,
-      maxLoad,
-      minLoad,
-      teachingLevel,
-      certificates,
-      seasoned,
-      availableDays,
-      availableShifts,
-      bg: colors[Math.floor(Math.random() * colors.length)]
-    });
+    const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
+    const bg = colors[Math.floor(Math.random() * colors.length)];
+    FACULTY.push({ name: user.name, email: user.email, dept, ...settings, bg });
   }
-
-  if (user) {
-    user.employmentType = status;
-  }
+  user.employmentType = status;
 
   if (IS_STANDALONE && VALID_USERS[user.email] && !VALID_USERS[user.email].password) {
     VALID_USERS[user.email].password = 'password';
   }
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  saveFacultyQualifications({ email: user.email, certificates }, removeClasses);
-  saveFacultyAvailability({ email: user.email, status, availableDays, availableShifts, maxLoad, minLoad, teachingLevel, seasoned });
+  saveFacultyQualifications({ email: user.email, certificates: settings.certificates }, removeClasses);
+  saveFacultyAvailability({ email: user.email, ...settings });
   closeAddFacultyModal();
   renderFacultyCards();
   renderUserTable();

@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../includes/gemini.php';
 require_once __DIR__ . '/../includes/api.php';
 
 requireLogin();
@@ -12,8 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$serverKey = (defined('GEMINI_API_KEY') && GEMINI_API_KEY !== 'your_gemini_api_key_here') ? GEMINI_API_KEY : getenv('GEMINI_API_KEY');
-$apiKey = $serverKey;
+$apiKey = (defined('GEMINI_API_KEY') && GEMINI_API_KEY !== 'your_gemini_api_key_here') ? GEMINI_API_KEY : getenv('GEMINI_API_KEY');
 
 if (empty($apiKey)) {
     jsonResponse([
@@ -107,26 +107,7 @@ $postData = [
     ]
 ];
 
-function askGeminiModel(string $model, string $apiKey, array $postData, ?int $connectTimeout): array {
-    $ch = curl_init("https://generativelanguage.googleapis.com/v1beta/models/" . $model . ":generateContent?key=" . urlencode($apiKey));
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($postData));
-    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 40);
-    if ($connectTimeout !== null) curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-    if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-    $response = curl_exec($ch);
-    return [$response, curl_getinfo($ch, CURLINFO_HTTP_CODE), curl_error($ch)];
-}
-
-$model = getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest';
-[$response, $httpCode, $curlError] = askGeminiModel($model, $apiKey, $postData, 10);
-
-if ($curlError || in_array($httpCode, [404, 429, 500, 503], true)) {
-    [$response, $httpCode, $curlError] = askGeminiModel('gemini-3.5-flash', $apiKey, $postData, null);
-}
+[$response, $httpCode, $curlError] = requestGemini($postData, $apiKey, forSchedule: false);
 
 if ($curlError) {
     error_log('Gemini connection failed: ' . $curlError);

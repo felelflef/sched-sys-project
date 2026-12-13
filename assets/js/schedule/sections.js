@@ -102,6 +102,27 @@ function calculateAutoGenPreview() {
   label.textContent = `Preview: Will generate ${secCount} section${secCount > 1 ? 's' : ''} (~${stuPerSec} students each) for ${progLabel} (${yrLabel}).`;
 }
 
+// The server rechecks the reviewed classes under the schedule version lock.
+async function saveSectionChanges(term, changes, affected) {
+  if (IS_STANDALONE) return true;
+  await flushScheduleSave();
+  if (getActiveAcademicContext().activeTerm !== term) {
+    alert('The timetable changed. Reopen the section and review it again.');
+    return false;
+  }
+  const res = await postScheduleAction({
+    ...changes, term_id: term.id, expected_version: term.scheduleVersion, confirm_unschedule: affected.length
+  });
+  if (!res?.ok) return false;
+  const result = await res.json();
+  if (getActiveAcademicContext().activeTerm !== term) {
+    await loadServerState();
+    return false;
+  }
+  if (result.schedule_version !== undefined) term.scheduleVersion = result.schedule_version;
+  return true;
+}
+
 async function submitAutoGenerateSections() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const progVal = document.getElementById('autoGenProgram')?.value || 'all';
@@ -143,10 +164,23 @@ async function submitAutoGenerateSections() {
   const resetSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && resetCodes.includes(s.code));
   const tooSmall = MASTER_SCHEDULE_DATA.filter(c => {
     const sec = resetSections.find(s => s.code === c.section && (c.termId || s.termId) === s.termId);
-    return sec && sectionChangeBreaks(c, { ...sec, studentCount: studentsPerSec });
+    return sec && ROOMS.some(r => r.code === c.room && r.cap < studentsPerSec);
   });
+  if (tooSmall.some(c => c.locked)) {
+    alert('A locked class would no longer fit. Move or unlock it before updating these sections.');
+    return;
+  }
   if (!(await askToUnscheduleBroken(tooSmall, 'Update existing sections?', `Existing sections will have ${studentsPerSec} students each, and some of their classes are in rooms that are too small.`))) return;
-  removeClassesAndSave(tooSmall);
+  const saved = await saveSectionChanges(activeTerm, {
+    action: 'auto_generate_sections', programs: targetProgs, years: targetYears,
+    sections_per_group: countPerGroup, students_per_section: studentsPerSec,
+    attach_curriculum: attachSubjs ? 1 : 0
+  }, tooSmall);
+  if (!saved) return;
+  if (tooSmall.length) {
+    MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !tooSmall.includes(c));
+    clearEditUndo();
+  }
 
   let createdCount = 0;
 
@@ -183,18 +217,6 @@ async function submitAutoGenerateSections() {
   updateSectionDropdown();
   renderGrid();
   updateScheduleStats();
-  updateSectionDropdown();
-  updateScheduleStats();
-
-  postScheduleAction({
-    action: 'auto_generate_sections',
-    programs: targetProgs,
-    years: targetYears,
-    sections_per_group: countPerGroup,
-    students_per_section: studentsPerSec,
-    term_id: activeTerm.id,
-    attach_curriculum: attachSubjs ? 1 : 0
-  });
 
   alert(`Academic sections generated (${createdCount} new created, ${ACADEMIC_SECTIONS.length} total sections configured).`);
 }
@@ -327,31 +349,38 @@ async function submitSectionModal() {
     return;
   }
 
-  if (idVal) {
-    const sec = ACADEMIC_SECTIONS.find(s => s.id === parseInt(idVal, 10));
-    if (sec) {
-      const updated = { ...sec, code, program: prog, year: yr, studentCount: students };
-      const broken = MASTER_SCHEDULE_DATA.filter(c => c.section === sec.code && (c.termId || sec.termId) === sec.termId && sectionChangeBreaks(c, updated));
-      if (!(await askToUnscheduleBroken(broken, `Change ${sec.code}?`, `With ${students} students in ${prog} ${yearLevelLabel(yr)}, some of ${sec.code}'s classes no longer fit their room or curriculum.`))) return;
-      removeClassesAndSave(broken);
+  const updated = { code, name, program: prog, year: yr, studentCount: students, shift, homeRoom, adviser };
+  if (idVal && !savedSection) return alert('This section no longer exists. Reload and try again.');
+  const sectionClasses = savedSection ? MASTER_SCHEDULE_DATA.filter(c =>
+    c.section === previousCode && (c.termId || savedSection.termId) === savedSection.termId) : [];
+  const proposed = { ...savedSection, ...updated };
+  const broken = sectionClasses.filter(c => sectionChangeBreaks(c, proposed));
+  const locked = broken.find(c => c.locked);
+  if (locked) {
+    alert(`Unlock or move ${locked.subjectCode} on ${locked.day} at ${formatTime12(locked.startTime)} before changing ${previousCode}. The locked class would no longer fit.`);
+    return;
+  }
+  if (broken.length) {
+    const reason = `These classes no longer fit the ${shift} shift, room capacity or curriculum of ${code}.`;
+    if (!(await askToUnscheduleBroken(broken, `Change ${previousCode}?`, reason))) return;
+  }
 
-      if (previousCode !== code) {
-        MASTER_SCHEDULE_DATA.forEach(c => {
-          if (c.section === previousCode && (!c.termId || c.termId === sec.termId)) c.section = code;
-        });
-        if (currentSelectedSection === previousCode) currentSelectedSection = code;
-      }
-      sec.code = code;
-      sec.name = name;
-      sec.program = prog;
-      sec.year = yr;
-      sec.studentCount = students;
-      sec.shift = shift;
-      sec.homeRoom = homeRoom;
-      sec.adviser = adviser;
+  const saved = await saveSectionChanges(activeTerm, {
+    action: 'save_section', section_id: idVal, section_code: code, section_name: name,
+    program: prog, year_level: yr, student_count: students, shift, home_room: homeRoom, adviser
+  }, broken);
+  if (!saved) return;
+
+  if (savedSection) {
+    MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !broken.includes(c));
+    if (previousCode !== code) {
+      sectionClasses.forEach(c => { c.section = code; });
+      if (currentSelectedSection === previousCode) currentSelectedSection = code;
     }
+    Object.assign(savedSection, updated);
+    if (broken.length || previousCode !== code) clearEditUndo();
   } else {
-    addLocalSection({ termId: activeTerm.id, code, name, program: prog, year: yr, studentCount: students, shift, homeRoom, adviser });
+    addLocalSection({ termId: activeTerm.id, ...updated });
   }
 
   saveStateToStorage();
@@ -360,20 +389,6 @@ async function submitSectionModal() {
   updateSectionDropdown();
   renderGrid();
   updateScheduleStats();
-
-  postScheduleAction({
-    action: 'save_section',
-    section_id: idVal,
-    term_id: activeTerm.id,
-    section_code: code,
-    section_name: name,
-    program: prog,
-    year_level: yr,
-    student_count: students,
-    shift,
-    home_room: homeRoom,
-    adviser
-  });
 }
 
 async function deleteSectionItem(id) {

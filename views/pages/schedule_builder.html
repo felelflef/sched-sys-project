@@ -164,20 +164,14 @@
           <label>Program:</label>
           <select id="curriculumProgFilter" onchange="renderSubjectOfferingTable()">
             <option value="all">All Programs</option>
-            <option value="BSCS">BSCS</option>
-            <option value="BSIT">BSIT</option>
-            <option value="BSTM">BSTM</option>
-            <option value="HRS">HRS</option>
+            <!-- @include shared/program_options.html -->
           </select>
         </div>
         <div class="filter-group">
           <label>Year Level:</label>
           <select id="curriculumYearFilter" onchange="renderSubjectOfferingTable()">
             <option value="all">All Years</option>
-            <option value="1">1st Year</option>
-            <option value="2">2nd Year</option>
-            <option value="3">3rd Year</option>
-            <option value="4">4th Year</option>
+            <!-- @include shared/year_options.html -->
           </select>
         </div>
         <div style="margin-left:auto; display:flex; align-items:center; font-size:0.857rem; font-weight:700; color:var(--text-secondary);" id="subjectOfferingCountLabel">
@@ -402,18 +396,12 @@
         <label>Program:</label>
         <select id="programFilter">
           <option value="all">All Programs</option>
-          <option value="BSCS">BSCS</option>
-          <option value="BSIT">BSIT</option>
-          <option value="BSTM">BSTM</option>
-          <option value="HRS">HRS</option>
+          <!-- @include shared/program_options.html -->
         </select>
         <label style="margin-left:4px;">Year:</label>
         <select id="yearFilter">
           <option value="all">All Years</option>
-          <option value="1">1st Year</option>
-          <option value="2">2nd Year</option>
-          <option value="3">3rd Year</option>
-          <option value="4">4th Year</option>
+          <!-- @include shared/year_options.html -->
         </select>
         <label style="margin-left:4px;">Section:</label>
         <select id="sectionSelect" style="min-width:130px;">
@@ -499,17 +487,7 @@
 
       <div class="timetable-table-container">
         <table class="section-spreadsheet-table" id="sectionScheduleTable">
-          <thead>
-            <tr>
-              <th class="time-col-header">TIME</th>
-              <th class="day-col-header">MON</th>
-              <th class="day-col-header">TUE</th>
-              <th class="day-col-header">WED</th>
-              <th class="day-col-header">THU</th>
-              <th class="day-col-header">FRI</th>
-              <th class="day-col-header">SAT</th>
-            </tr>
-          </thead>
+          <!-- @include shared/timetable_head.html -->
           <tbody id="sectionGridBody">
           </tbody>
           <tfoot>
@@ -533,10 +511,7 @@
       </div>
 
       <div class="timetable-legend-bar">
-        <span class="legend-label">Colored by room:</span>
-        <div class="legend-item"><span class="legend-swatch room-lecture"></span> Lecture room</div>
-        <div class="legend-item"><span class="legend-swatch room-lab"></span> Computer lab</div>
-        <div class="legend-item" title="Kitchen, Bar and Tourism labs"><span class="legend-swatch room-special"></span> Specialized lab</div>
+        <!-- @include shared/room_legend.html -->
         <div class="legend-item"><span class="legend-swatch clash"></span> Clash</div>
         <div class="legend-item"><span class="class-ai-badge" style="margin-left:0;">AI</span> Placed by AI</div>
         <div class="legend-item"><span class="class-lock-badge" style="margin-left:0;">Locked</span> Kept by Generate</div>

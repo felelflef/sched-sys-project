@@ -36,18 +36,31 @@ function readRoomFields(array $input, bool $needsId): array {
     return [$room_id, $room_name_number, $room_type, $floor_level, $capacity];
 }
 
-if ($action === 'add') {
-    [, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, false);
+// Call while holding the classroom lock so two saves cannot claim the same name.
+function requireUniqueRoomName(PDO $db, string $name, ?int $exceptId = null): void {
+    $query = "SELECT room_id FROM classrooms WHERE UPPER(room_name_number) = UPPER(?)";
+    $params = [$name];
+    if ($exceptId !== null) {
+        $query .= " AND room_id != ?";
+        $params[] = $exceptId;
+    }
+    $check = $db->prepare($query);
+    $check->execute($params);
+    if (!$check->fetch()) return;
 
+    $db->rollBack();
+    $message = $exceptId === null ? 'A room with this name or number already exists' : 'Another room already uses this name or number';
+    jsonResponse(['success' => false, 'message' => $message], 409);
+}
+
+if ($action === 'add' || $action === 'edit') {
+    [$room_id, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, $action === 'edit');
     $db->beginTransaction();
     $db->exec("LOCK TABLE classrooms IN SHARE ROW EXCLUSIVE MODE");
-    $checkStmt = $db->prepare("SELECT room_id FROM classrooms WHERE UPPER(room_name_number) = UPPER(?)");
-    $checkStmt->execute([$room_name_number]);
-    if ($checkStmt->fetch()) {
-        $db->rollBack();
-        jsonResponse(['success' => false, 'message' => 'A room with this name or number already exists'], 409);
-    }
+}
 
+if ($action === 'add') {
+    requireUniqueRoomName($db, $room_name_number);
     $stmt = $db->prepare("INSERT INTO classrooms (room_name_number, room_type, capacity, floor_level, current_status) VALUES (?, ?, ?, ?, 'Vacant')");
     $stmt->execute([$room_name_number, $room_type, $capacity, $floor_level]);
 
@@ -56,10 +69,6 @@ if ($action === 'add') {
     jsonResponse(['success' => true, 'message' => 'Room added successfully', 'room_id' => $roomId]);
 
 } elseif ($action === 'edit') {
-    [$room_id, $room_name_number, $room_type, $floor_level, $capacity] = readRoomFields($input, true);
-
-    $db->beginTransaction();
-    $db->exec("LOCK TABLE classrooms IN SHARE ROW EXCLUSIVE MODE");
     $checkStmt = $db->prepare("SELECT room_name_number, room_type, capacity FROM classrooms WHERE room_id = ?");
     $checkStmt->execute([$room_id]);
     $oldRoom = $checkStmt->fetch();
@@ -68,42 +77,51 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'Room not found'], 404);
     }
     $oldName = $oldRoom['room_name_number'];
-    $dupStmt = $db->prepare("SELECT room_id FROM classrooms WHERE UPPER(room_name_number) = UPPER(?) AND room_id != ?");
-    $dupStmt->execute([$room_name_number, $room_id]);
-    if ($dupStmt->fetch()) {
-        $db->rollBack();
-        jsonResponse(['success' => false, 'message' => 'Another room already uses this name or number'], 409);
-    }
+    requireUniqueRoomName($db, $room_name_number, $room_id);
 
-    $tooBig = $db->prepare("SELECT s.section_name, s.subject_code, a.student_count FROM schedules s
-        JOIN school_terms t ON s.term_id = t.term_id
-        JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
-        WHERE s.room_id = ? AND a.student_count > ? AND " . CURRENT_TERMS_SQL . " LIMIT 1");
-    $tooBig->execute([$room_id, $capacity]);
-    if ($class = $tooBig->fetch()) {
-        $db->rollBack();
-        jsonResponse(['success' => false, 'message' => "{$class['section_name']} ({$class['student_count']} students) has {$class['subject_code']} in this room, which would seat only {$capacity}. Move that class first. No changes were made."], 409);
-    }
-
-    if ($oldName !== $room_name_number) {
+    if ($oldName !== $room_name_number || $oldRoom['room_type'] !== $room_type || $capacity < (int)$oldRoom['capacity']) {
         require_once __DIR__ . '/../includes/schedules/helpers.php';
         $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
-        $findTourism = $db->prepare("SELECT COUNT(*) FROM classrooms WHERE room_id <> ? AND LOWER(room_name_number) LIKE '%tourism%'");
+        if ($capacity < (int)$oldRoom['capacity']) {
+            $home = $db->prepare("SELECT section_code, student_count FROM academic_sections
+                WHERE home_room = ? AND student_count > ? LIMIT 1");
+            $home->execute([$oldName, $capacity]);
+            if ($section = $home->fetch()) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => "This is the home room of {$section['section_code']} ({$section['student_count']} students). Choose a larger capacity or change the home room first."], 409);
+            }
+        }
+        $findTourism = $db->prepare("SELECT COUNT(*) FROM classrooms WHERE room_id <> ?
+            AND room_type = 'Special' AND LOWER(room_name_number) LIKE '%tourism%'");
         $findTourism->execute([$room_id]);
         $hasOtherTourismRoom = (int)$findTourism->fetchColumn() > 0;
-        $hadTourismRoom = $hasOtherTourismRoom || stripos($oldName, 'tourism') !== false;
-        $hasTourismRoom = $hasOtherTourismRoom || stripos($room_name_number, 'tourism') !== false;
         $newRoom = ['room_name_number' => $room_name_number, 'room_type' => $room_type, 'capacity' => $capacity];
-        $assigned = $db->prepare("SELECT a.section_code, a.program, a.student_count, t.subject_code, t.subject_type,
+        $hadTourismRoom = $hasOtherTourismRoom || scheduleIsTourismLab($oldRoom);
+        $hasTourismRoom = $hasOtherTourismRoom || scheduleIsTourismLab($newRoom);
+        // A room can still be in the published timetable after a draft edit.
+        $assigned = $db->prepare("WITH assigned AS (
+                SELECT term_id, section_name, subject_code FROM schedules WHERE room_id = ?
+                UNION
+                SELECT p.term_id, m.section_name, m.subject_code FROM schedule_publications p
+                CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb)
+                    AS m(room_id int, section_name text, subject_code text)
+                WHERE m.room_id = ?
+            )
+            SELECT a.section_code, a.program, a.student_count, s.subject_code, t.subject_type,
                 t.units, t.lecture_hours, t.lab_hours
-            FROM schedules s JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
-            JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
-                AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
-            WHERE s.room_id = ?");
-        $assigned->execute([$room_id]);
+            FROM assigned s JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
+            LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
+                AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)");
+        $assigned->execute([$room_id, $room_id]);
         foreach ($assigned->fetchAll() as $class) {
             $problem = scheduleRoomProblem($newRoom, $class, $class, $hasTourismRoom);
-            if ($problem !== null && scheduleRoomProblem($oldRoom, $class, $class, $hadTourismRoom) === null) {
+            // Do not reinterpret an assigned lecture as a lab (or the reverse).
+            if (!$problem && scheduleSubjectMinutes($class)[1] > 0
+                && scheduleRoomIsLab($oldRoom, $class['program'], $hadTourismRoom)
+                    !== scheduleRoomIsLab($newRoom, $class['program'], $hasTourismRoom)) {
+                $problem = "{$class['section_code']} {$class['subject_code']} would switch between lecture and lab.";
+            }
+            if ($problem !== null) {
                 $db->rollBack();
                 jsonResponse(['success' => false, 'message' => $problem . ' Move the affected classes before changing this room.'], 409);
             }

@@ -17,66 +17,17 @@ const FACULTY_IMPORT_REQUIRED = ['email'];
 let facultyImportRows = [];
 let facultyImportCreated = [];
 
-function facultyImportHeaderKey(text) {
-  return String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function loadSpreadsheetReader() {
-  if (window.XLSX) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = 'assets/vendor/xlsx-0.20.3.full.min.js';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("The spreadsheet reader couldn't be loaded. Reload the page and try again."));
-    document.head.appendChild(script);
-  });
-}
-
-function setFacultyImportStep(step) {
-  ['facultyImportStepFile', 'facultyImportStepCheck', 'facultyImportStepDone'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = id === step ? 'block' : 'none';
-  });
-}
-
-function showFacultyImportError(message) {
-  const box = document.getElementById('facultyImportError');
-  if (!box) return;
-  box.textContent = message || '';
-  box.style.display = message ? 'block' : 'none';
-}
-
 window.openFacultyImportModal = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') return;
   facultyImportRows = [];
   facultyImportCreated = [];
-  const input = document.getElementById('facultyImportFile');
-  if (input) input.value = '';
-  showFacultyImportError('');
-  setFacultyImportStep('facultyImportStepFile');
-  document.getElementById('facultyImportModal').style.display = 'flex';
+  openImportDialog('facultyImport');
 };
 
 window.closeFacultyImportModal = function() {
   document.getElementById('facultyImportModal').style.display = 'none';
   facultyImportCreated = [];
 };
-
-function downloadTextFile(name, text, type) {
-  const url = URL.createObjectURL(new Blob(['﻿' + text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function csvCell(value) {
-  const text = String(value ?? '');
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 window.downloadFacultyImportTemplate = function() {
   const header = FACULTY_IMPORT_COLUMNS.map(c => c[1]);
@@ -87,87 +38,16 @@ window.downloadFacultyImportTemplate = function() {
   downloadTextFile('faculty-import-template.csv', [header, ...examples].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-function importFileProblem(file) {
-  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) return 'Choose an Excel (.xlsx, .xls) or CSV (.csv) file.';
-  if (file.size > 2 * 1024 * 1024) return 'The file is larger than 2 MB. Split it into smaller files.';
-  return '';
-}
-
-async function readImportSheet(file, columns, required, noun, limit) {
-  await loadSpreadsheetReader();
-  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  if (!sheet) throw new Error('The file has no sheets.');
-  const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: true });
-  const isBlank = row => !row || row.every(cell => String(cell).trim() === '');
-  const headerIndex = grid.findIndex(row => !isBlank(row));
-  if (headerIndex < 0) throw new Error('The file is empty.');
-
-  const columnOf = {};
-  grid[headerIndex].forEach((title, col) => {
-    const key = facultyImportHeaderKey(title);
-    const match = columns.find(([field, header, others]) => facultyImportHeaderKey(header) === key || facultyImportHeaderKey(field) === key || others.includes(key));
-    if (match && columnOf[match[0]] === undefined) columnOf[match[0]] = col;
-  });
-  const missing = required.filter(field => columnOf[field] === undefined)
-    .map(field => columns.find(c => c[0] === field)[1]);
-  if (missing.length) {
-    throw new Error(`The file is missing these columns: ${missing.join(', ')}. Download the template to see the expected columns.`);
-  }
-
-  const rows = [];
-  for (let r = headerIndex + 1; r < grid.length; r++) {
-    if (isBlank(grid[r])) continue;
-    const row = { line: r + 1 };
-    Object.entries(columnOf).forEach(([field, col]) => { row[field] = String(grid[r][col] ?? '').trim(); });
-    rows.push(row);
-  }
-  if (!rows.length) throw new Error(`The file has a header row but no ${noun} rows.`);
-  if (rows.length > limit) throw new Error(`The file has ${rows.length} ${noun} rows; import at most ${limit.toLocaleString('en-US')} at a time.`);
-  return rows;
-}
-
-async function postImport(url, body) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    quietFailure: true
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.success) throw new Error(data.message || data.error || `The server answered ${res.status}.`);
-  return data.data;
-}
-
 async function postFacultyImport(mode) {
   const sendEmail = mode === 'save' && !!document.getElementById('facultyImportSendEmail')?.checked;
   return postImport('api/users.php', { action: 'import_faculty', mode, rows: facultyImportRows, send_email: sendEmail });
 }
 
-window.handleFacultyImportFile = async function(input) {
-  showFacultyImportError('');
-  const file = input.files && input.files[0];
-  if (!file) return;
-  const fileProblem = importFileProblem(file);
-  if (fileProblem) {
-    showFacultyImportError(fileProblem);
-    input.value = '';
-    return;
-  }
-  const label = document.getElementById('facultyImportFileLabel');
-  if (label) label.textContent = `Checking ${file.name}…`;
-  try {
-    facultyImportRows = await readImportSheet(file, FACULTY_IMPORT_COLUMNS, FACULTY_IMPORT_REQUIRED, 'faculty', 500);
-    const result = await postFacultyImport('check');
-    renderFacultyImportCheck(result, file.name);
-    setFacultyImportStep('facultyImportStepCheck');
-  } catch (e) {
-    showFacultyImportError(e.message || String(e));
-  } finally {
-    if (label) label.textContent = '';
-    input.value = '';
-  }
-};
+window.handleFacultyImportFile = input => previewImportFile('facultyImport', input, async file => {
+  facultyImportRows = await readImportSheet(file, FACULTY_IMPORT_COLUMNS, FACULTY_IMPORT_REQUIRED, 'faculty', 500);
+  const result = await postFacultyImport('check');
+  renderFacultyImportCheck(result, file.name);
+});
 
 function renderFacultyImportCheck(result, fileName) {
   const c = result.counts;
@@ -213,7 +93,7 @@ function renderFacultyImportCheck(result, fileName) {
 window.saveFacultyImport = async function() {
   const button = document.getElementById('btnFacultyImportSave');
   button.disabled = true;
-  showFacultyImportError('');
+  showImportError('facultyImport', '');
   try {
     const result = await postFacultyImport('save');
     facultyImportCreated = result.created;
@@ -240,11 +120,11 @@ window.saveFacultyImport = async function() {
       <tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${role(u)}</td><td style="font-size:0.857rem;">Updated: ${u.changes.map(ch => escapeHtml(ch)).join('<br>')}</td></tr>`).join('');
     const download = document.getElementById('btnFacultyImportPasswords');
     if (download) download.style.display = result.created.length ? '' : 'none';
-    setFacultyImportStep('facultyImportStepDone');
+    setImportStep('facultyImport', 'Done');
     if (typeof syncUsersFromDB === 'function') syncUsersFromDB();
     if (typeof loadServerState === 'function') loadServerState();
   } catch (e) {
-    showFacultyImportError(e.message || String(e));
+    showImportError('facultyImport', e.message || String(e));
     button.disabled = false;
   }
 };
@@ -257,6 +137,6 @@ window.downloadFacultyImportPasswords = function() {
 };
 
 window.backToFacultyImportFile = function() {
-  showFacultyImportError('');
-  setFacultyImportStep('facultyImportStepFile');
+  showImportError('facultyImport', '');
+  setImportStep('facultyImport', 'File');
 };

@@ -219,10 +219,18 @@ function subjectParts(subj) {
   const minutes = subjectPartMinutes(subj);
   return ['lec', 'lab'].filter(part => minutes[part] > 0).map(part => ({ part, minutes: minutes[part] }));
 }
-function isLabRoomFor(room, program) {
+function isTourismLab(room) {
+  return room.type === 'Special' && /tourism/i.test(room.code);
+}
+
+function isLabRoomFor(room, program, rooms = ROOMS) {
   if (!room) return false;
-  if (KITCHEN_PROGRAMS.includes(program)) return /kitchen/i.test(room.code) || (room.type === 'Special' && !/tourism/i.test(room.code));
-  if (TOURISM_LAB_PROGRAMS.includes(program)) return /tourism/i.test(room.code) || (room.type === 'CompLab' && !ROOMS.some(r => /tourism/i.test(r.code)));
+  if (KITCHEN_PROGRAMS.includes(program)) {
+    return room.type === 'Kitchen' || (room.type === 'Special' && /kitchen/i.test(room.code));
+  }
+  if (TOURISM_LAB_PROGRAMS.includes(program)) {
+    return isTourismLab(room) || (room.type === 'CompLab' && !rooms.some(isTourismLab));
+  }
   return room.type === 'CompLab';
 }
 const ROOM_KIND_LABELS = { lecture: 'Lecture room', lab: 'Computer lab', special: 'Specialized lab' };
