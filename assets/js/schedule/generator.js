@@ -20,12 +20,22 @@ async function executeGenerateBaseline() {
   const generateBtn = document.getElementById('btnGenerate');
   if (generateBtn?.disabled) return;
   const generateBtnHtml = generateBtn ? generateBtn.innerHTML : '';
-  if (generateBtn) { generateBtn.disabled = true; generateBtn.textContent = 'Generating…'; }
+  const status = document.getElementById('generationStatus');
+  const showProgress = text => {
+    if (status) status.textContent = text;
+    if (generateBtn) generateBtn.textContent = text;
+  };
+  if (generateBtn) {
+    generateBtn.disabled = true;
+    generateBtn.setAttribute('aria-busy', 'true');
+  }
+  showProgress('Preparing…');
   try {
     if (!IS_STANDALONE) {
       await flushScheduleSave();
       await loadServerState();
     }
+    showProgress('Generating…');
     await new Promise(resolve => setTimeout(resolve, 50));
     const { activeSy, activeTerm } = getActiveAcademicContext();
     if (activeTerm.id !== termToGenerate.id) return;
@@ -67,6 +77,7 @@ async function executeGenerateBaseline() {
       if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) return;
     }
 
+    showProgress('Saving…');
     const res = await saveTermSchedule('generate_baseline', activeTerm.id, newSchedules, { strict: true, expected_version: expectedVersion });
     if (!res.ok) return;
     const saved = !IS_STANDALONE ? await res.json().catch(() => null) : null;
@@ -89,7 +100,12 @@ async function executeGenerateBaseline() {
   } catch (e) {
     if (!e?.reported) alert("Couldn't generate or save the timetable. Please try again.");
   } finally {
-    if (generateBtn) { generateBtn.disabled = false; generateBtn.innerHTML = generateBtnHtml; }
+    if (status) status.textContent = '';
+    if (generateBtn) {
+      generateBtn.disabled = false;
+      generateBtn.removeAttribute('aria-busy');
+      generateBtn.innerHTML = generateBtnHtml;
+    }
   }
 }
 
@@ -302,21 +318,25 @@ function refreshUnassignedBanner() {
     const trial = trialReasons.find(u => u.section === m.section.code && u.code === code);
     let reason;
     if (m.scheduledMinutes > 0) {
-      reason = `Only ${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} hrs a week are scheduled. Add the remaining time manually or run Generate.`;
+      reason = `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Add a class or generate again.`;
     } else if (trial) {
       reason = trial.reason;
     } else {
-      reason = 'Not scheduled yet, but a clash-free time is now available. Run Generate or add it manually.';
+      reason = 'A time is now available. Add the class or generate again.';
     }
-    return { section: m.section.code, code, reason };
+    return { section: m.section.code, code, reason, missingHours: hours(m.requiredMinutes - m.scheduledMinutes) };
   });
 
   list.innerHTML = UNASSIGNED_CLASSES.map(u => `
-    <li><strong>${escapeHtml(u.section)} - ${escapeHtml(u.code)}:</strong> ${escapeHtml(u.reason)}</li>
+    <li>
+      <strong>${escapeHtml(u.section)} · ${escapeHtml(u.code)}</strong>
+      <span class="missing-hours">${u.missingHours} hr${u.missingHours === 1 ? '' : 's'} missing</span>
+      <div>${escapeHtml(u.reason)}</div>
+    </li>
   `).join('');
   const count = UNASSIGNED_CLASSES.length;
   document.getElementById('unassignedSummary').textContent =
-    `${count} subject${count === 1 ? " doesn't" : "s don't"} have their full weekly hours on the schedule yet.`;
+    `${count} subject${count === 1 ? ' needs' : 's need'} attention`;
   applyUnassignedListOpen();
   banner.classList.add('show');
 }
@@ -1089,17 +1109,15 @@ function explainUnplacedTask(task, teachers, weeklyMinutes, partLabel) {
     return `${chosenTeacher.name}, chosen for ${partLabel} in Rooms & Teachers, has no free ${hours}-hour weekly time `
       + `that fits ${sec.code} and a suitable room. Choose another instructor or Automatic.`;
   }
-  const blockHint = isShs ? ' SHS classes must stay back-to-back except for a required teacher break.' : '';
+  const blockHint = isShs ? ' Keep SHS classes together except for required breaks.' : '';
   if (teachersToTry.every(hasLimitedTeachingHours)) {
-    const one = teachersToTry.length === 1;
-    return `The qualified teacher${one ? '' : 's'} (${names(teachersToTry)}) ${one ? 'is' : 'are'} part-time, `
-      + `and no ${hours}-hour weekly schedule fits inside their available days and shifts without a clash.${blockHint}`;
+    return `Could not place ${hours} weekly hours. Check part-time availability for ${names(teachersToTry)}.${blockHint}`;
   }
 
   const shift = sec.shift || 'AM';
   const [from, to] = SHIFT_WINDOWS[shift] || SHIFT_WINDOWS.AM;
   const clock = minutes => formatTime12(minutesToTime(minutes));
   const windowText = `${shift === 'MIDSHIFT' ? 'midshift' : shift} shift (${clock(from)} to ${clock(Math.min(to, LAST_GENERATED_MINUTE))})`;
-  return `No clash-free ${hours}-hour weekly schedule is left inside ${sec.code}'s ${windowText}. `
-    + `Check suitable rooms, qualified teachers (${names(teachersToTry)}), and the 1-hour break required after a 6-hour teaching stretch.${blockHint}`;
+  return `Cannot fit ${hours} weekly hours in the ${windowText}. `
+    + `Check rooms, teacher availability (${names(teachersToTry)}) and the 1-hour break after 6 hours.${blockHint}`;
 }

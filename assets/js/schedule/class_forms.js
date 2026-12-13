@@ -461,11 +461,13 @@ function submitSlotAssignment() {
   const secInput = document.getElementById('slotSectionInput');
   const errDiv = document.getElementById('slotModalError');
 
-  const showError = message => {
-    if (errDiv) {
-      errDiv.textContent = message;
-      errDiv.style.display = 'block';
-    }
+  const showError = (message, field) => {
+    if (!errDiv) return;
+    errDiv.textContent = message;
+    errDiv.style.display = 'block';
+    const target = field || errDiv;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
   };
   const day = document.getElementById('slotDaySelect').value;
   const startTime = document.getElementById('slotStartSelect').value;
@@ -477,21 +479,21 @@ function submitSlotAssignment() {
   const section = (secInput?.value || '').trim().toUpperCase();
 
   if (!section) {
-    showError('Please enter the section this class is for.');
+    showError('Enter a section name.', secInput);
     return;
   }
   if (!subjectCode) {
-    showError('Please enter or select a Course / Subject Code.');
+    showError('Enter a subject code or select a subject.', subInput);
     return;
   }
 
   if (timeToMinutes(startTime) >= timeToMinutes(endTime)) {
-    showError('Start time must be earlier than end time.');
+    showError('Choose an end time after the start time.', document.getElementById('slotEndSelect'));
     return;
   }
   const sectionProblem = INPUT_RULES.code('Section', section);
   if (sectionProblem) {
-    showError(sectionProblem);
+    showError(sectionProblem, secInput);
     return;
   }
 
