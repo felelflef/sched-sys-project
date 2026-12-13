@@ -86,7 +86,7 @@ function renderRoomOrTeacherGrid(tbody) {
     [['Teaching Load', fac ? `${formatUnits(load)} of ${facultyMinUnits(fac)}–${facultyMaxUnits(fac)} units` : '—'], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   }
-  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule(), gridMode);
+  tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule());
   renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours');
 }
 function setSheetStat(index, label, value) {
@@ -145,7 +145,7 @@ function renderGrid() {
     document.getElementById('sheetStatLabel3').textContent = 'Adviser';
     document.getElementById('sheetAdviser').textContent = sectionAdviserName(secMeta) || '—';
   }
-  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule(), 'section');
+  tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule());
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
 }
 
@@ -156,7 +156,17 @@ function classPartTag(item) {
   return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
 }
 
-function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
+function classBlockHtml(item) {
+  const title = item.subjectTitle?.trim() || item.subjectCode || 'Untitled subject';
+  return `<div class="class-block-details">
+    <strong class="class-section">${escapeHtml(item.section || 'No section')}</strong>
+    <span class="class-subject">${escapeHtml(title)}</span>
+    <strong class="class-room">${escapeHtml(item.room || 'Room pending')}</strong>
+    <span class="class-professor">${escapeHtml(item.instructor || 'Professor pending')}</span>
+  </div>`;
+}
+
+function timetableRowsHtml(filteredClasses, readOnly = false) {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   let minMinutes = CLASS_DAY_START;
   let maxMinutes = CLASS_DAY_END;
@@ -237,16 +247,19 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
         const conflictClass = conflictReason ? 'has-conflict' : '';
         const itemType = (item.type || 'lecture').toLowerCase();
         const roomKind = roomKindOf(item.room);
-        const roomKindLabel = ROOM_KIND_LABELS[roomKind];
         const kindTag = ['pe', 'special'].includes(itemType) ? typeLabels[itemType] : ROOM_KIND_SHORT[roomKind];
-        const startLabel = formatTime12(item.startTime);
-        const endLabel = formatTime12(item.endTime);
-        const timeRange = startLabel.slice(-2) === endLabel.slice(-2) ? `${startLabel.slice(0, -3)} – ${endLabel}` : `${startLabel} – ${endLabel}`;
-        const placeLine = [view !== 'room' ? escapeHtml(item.room) : '', `<span class="class-sec-badge">${escapeHtml(item.section)}</span>`]
-          .filter(Boolean).join(' · ');
+        const description = [
+          item.section, item.subjectTitle, item.subjectCode, kindTag, item.day,
+          `${formatTime12(item.startTime)} - ${formatTime12(item.endTime)}`, item.room, item.instructor
+        ].filter(Boolean).join(', ');
+        const badges = [
+          item.aiPlaced ? '<span class="class-ai-badge" title="Placed by AI">AI</span>' : '',
+          !readOnly && item.locked ? '<span class="class-lock-badge" title="Generate keeps this class in place">Locked</span>' : '',
+          conflictReason ? `<span class="class-conflict-badge" title="${escapeHtml(conflictReason)}">Clash: ${escapeHtml(conflictReason)}</span>` : ''
+        ].join('');
 
         rowsHtml += `
-          <td class="class-block-cell type-${itemType} room-${roomKind} ${conflictClass}"
+          <td class="class-block-cell type-${escapeHtml(itemType)} room-${roomKind} ${conflictClass}"
               rowspan="${cell.rowspan}"
               ${cellReadOnly ? '' : `draggable="true" data-class-id="${escapeHtml(item.id)}"
               ondragstart="handleClassDragStart(event, '${item.id}')"
@@ -256,20 +269,12 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
               ondrop="handleClassDrop(event, '${item.id}')"
               onclick="showClassDetails('${item.id}')"
               tabindex="0" role="button"
-              aria-label="${escapeHtml(item.subjectCode)} for ${escapeHtml(item.section)}, ${escapeHtml(item.day)} ${formatTime12(item.startTime)} to ${formatTime12(item.endTime)}, ${escapeHtml(item.room)} (${roomKindLabel.toLowerCase()}), ${escapeHtml(item.instructor)}. Press Enter for details."`}
-              title="${escapeHtml(item.subjectCode)}: ${escapeHtml(item.subjectTitle || '')} (${formatTime12(item.startTime)} – ${formatTime12(item.endTime)}) · ${escapeHtml(item.room)}, ${roomKindLabel}">
+              aria-label="${escapeHtml(description)}. Press Enter for details."`}
+              title="${escapeHtml(description)}">
             <div class="class-cell-inner">
-              <div class="class-time-row">
-                <span class="class-time-range">${timeRange}</span>
-                ${item.aiPlaced ? '<span class="class-ai-badge" title="Placed by AI">AI</span>' : ''}
-                ${!readOnly && item.locked ? '<span class="class-lock-badge" title="Locked: Generate keeps this class where it is">Locked</span>' : ''}
-                ${cellReadOnly ? '' : `<button class="cell-quick-edit-btn" onclick="event.stopPropagation(); openEditClassScheduleModal('${item.id}')" title="Edit subject or time" aria-label="Edit ${escapeHtml(item.subjectCode)}">Edit</button>`}
-              </div>
-              <span class="class-subj-title">${escapeHtml(item.subjectCode)}<span class="class-type-tag"> · <span class="class-room-kind">${kindTag}</span></span></span>
-              ${conflictReason ? `<span class="class-conflict-badge" title="${escapeHtml(conflictReason)}">Clash: ${escapeHtml(conflictReason)}</span>` : ''}
-              ${item.subjectTitle && item.subjectTitle !== item.subjectCode ? `<span class="class-subj-name">${escapeHtml(item.subjectTitle)}</span>` : ''}
-              ${placeLine ? `<span class="class-meta-line">${placeLine}</span>` : ''}
-              ${view !== 'teacher' ? `<span class="class-meta-line">${escapeHtml(item.instructor)}</span>` : ''}
+              ${classBlockHtml(item)}
+              ${badges ? `<div class="class-status">${badges}</div>` : ''}
+              ${cellReadOnly ? '' : `<button class="cell-quick-edit-btn" onclick="event.stopPropagation(); openEditClassScheduleModal('${item.id}')" title="Edit subject or time" aria-label="Edit ${escapeHtml(item.subjectCode)}">Edit</button>`}
             </div>
           </td>
         `;

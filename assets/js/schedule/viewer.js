@@ -115,7 +115,7 @@ function renderScheduleViewer() {
   });
 
   body.innerHTML = classes.length
-    ? timetableRowsHtml(classes, true, viewerMode)
+    ? timetableRowsHtml(classes, true)
     : `<tr><td colspan="7" class="viewer-empty-message">${selected
         ? `No classes scheduled for ${escapeHtml(selected)} this term.`
         : `There is no ${VIEWER_LABELS[viewerMode].toLowerCase()} to show for this term.`}</td></tr>`;
@@ -128,16 +128,13 @@ const VIEWER_DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu:
 function renderViewerDayList(classes) {
   const box = document.getElementById('viewerDayList');
   if (!box) return;
-  const detail = c => viewerMode === 'section' ? [c.room, c.instructor]
-    : viewerMode === 'teacher' ? [c.section, c.room] : [c.section, c.instructor];
   const days = DAYS.map(day => {
     const list = classes.filter(c => c.day === day).sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
     if (!list.length) return '';
     return `<section class="viewer-day"><h4>${VIEWER_DAY_NAMES[day]}</h4><ul>${list.map(c => `
-      <li class="viewer-day-class room-${roomKindOf(c.room)}">
+      <li class="viewer-day-class room-${roomKindOf(c.room)}" title="${escapeHtml(c.subjectCode || '')}${classPartTag(c)}">
         <div class="viewer-day-time">${formatTime12(c.startTime)} – ${formatTime12(c.endTime)} · <span class="viewer-day-kind">${ROOM_KIND_LABELS[roomKindOf(c.room)]}</span></div>
-        <div><strong>${escapeHtml(c.subjectCode)}</strong>${classPartTag(c)} <span class="viewer-day-title">${escapeHtml(c.subjectTitle || '')}</span></div>
-        <div class="viewer-day-meta">${detail(c).filter(Boolean).map(escapeHtml).join(' · ')}</div>
+        ${classBlockHtml(c)}
       </li>`).join('')}</ul></section>`;
   }).join('');
   box.innerHTML = days || '<p class="viewer-day-empty">No classes this week.</p>';
