@@ -262,7 +262,7 @@ function timetableRowsHtml(filteredClasses, readOnly = false, view = '') {
               <div class="class-time-row">
                 <span class="class-time-range">${timeRange}</span>
                 ${item.aiPlaced ? '<span class="class-ai-badge" title="Placed by AI">AI</span>' : ''}
-                ${item.locked ? '<span class="class-lock-badge" title="Locked: Generate keeps this class where it is">Locked</span>' : ''}
+                ${!readOnly && item.locked ? '<span class="class-lock-badge" title="Locked: Generate keeps this class where it is">Locked</span>' : ''}
                 ${cellReadOnly ? '' : `<button class="cell-quick-edit-btn" onclick="event.stopPropagation(); openEditClassScheduleModal('${item.id}')" title="Edit subject or time" aria-label="Edit ${escapeHtml(item.subjectCode)}">Edit</button>`}
               </div>
               <span class="class-subj-title">${escapeHtml(item.subjectCode)}<span class="class-type-tag"> · <span class="class-room-kind">${kindTag}</span></span></span>

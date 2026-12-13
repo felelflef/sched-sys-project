@@ -140,17 +140,26 @@ window.submitRoomForm = async function() {
     const room = ROOMS.find(r => r.code === origCode);
     if (room) {
       const updated = { ...room, code, floor, type, cap };
-      const broken = MASTER_SCHEDULE_DATA.filter(c => {
-        if (c.room !== origCode) return false;
-        const { sec, subj } = classSectionAndSubject(c);
-        return !!(sec && subj && roomFitProblem(updated, subj, sec));
-      });
-      if (code !== origCode && broken.length) {
-        alert('This change would make the room unsuitable for some of its classes. Move those classes first or keep the room suitable for them.');
+      const home = ACADEMIC_SECTIONS.find(s => s.homeRoom === origCode && s.studentCount > cap);
+      if (cap < room.cap && home) {
+        alert(`${origCode} is the home room of ${home.code} (${home.studentCount} students). Choose a larger capacity or change the home room first.`);
         return;
       }
-      if (!(await askToUnscheduleBroken(broken, `Change ${origCode}?`, `As a ${type} room with ${cap} seats, ${origCode} no longer fits some of its classes.`))) return;
-      removeClassesAndSave(broken);
+      // A mixed subject's lecture must not become a lab just because its room changed.
+      const proposedRooms = ROOMS.map(r => r === room ? updated : r);
+      for (const c of MASTER_SCHEDULE_DATA) {
+        if (c.room !== origCode) continue;
+        const { sec, subj } = classSectionAndSubject(c);
+        if (!sec || !subj) continue;
+        const problem = roomFitProblem(updated, subj, sec, proposedRooms);
+        const changesPart = subjectPartMinutes(subj).lab > 0
+          && isLabRoomFor(room, sec.program) !== isLabRoomFor(updated, sec.program, proposedRooms);
+        if (problem || changesPart) {
+          alert((problem || 'This change would switch a class between lecture and lab.')
+            + ` Move ${c.section} ${c.subjectCode} before changing this room.`);
+          return;
+        }
+      }
       if (!IS_STANDALONE && !(await saveRoomToServer('edit', updated))?.ok) return;
       Object.assign(room, updated);
       if (code !== origCode) {

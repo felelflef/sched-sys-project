@@ -42,6 +42,11 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
 }
 expectActivity($db, 'users', (string)$action, $input);
 
+function requireValidUserName(string $firstName, string $lastName): void {
+    requireValidName('First name', $firstName);
+    requireValidName('Last name', $lastName);
+}
+
 function temporaryPassword(): string {
     $letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ';
     $digits = '23456789';
@@ -57,10 +62,13 @@ function temporaryPassword(): string {
 
 require __DIR__ . '/../includes/users/import.php';
 
-if ($action === 'add') {
+if ($action === 'add' || $action === 'edit_user') {
     $firstName = trim($input['first_name'] ?? '');
     $lastName = trim($input['last_name'] ?? '');
     $email = trim($input['email'] ?? '');
+}
+
+if ($action === 'add') {
     $password = trim($input['password'] ?? '');
     $role = $input['role'] ?? 'faculty';
     $subjectRole = trim($input['subject_role'] ?? 'IT / Computing');
@@ -76,8 +84,7 @@ if ($action === 'add') {
     if (!preg_match('/^[a-z0-9._-]+@sti\.edu$/i', $email)) {
         jsonResponse(['success' => false, 'message' => 'Only @sti.edu email addresses using letters, numbers, dots, hyphens or underscores are permitted.'], 400);
     }
-    requireValidName('First name', $firstName);
-    requireValidName('Last name', $lastName);
+    requireValidUserName($firstName, $lastName);
 
     if (!in_array($role, ['admin', 'program-head', 'faculty'], true)) {
         jsonResponse(['success' => false, 'message' => 'Choose Faculty, Program Head/Assistant Principal or Academic Head/Admin.'], 400);
@@ -145,9 +152,6 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }
 } elseif ($action === 'edit_user') {
-    $email = trim($input['email'] ?? '');
-    $firstName = trim($input['first_name'] ?? '');
-    $lastName = trim($input['last_name'] ?? '');
     $subjectRole = isset($input['subject_role']) ? trim($input['subject_role']) : null;
 
     if (empty($email) || empty($firstName)) {
@@ -157,8 +161,7 @@ if ($action === 'add') {
         $lastName = $firstName;
     }
     requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Department' => [$subjectRole, 50]]);
-    requireValidName('First name', $firstName);
-    requireValidName('Last name', $lastName);
+    requireValidUserName($firstName, $lastName);
     if ($subjectRole !== null) {
         $current = $db->prepare("SELECT subject_role FROM users WHERE email = ?");
         $current->execute([$email]);

@@ -33,7 +33,7 @@ function readAvailabilityPicker(prefix) {
   return { days: checked('day'), shifts: from && to ? [`${from}-${to}`] : [], from, to };
 }
 
-function availabilityFormProblem(name, status, picked) {
+function availabilityFormProblem(status, picked) {
   if (status !== 'Part-time') return null;
   if (!picked.days.length || !picked.from || !picked.to) return 'Choose at least one day and the available hours (From and To) for a part-time teacher.';
   if (picked.from < AVAILABILITY_EARLIEST || picked.to > AVAILABILITY_LATEST) return 'Available hours must be between 6:30 AM and 7:00 PM.';
@@ -99,51 +99,18 @@ window.submitChangeFacultyDept = async function() {
     return;
   }
 
-  const pickedAvailability = readAvailabilityPicker('changeFaculty');
-  const availabilityProblem = availabilityFormProblem(fac.name, document.getElementById('changeFacultyStatusSelect').value, pickedAvailability);
-  if (availabilityProblem) {
-    alert(availabilityProblem);
-    return;
-  }
-
-  const statusSelect = document.getElementById('changeFacultyStatusSelect');
-  const newStatus = statusSelect ? statusSelect.value : (fac.status || 'Full-time');
-  const load = readLoadInputs('changeFaculty');
-  if (load.problem) {
-    alert(load.problem);
-    return;
-  }
-  const newMaxLoad = load.max;
-  const impact = facultyChangeImpact(fac, newStatus, newStatus === 'Part-time' ? pickedAvailability.days : [], newStatus === 'Part-time' ? pickedAvailability.shifts : [], newMaxLoad);
-  if (impact.refuse) {
-    alert(impact.refuse);
-    return;
-  }
-  if (!(await askAvailabilityUnschedule(fac, impact.broken))) return;
-  const newTeachingLevel = document.getElementById('changeFacultyLevelSelect').value;
-  const levelBroken = teachingLevelBroken(fac, newTeachingLevel).filter(c => !impact.broken.includes(c));
-  if (!(await askTeachingLevelUnschedule(fac, levelBroken, newTeachingLevel))) return;
-  impact.broken.push(...levelBroken);
-
-  const newCerts = readCertificatePicker('changeFacultyCertPicker');
-  const qualRemoval = await confirmClassRemoval(classesLosingQualification({ fac: { email: fac.email, certificates: newCerts } }));
-  if (!qualRemoval) return;
-  removeClassesAndSave(impact.broken);
+  const newStatus = document.getElementById('changeFacultyStatusSelect').value;
+  const teachingLevel = document.getElementById('changeFacultyLevelSelect').value;
+  const settings = readFacultySettings('changeFaculty', newStatus, teachingLevel);
+  if (!settings) return;
+  const removal = await confirmFacultyChanges(fac, settings);
+  if (!removal) return;
 
   const oldName = fac.name;
-
-  fac.name = newName;
+  Object.assign(fac, settings, { name: newName });
   if (newDept) fac.dept = newDept;
-  fac.status = newStatus;
-  fac.availableDays = newStatus === 'Part-time' ? pickedAvailability.days : [];
-  fac.availableShifts = newStatus === 'Part-time' ? pickedAvailability.shifts : [];
-  fac.maxLoad = newMaxLoad;
-  fac.minLoad = load.min;
-  fac.teachingLevel = newTeachingLevel;
-  fac.seasoned = document.getElementById('changeFacultySeasoned').checked;
-  fac.certificates = newCerts;
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  saveFacultyQualifications(fac, qualRemoval.removeClasses);
+  saveFacultyQualifications(fac, removal.removeClasses);
   saveFacultyAvailability(fac);
 
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());

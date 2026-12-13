@@ -8,35 +8,17 @@ const CATALOG_IMPORT_COLUMNS = [
 const CATALOG_IMPORT_REQUIRED = ['subject_code', 'subject_title', 'department', 'units'];
 let catalogImportRows = [];
 
-function setCatalogImportStep(step) {
-  ['catalogImportStepFile', 'catalogImportStepCheck', 'catalogImportStepDone'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = id === step ? 'block' : 'none';
-  });
-}
-
-function showCatalogImportError(message) {
-  const box = document.getElementById('catalogImportError');
-  if (!box) return;
-  box.textContent = message || '';
-  box.style.display = message ? 'block' : 'none';
-}
-
 window.openCatalogImportModal = function() {
   if (!canManageData()) return;
   catalogImportRows = [];
-  const input = document.getElementById('catalogImportFile');
-  if (input) input.value = '';
-  showCatalogImportError('');
-  setCatalogImportStep('catalogImportStepFile');
-  document.getElementById('catalogImportModal').style.display = 'flex';
+  openImportDialog('catalogImport');
 };
 
 window.closeCatalogImportModal = () => closeModal('catalogImportModal');
 
 window.backToCatalogImportFile = function() {
-  showCatalogImportError('');
-  setCatalogImportStep('catalogImportStepFile');
+  showImportError('catalogImport', '');
+  setImportStep('catalogImport', 'File');
 };
 
 window.downloadCatalogImportTemplate = function() {
@@ -48,29 +30,10 @@ window.downloadCatalogImportTemplate = function() {
   downloadTextFile('subject-catalog-template.csv', rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
-window.handleCatalogImportFile = async function(input) {
-  showCatalogImportError('');
-  const file = input.files && input.files[0];
-  if (!file) return;
-  const fileProblem = importFileProblem(file);
-  if (fileProblem) {
-    showCatalogImportError(fileProblem);
-    input.value = '';
-    return;
-  }
-  const label = document.getElementById('catalogImportFileLabel');
-  if (label) label.textContent = `Checking ${file.name}…`;
-  try {
-    catalogImportRows = await readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
-    renderCatalogImportCheck(await postImport('api/schedules.php', { action: 'import_catalog', mode: 'check', rows: catalogImportRows }), file.name);
-    setCatalogImportStep('catalogImportStepCheck');
-  } catch (e) {
-    showCatalogImportError(e.message || String(e));
-  } finally {
-    if (label) label.textContent = '';
-    input.value = '';
-  }
-};
+window.handleCatalogImportFile = input => previewImportFile('catalogImport', input, async file => {
+  catalogImportRows = await readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
+  renderCatalogImportCheck(await postImport('api/schedules.php', { action: 'import_catalog', mode: 'check', rows: catalogImportRows }), file.name);
+});
 
 function renderCatalogImportCheck(result, fileName) {
   const c = result.counts;
@@ -99,17 +62,17 @@ function renderCatalogImportCheck(result, fileName) {
 window.saveCatalogImport = async function() {
   const button = document.getElementById('btnCatalogImportSave');
   button.disabled = true;
-  showCatalogImportError('');
+  showImportError('catalogImport', '');
   try {
     const result = await postImport('api/schedules.php', { action: 'import_catalog', mode: 'save', rows: catalogImportRows });
     const skipped = result.counts.error + result.counts.duplicate;
     document.getElementById('catalogImportDoneSummary').textContent =
       `Added ${result.added} subject${result.added === 1 ? '' : 's'} to the Subject Catalog${skipped ? `; ${skipped} row${skipped === 1 ? ' was' : 's were'} skipped` : ''}. `
       + 'They now fill in their title, units and subject area wherever a course code is typed or picked.';
-    setCatalogImportStep('catalogImportStepDone');
+    setImportStep('catalogImport', 'Done');
     if (typeof loadServerState === 'function') loadServerState();
   } catch (e) {
-    showCatalogImportError(e.message || String(e));
+    showImportError('catalogImport', e.message || String(e));
     button.disabled = false;
   }
 };

@@ -10,21 +10,21 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
         jsonResponse(['success' => false, 'message' => 'No schedules provided for baseline save'], 400);
     }
 
-    $rows = resolveScheduleRows($db, $schedules, $term_id, isStatePublished($db) ? loadQualifications($db) : null);
-
-    if (!empty($input['strict'])) {
-        foreach ($rows as $i => $a) {
-            foreach (array_slice($rows, $i + 1) as $b) {
-                if ($a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7] && ($a[1] === $b[1] || $a[2] === $b[2] || $a[5] === $b[5])) {
-                    jsonResponse(['success' => false, 'message' => "This draft has a clash on {$a[6]} at {$a[7]}. No changes were made."], 409);
-                }
-            }
-        }
-    }
-
     $db->beginTransaction();
     try {
         $newVersion = lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
+        $rows = resolveScheduleRows($db, $schedules, $term_id, isStatePublished($db) ? loadQualifications($db) : null);
+
+        if (!empty($input['strict'])) {
+            foreach ($rows as $i => $a) {
+                foreach (array_slice($rows, $i + 1) as $b) {
+                    if ($a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7] && ($a[1] === $b[1] || $a[2] === $b[2] || $a[5] === $b[5])) {
+                        jsonResponse(['success' => false, 'message' => "This draft has a clash on {$a[6]} at {$a[7]}. No changes were made."], 409);
+                    }
+                }
+            }
+        }
+
         if ($action === 'bulk_save_schedules') {
             $countExisting = $db->prepare("SELECT COUNT(*) FROM schedules WHERE term_id = ?");
             $countExisting->execute([$term_id]);
@@ -105,6 +105,11 @@ if ($action === 'publish_schedule') {
     $by = trim(($_SESSION['first_name'] ?? '') . ' ' . ($_SESSION['last_name'] ?? ''));
     $db->beginTransaction();
     try {
+        // Lock in a consistent order so two simultaneous publications see each other's changes.
+        $lock = $db->prepare("SELECT o.term_id FROM school_terms t JOIN school_terms o
+            ON o.term_id = t.term_id OR (o.start_date <= t.end_date AND o.end_date >= t.start_date)
+            WHERE t.term_id = ? ORDER BY o.term_id FOR UPDATE OF o");
+        $lock->execute([$term_id]);
         lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
         [$before, $after] = publishTermSchedule($db, $term_id, $by);
         $db->commit();
