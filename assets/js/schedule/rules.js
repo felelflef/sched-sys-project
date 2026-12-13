@@ -47,6 +47,22 @@ function dayCombinations(days, size) {
   return days.flatMap((day, i) => dayCombinations(days.slice(i + 1), size - 1).map(rest => [day, ...rest]));
 }
 
+function validScheduleDates(term) {
+  const validDate = value => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  return validDate(term.startDate) && validDate(term.endDate) && term.startDate < term.endDate;
+}
+
+function scheduleDateProblem(activeTerm) {
+  const booked = new Set(MASTER_SCHEDULE_DATA.map(c => c.termId));
+  const invalid = !validScheduleDates(activeTerm) ? activeTerm
+    : SCHOOL_TERMS.find(t => booked.has(t.id) && !validScheduleDates(t));
+  return invalid ? `Check the start and end dates for ${invalid.termName}. A valid date range is required to check shared rooms and teachers.` : null;
+}
+
 function concurrentTermIds(termId) {
   const term = SCHOOL_TERMS.find(t => t.id === termId);
   if (!term || !term.startDate || !term.endDate) return [];

@@ -72,38 +72,27 @@ function renderRoomTable() {
   }
 }
 
-window.openAddRoomModal = function() {
+function openRoomModal(room = null) {
   if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add rooms.');
+    alert(`Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can ${room ? 'edit' : 'add'} rooms.`);
     return;
   }
-  document.getElementById('roomModalTitle').textContent = 'Add Room';
-  document.getElementById('roomEditOriginalCode').value = '';
-  document.getElementById('roomCodeInput').value = '';
+  document.getElementById('roomModalTitle').textContent = room ? `Edit Room (${room.code})` : 'Add Room';
+  document.getElementById('roomEditOriginalCode').value = room ? room.code : '';
+  document.getElementById('roomCodeInput').value = room ? room.code : '';
   document.getElementById('roomCodeInput').disabled = false;
-  document.getElementById('roomFloorInput').value = '1F';
-  document.getElementById('roomTypeInput').value = 'Lecture';
-  document.getElementById('roomCapInput').value = '40';
-  document.getElementById('roomModalSubmitBtn').textContent = 'Add Room';
+  document.getElementById('roomFloorInput').value = room ? room.floor : '1F';
+  document.getElementById('roomTypeInput').value = room ? room.type : 'Lecture';
+  document.getElementById('roomCapInput').value = room ? room.cap : '40';
+  document.getElementById('roomModalSubmitBtn').textContent = room ? 'Save Changes' : 'Add Room';
   document.getElementById('roomModal').style.display = 'flex';
-};
+}
+
+window.openAddRoomModal = () => openRoomModal();
 
 window.openEditRoomModal = function(code) {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit rooms.');
-    return;
-  }
   const room = ROOMS.find(r => r.code === code);
-  if (!room) return;
-  document.getElementById('roomModalTitle').textContent = `Edit Room (${room.code})`;
-  document.getElementById('roomEditOriginalCode').value = room.code;
-  document.getElementById('roomCodeInput').value = room.code;
-  document.getElementById('roomCodeInput').disabled = false;
-  document.getElementById('roomFloorInput').value = room.floor;
-  document.getElementById('roomTypeInput').value = room.type;
-  document.getElementById('roomCapInput').value = room.cap;
-  document.getElementById('roomModalSubmitBtn').textContent = 'Save Changes';
-  document.getElementById('roomModal').style.display = 'flex';
+  if (room) openRoomModal(room);
 };
 
 window.closeRoomModal = () => closeModal('roomModal');

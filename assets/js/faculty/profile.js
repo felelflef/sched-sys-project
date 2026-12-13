@@ -109,39 +109,13 @@ window.submitChangeFacultyDept = async function() {
   const oldName = fac.name;
   Object.assign(fac, settings, { name: newName });
   if (newDept) fac.dept = newDept;
+  syncRenamedUser(email, oldName, newName);
+  const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
+  if (user) user.employmentType = newStatus;
+
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   saveFacultyQualifications(fac, removal.removeClasses);
   saveFacultyAvailability(fac);
-
-  const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
-  if (user) {
-    user.name = newName;
-    user.employmentType = newStatus;
-  }
-
-  if (VALID_USERS[email.toLowerCase()]) {
-    VALID_USERS[email.toLowerCase()].name = newName;
-    VALID_USERS[email.toLowerCase()].initials = nameInitials(newName);
-  }
-
-  if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
-    MASTER_SCHEDULE_DATA.forEach(c => {
-      if (c.instructor === oldName) {
-        c.instructor = newName;
-      }
-    });
-    queueScheduleSave();
-  }
-
-  if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === email.toLowerCase()) {
-    CURRENT_USER.name = newName;
-    CURRENT_USER.initials = nameInitials(newName);
-    const sidebarName = document.querySelector('.sidebar-footer .user-name');
-    if (sidebarName) sidebarName.textContent = newName;
-    const sidebarAvatar = document.querySelector('.sidebar-footer .avatar');
-    if (sidebarAvatar) sidebarAvatar.textContent = CURRENT_USER.initials;
-  }
-
   saveUserName(email, newName, { subject_role: newDept });
 
   closeChangeFacultyDeptModal();

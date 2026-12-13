@@ -171,36 +171,6 @@ if ($action === 'save_term') {
     $levelName = $level === 'shs' ? 'Senior High School' : 'College';
 
     $term_name = requireValidTermName($term_name);
-    $db->beginTransaction();
-    $db->query("SELECT year_id FROM school_years ORDER BY year_id FOR UPDATE")->fetchAll();
-    if ($term_id > 0) {
-        $own = $db->prepare("SELECT year_id, level, is_active FROM school_terms WHERE term_id = ?");
-        $own->execute([$term_id]);
-        $ownRow = $own->fetch();
-        if (!$ownRow) {
-            jsonResponse(['success' => false, 'message' => 'That term no longer exists. Please reload and try again.'], 404);
-        }
-        $year_id = (int)$ownRow['year_id'];
-        if (!isset($input['level'])) {
-            $level = ($ownRow['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
-            $levelName = $level === 'shs' ? 'Senior High School' : 'College';
-        }
-        if ($ownRow && ($ownRow['level'] ?: 'tertiary') !== $level) {
-            if ((int)$ownRow['is_active'] === 1) {
-                jsonResponse(['success' => false, 'message' => 'Select another current term before changing this term’s school level.'], 409);
-            }
-            $used = $db->prepare("SELECT (SELECT COUNT(*) FROM academic_sections WHERE term_id = ?) + (SELECT COUNT(*) FROM term_subjects WHERE term_id = ?)");
-            $used->execute([$term_id, $term_id]);
-            if ((int)$used->fetchColumn() > 0) {
-                jsonResponse(['success' => false, 'message' => 'This term already has sections or subjects, so its level can\'t be changed. No changes were made.'], 409);
-            }
-        }
-    }
-    $sameName = $db->prepare("SELECT COUNT(*) FROM school_terms WHERE year_id = ? AND level = ? AND LOWER(term_name) = LOWER(?) AND term_id != ?");
-    $sameName->execute([$year_id, $level, $term_name, $term_id]);
-    if ((int)$sameName->fetchColumn() > 0) {
-        jsonResponse(['success' => false, 'message' => "This school year already has a {$levelName} term named {$term_name}."], 409);
-    }
     if (!isValidDate($start_date) || !isValidDate($end_date)) {
         jsonResponse(['success' => false, 'message' => 'Please enter valid term dates.'], 400);
     }
@@ -208,10 +178,46 @@ if ($action === 'save_term') {
         jsonResponse(['success' => false, 'message' => 'The term end date must be after its start date.'], 400);
     }
 
+    $db->beginTransaction();
+    $db->query("SELECT year_id FROM school_years ORDER BY year_id FOR UPDATE")->fetchAll();
+    if ($term_id > 0) {
+        $own = $db->prepare("SELECT year_id, level, is_active FROM school_terms WHERE term_id = ?");
+        $own->execute([$term_id]);
+        $ownRow = $own->fetch();
+        if (!$ownRow) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'message' => 'That term no longer exists. Please reload and try again.'], 404);
+        }
+        $year_id = (int)$ownRow['year_id'];
+        if (!isset($input['level'])) {
+            $level = ($ownRow['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
+            $levelName = $level === 'shs' ? 'Senior High School' : 'College';
+        }
+        if (($ownRow['level'] ?: 'tertiary') !== $level) {
+            if ((int)$ownRow['is_active'] === 1) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => 'Select another current term before changing this term’s school level.'], 409);
+            }
+            $used = $db->prepare("SELECT (SELECT COUNT(*) FROM academic_sections WHERE term_id = ?) + (SELECT COUNT(*) FROM term_subjects WHERE term_id = ?)");
+            $used->execute([$term_id, $term_id]);
+            if ((int)$used->fetchColumn() > 0) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => 'This term already has sections or subjects, so its level can\'t be changed. No changes were made.'], 409);
+            }
+        }
+    }
+    $sameName = $db->prepare("SELECT COUNT(*) FROM school_terms WHERE year_id = ? AND level = ? AND LOWER(term_name) = LOWER(?) AND term_id != ?");
+    $sameName->execute([$year_id, $level, $term_name, $term_id]);
+    if ((int)$sameName->fetchColumn() > 0) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'message' => "This school year already has a {$levelName} term named {$term_name}."], 409);
+    }
+
     if ($term_id <= 0) {
         $findYear = $db->prepare("SELECT COUNT(*) FROM school_years WHERE year_id = ?");
         $findYear->execute([$year_id]);
         if (!(int)$findYear->fetchColumn()) {
+            $db->rollBack();
             jsonResponse(['success' => false, 'message' => 'That school year no longer exists. Please reload and try again.'], 400);
         }
     }

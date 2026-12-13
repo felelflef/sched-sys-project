@@ -206,6 +206,15 @@ if ($action === 'add') {
     if ($classCount > 0) {
         jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign or Add Faculty)."], 409);
     }
+    if ($email !== '') {
+        $pubCheck = $db->prepare("SELECT COUNT(*) FROM schedule_publications p
+            CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb) AS m(faculty_id int)
+            JOIN users u ON u.user_id = m.faculty_id WHERE u.email = ?");
+        $pubCheck->execute([$email]);
+        if ((int)$pubCheck->fetchColumn() > 0) {
+            jsonResponse(['success' => false, 'message' => 'This user is still in a published timetable. Publish the updated timetable before removing this account.'], 409);
+        }
+    }
 
     try {
         if (!empty($email)) {
@@ -230,6 +239,7 @@ if ($action === 'add') {
 
         jsonResponse(['success' => true, 'message' => 'Account removed successfully']);
     } catch (PDOException $e) {
+        if ($db->inTransaction()) $db->rollBack();
         error_log('users.php: ' . $e->getMessage());
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }

@@ -12,7 +12,7 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
 
     $db->beginTransaction();
     try {
-        $newVersion = lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
+        $newVersion = lockTimetableForWrite($db, $term_id, $input['expected_version'] ?? null);
         $rows = resolveScheduleRows($db, $schedules, $term_id, isStatePublished($db) ? loadQualifications($db) : null);
 
         if (!empty($input['strict'])) {
@@ -105,12 +105,7 @@ if ($action === 'publish_schedule') {
     $by = trim(($_SESSION['first_name'] ?? '') . ' ' . ($_SESSION['last_name'] ?? ''));
     $db->beginTransaction();
     try {
-        // Lock in a consistent order so two simultaneous publications see each other's changes.
-        $lock = $db->prepare("SELECT o.term_id FROM school_terms t JOIN school_terms o
-            ON o.term_id = t.term_id OR (o.start_date <= t.end_date AND o.end_date >= t.start_date)
-            WHERE t.term_id = ? ORDER BY o.term_id FOR UPDATE OF o");
-        $lock->execute([$term_id]);
-        lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
+        lockTimetableForWrite($db, $term_id, $input['expected_version'] ?? null);
         [$before, $after] = publishTermSchedule($db, $term_id, $by, !empty($input['force']));
         $db->commit();
     } catch (Exception $e) {
