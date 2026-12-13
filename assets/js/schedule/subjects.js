@@ -71,17 +71,14 @@ function renderSubjectOfferingTable() {
     return;
   }
 
+  const typeBadges = {
+    lab: ['#DEF7EC', '#03543F', 'Laboratory'],
+    pe: ['#FEF3C7', '#92400E', 'PE'],
+    special: ['#F3E8FF', '#6B21A8', 'Special / NSTP']
+  };
   tbody.innerHTML = list.map(subj => {
-    let typeBadge = '';
-    if (subj.type === 'lab') {
-      typeBadge = `<span class="badge" style="background:#DEF7EC; color:#03543F; font-size:0.857rem; font-weight:700;">Laboratory</span>`;
-    } else if (subj.type === 'pe') {
-      typeBadge = `<span class="badge" style="background:#FEF3C7; color:#92400E; font-size:0.857rem; font-weight:700;">PE</span>`;
-    } else if (subj.type === 'special') {
-      typeBadge = `<span class="badge" style="background:#F3E8FF; color:#6B21A8; font-size:0.857rem; font-weight:700;">Special / NSTP</span>`;
-    } else {
-      typeBadge = `<span class="badge" style="background:#DBEAFE; color:#1E40AF; font-size:0.857rem; font-weight:700;">Lecture</span>`;
-    }
+    const [bg, color, label] = typeBadges[subj.type] || ['#DBEAFE', '#1E40AF', 'Lecture'];
+    const typeBadge = `<span class="badge" style="background:${bg}; color:${color}; font-size:0.857rem; font-weight:700;">${label}</span>`;
 
     return `
       <tr style="${!subj.isIncluded ? 'opacity:0.55; background:#FAFAFA;' : ''}">

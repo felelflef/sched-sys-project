@@ -293,6 +293,8 @@ function submitEditClassSchedule() {
     if (clash === 'faculty') return fail(`Faculty conflict: ${instructor} is already teaching ${other.section} at this time.`);
     return fail(`Section conflict: ${section} already has ${other.subjectCode} at this time.`);
   }
+  const crossClash = overlappingTermClash({ ...edited, termId: edited.termId || getActiveAcademicContext().activeTerm.id });
+  if (crossClash) return fail(crossClash);
 
   const qualConflict = checkFacultySubjectConflict(instructor, subjCode, section);
   if (qualConflict) return fail(qualConflict);

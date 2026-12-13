@@ -260,7 +260,7 @@ window.submitAddUser = async function() {
     employmentType: status
   });
 
-  const initials = name.split(' ').filter(w => w.length > 1).map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
+  const initials = nameInitials(name);
   VALID_USERS[email] = IS_STANDALONE ? { name, role, initials, password } : { name, role, initials };
 
   if (role === 'faculty' || role === 'program-head') {
@@ -333,6 +333,33 @@ function saveUserName(email, name, extra = {}) {
   }).catch(() => {});
 }
 
+function syncRenamedUser(email, oldName, newName) {
+  const lower = email.toLowerCase();
+  const user = USERS.find(u => u.email.toLowerCase() === lower);
+  if (user) user.name = newName;
+  if (typeof FACULTY !== 'undefined') {
+    const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === lower);
+    if (fac) fac.name = newName;
+  }
+  if (VALID_USERS[lower]) {
+    VALID_USERS[lower].name = newName;
+    VALID_USERS[lower].initials = nameInitials(newName);
+  }
+  if (oldName && oldName !== newName && typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
+    MASTER_SCHEDULE_DATA.forEach(c => {
+      if (c.instructor === oldName) c.instructor = newName;
+    });
+  }
+  if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === lower) {
+    CURRENT_USER.name = newName;
+    CURRENT_USER.initials = nameInitials(newName);
+    const sidebarName = document.querySelector('.sidebar-footer .user-name');
+    if (sidebarName) sidebarName.textContent = newName;
+    const sidebarAvatar = document.querySelector('.sidebar-footer .avatar');
+    if (sidebarAvatar) sidebarAvatar.textContent = CURRENT_USER.initials;
+  }
+}
+
 window.submitEditUser = function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access Denied: Only system administrators are authorized to edit accounts.');
@@ -354,27 +381,7 @@ window.submitEditUser = function() {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
-  const oldName = user.name;
-
-  user.name = newName;
-
-  if (VALID_USERS[email.toLowerCase()]) {
-    VALID_USERS[email.toLowerCase()].name = newName;
-    VALID_USERS[email.toLowerCase()].initials = nameInitials(newName);
-  }
-
-  if (oldName !== newName && typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
-    MASTER_SCHEDULE_DATA.forEach(c => {
-      if (c.instructor === oldName) c.instructor = newName;
-    });
-  }
-
-  if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === email.toLowerCase()) {
-    CURRENT_USER.name = newName;
-    const sidebarName = document.querySelector('.sidebar-footer .user-name');
-    if (sidebarName) sidebarName.textContent = newName;
-  }
-
+  syncRenamedUser(email, user.name, newName);
   saveUserName(email, newName);
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();

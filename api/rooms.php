@@ -162,18 +162,22 @@ if ($action === 'add') {
         jsonResponse(['success' => false, 'message' => 'Room ID is required'], 400);
     }
 
-    $useStmt = $db->prepare("SELECT COUNT(*) FROM schedules WHERE room_id = ?");
-    $useStmt->execute([$room_id]);
-    if ($useStmt->fetchColumn() > 0) {
-        jsonResponse(['success' => false, 'message' => 'This room still has scheduled classes. Move them to another room first.'], 409);
+    $db->beginTransaction();
+    $db->exec("LOCK TABLE classrooms IN SHARE ROW EXCLUSIVE MODE");
+    $useStmt = $db->prepare("SELECT 1 FROM schedules WHERE room_id = ?
+        UNION ALL
+        SELECT 1 FROM schedule_publications p
+        CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb) AS m(room_id int)
+        WHERE m.room_id = ? LIMIT 1");
+    $useStmt->execute([$room_id, $room_id]);
+    if ($useStmt->fetchColumn() !== false) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'message' => 'This room still has scheduled or published classes. Move them to another room first.'], 409);
     }
 
-    try {
-        $db->prepare("UPDATE academic_sections SET home_room = NULL WHERE home_room = (SELECT room_name_number FROM classrooms WHERE room_id = ?)")->execute([$room_id]);
-    } catch (\Throwable $e) {
-    }
-    $stmt = $db->prepare("DELETE FROM classrooms WHERE room_id = ?");
-    $stmt->execute([$room_id]);
+    $db->prepare("UPDATE academic_sections SET home_room = NULL WHERE home_room = (SELECT room_name_number FROM classrooms WHERE room_id = ?)")->execute([$room_id]);
+    $db->prepare("DELETE FROM classrooms WHERE room_id = ?")->execute([$room_id]);
+    $db->commit();
     jsonResponse(['success' => true, 'message' => 'Room removed successfully']);
 
 } else {

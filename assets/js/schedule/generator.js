@@ -29,6 +29,8 @@ async function executeGenerateBaseline() {
     await new Promise(resolve => setTimeout(resolve, 50));
     const { activeSy, activeTerm } = getActiveAcademicContext();
     if (activeTerm.id !== termToGenerate.id) return;
+    const dateProblem = scheduleDateProblem(activeTerm);
+    if (dateProblem) { alert(dateProblem); return; }
     const expectedVersion = activeTerm.scheduleVersion;
     const sectionsToSchedule = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
     if (!sectionsToSchedule.length) {
@@ -374,6 +376,32 @@ function seededRandom(seed) {
   };
 }
 
+// Two shorter terms may each overlap the selected term without overlapping each other.
+// Count the busiest concurrent week, not the sum of separate semesters.
+function concurrentRoomMinutes(classes) {
+  const terms = new Map(SCHOOL_TERMS.map(t => [t.id, t]));
+  const events = new Map();
+  for (const c of classes) {
+    const term = terms.get(c.termId);
+    if (!term) continue;
+    if (!events.has(c.room)) events.set(c.room, []);
+    const minutes = classMinutes(c);
+    events.get(c.room).push([term.startDate, minutes], [term.endDate, -minutes]);
+  }
+  const peak = new Map();
+  for (const [room, changes] of events) {
+    // Start events precede end events on the same date (inclusive term dates).
+    changes.sort(([a, x], [b, y]) => a.localeCompare(b) || y - x);
+    let total = 0, highest = 0;
+    for (const [, delta] of changes) {
+      total += delta;
+      highest = Math.max(highest, total);
+    }
+    peak.set(room, highest);
+  }
+  return peak;
+}
+
 // Reuse fixed inputs while trying different task orders and room choices.
 function generateBestSchedules({ seed = [], preferred = [] } = {}) {
   const { activeTerm } = getActiveAcademicContext();
@@ -383,7 +411,7 @@ function generateBestSchedules({ seed = [], preferred = [] } = {}) {
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   const prepared = {
     sections, tasks: buildSchedulingTasks(activeTerm.id, sections),
-    availability: new Map(), otherLoad: new Map(), alongside
+    availability: new Map(), otherLoad: new Map(), alongside, otherRooms: concurrentRoomMinutes(alongside)
   };
   const measure = (classes, packRooms) => {
     const gaps = level === 'shs' ? shsSectionGaps(classes, alongside) : [];
@@ -395,9 +423,11 @@ function generateBestSchedules({ seed = [], preferred = [] } = {}) {
     }
     const [minHours, maxHours] = ROOM_WEEK_TARGET_HOURS;
     let roomOver = 0, roomUnder = 0;
-    for (const minutes of usage.values()) {
-      roomOver += Math.max(0, minutes - maxHours * 60);
-      roomUnder += Math.max(0, minHours * 60 - minutes);
+    for (const [room, minutes] of usage) {
+      const booked = prepared.otherRooms.get(room) || 0;
+      // Only penalize excess added by this draft.
+      roomOver += Math.max(0, minutes - Math.max(0, maxHours * 60 - booked));
+      roomUnder += Math.max(0, minHours * 60 - booked - minutes);
     }
     return {
       classes, packRooms, unassigned: UNASSIGNED_CLASSES,
@@ -610,8 +640,7 @@ function createPlacementCalendar(termId, seed, prepared = null) {
   };
   const isBusy = (kind, day, key, start, end) => (busy.get(busyKey(kind, day, key)) || []).some(([s, e]) => start < e && end > s);
   const loadUnits = new Map();
-  const roomMinutes = new Map();
-  const weeklyRoomMinutes = new Map();
+  const roomMinutes = new Map(prepared?.otherRooms ?? concurrentRoomMinutes(otherTermClasses));
   const sectionRoomUses = new Map();
   const teacherDayMinutes = new Map();
   function track(c, units, ownTerm) {
@@ -621,9 +650,8 @@ function createPlacementCalendar(termId, seed, prepared = null) {
     addBusy('teacher', c.day, c.instructor, start, end);
     const dayKey = `${c.termId || termId}|${c.instructor}|${c.day}`;
     teacherDayMinutes.set(dayKey, (teacherDayMinutes.get(dayKey) || 0) + end - start);
-    roomMinutes.set(c.room, (roomMinutes.get(c.room) || 0) + end - start);
     if (!ownTerm) return;
-    weeklyRoomMinutes.set(c.room, (weeklyRoomMinutes.get(c.room) || 0) + end - start);
+    roomMinutes.set(c.room, (roomMinutes.get(c.room) || 0) + end - start);
     addBusy('section', c.day, c.section, start, end, c.instructor);
     loadUnits.set(c.instructor, (loadUnits.get(c.instructor) || 0) + units);
     sectionRoomUses.set(`${c.section}|${c.room}`, (sectionRoomUses.get(`${c.section}|${c.room}`) || 0) + 1);
@@ -670,7 +698,7 @@ function createPlacementCalendar(termId, seed, prepared = null) {
       && (!healthyOnly || healthyTeacherDay(teacher.name, day, from, to));
   }
 
-  return { track, isBusy, canTeach, requiredPause, sectionBlocks, roomGap, loadUnits, otherUnits, roomMinutes, weeklyRoomMinutes, sectionRoomUses };
+  return { track, isBusy, canTeach, requiredPause, sectionBlocks, roomGap, loadUnits, otherUnits, roomMinutes, sectionRoomUses };
 }
 
 function hasLimitedTeachingHours(teacher) {
@@ -795,7 +823,7 @@ function planGenerationRooms(termId, sectionsToSchedule, workItems, calendar, pa
     const extras = busiestFirst(candidateRooms.filter(r => budget && !budget.has(r.code)));
     const preferred = homeRoom ? [homeRoom, ...ordered.filter(r => r !== homeRoom)] : ordered;
     // Search all rooms below the weekly ceiling, including spare rooms, before exceeding it.
-    const used = room => calendar.weeklyRoomMinutes.get(room.code) || 0;
+    const used = room => roomMinutes.get(room.code) || 0;
     const fits = room => used(room) + remaining <= ROOM_WEEK_TARGET_HOURS[1] * 60;
     const within = preferred.filter(fits);
     const reserve = extras.filter(fits);
