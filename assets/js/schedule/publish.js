@@ -57,7 +57,7 @@ function updatePublishStatus() {
 window.openPublishModal = async function() {
   if (!canPublish()) return;
   const { activeTerm } = getActiveAcademicContext();
-  const review = { termId: activeTerm.id, version: null };
+  const review = { termId: activeTerm.id, version: null, force: false };
   publishReview = review;
   const publication = termPublication(activeTerm.id);
   const details = document.getElementById('publishDetails');
@@ -69,6 +69,7 @@ window.openPublishModal = async function() {
   summary.textContent = 'Checking timetable requirements.';
   requirements.innerHTML = '';
   document.getElementById('btnDiscardUnpublished').style.display = publication && hasUnpublishedChanges(activeTerm) ? '' : 'none';
+  confirm.textContent = 'Publish';
   confirm.disabled = true;
   document.getElementById('publishModal').style.display = 'flex';
 
@@ -93,10 +94,13 @@ window.openPublishModal = async function() {
     return;
   }
   if (data.issues.length) {
-    summary.textContent = 'Complete these timetable requirements before publishing.';
+    review.force = true;
+    summary.textContent = 'There are timetable warnings to review. You can still publish anyway.';
     const more = data.issues.length - 5;
     requirements.innerHTML = `<ul>${data.issues.slice(0, 5).map(issue => `<li>${escapeHtml(issue)}</li>`).join('')}</ul>`
-      + (more > 0 ? `<p>${more} more ${more === 1 ? 'requirement' : 'requirements'} to complete. See the timetable for details.</p>` : '');
+      + (more > 0 ? `<p>${more} more ${more === 1 ? 'warning' : 'warnings'} to review. See the timetable for details.</p>` : '');
+    confirm.textContent = 'Publish Anyway';
+    confirm.disabled = false;
     return;
   }
   details.hidden = true;
@@ -122,11 +126,13 @@ window.confirmPublish = async function() {
       showStalePublishReview();
       return;
     }
+    const payload = { action: 'publish_schedule', term_id: review.termId, expected_version: review.version };
+    if (review.force) payload.force = true;
     const res = await fetch('api/schedules.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       quietFailure: true,
-      body: JSON.stringify({ action: 'publish_schedule', term_id: review.termId, expected_version: review.version })
+      body: JSON.stringify(payload)
     });
     body = await res.json().catch(() => ({}));
     ok = res.ok && body.success;

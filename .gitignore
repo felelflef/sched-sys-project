@@ -14,3 +14,5 @@ tools/backups/
 # Local copy on a school PC: generated Apache/PHP settings, logs, process file, database backups
 local/run/
 local/backups/
+
+tools/tests/

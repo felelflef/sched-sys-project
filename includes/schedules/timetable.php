@@ -111,7 +111,7 @@ if ($action === 'publish_schedule') {
             WHERE t.term_id = ? ORDER BY o.term_id FOR UPDATE OF o");
         $lock->execute([$term_id]);
         lockScheduleVersion($db, $term_id, $input['expected_version'] ?? null);
-        [$before, $after] = publishTermSchedule($db, $term_id, $by);
+        [$before, $after] = publishTermSchedule($db, $term_id, $by, !empty($input['force']));
         $db->commit();
     } catch (Exception $e) {
         $db->rollBack();
