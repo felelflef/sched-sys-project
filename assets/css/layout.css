@@ -175,7 +175,7 @@ html.has-active-session .app {
 }
 .login-error.show { display: flex; }
 
-.app { display: flex; height: 100vh; display: none; }
+.app { display: none; height: 100vh; }
 
 .sidebar {
   width: var(--sidebar-w);

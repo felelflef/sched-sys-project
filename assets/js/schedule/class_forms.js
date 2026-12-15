@@ -163,6 +163,21 @@ function openEditClassScheduleModal(classId) {
     timeOptions.push({ value: tStr, label: formatTime12(tStr) });
   }
 
+  const itemTermId = item.termId || getActiveAcademicContext().activeTerm.id;
+  const itemSection = ACADEMIC_SECTIONS.find(s => s.termId === itemTermId && s.code.toUpperCase() === (item.section || '').toUpperCase());
+  const editSubjects = (() => {
+    const seen = new Set();
+    const list = itemSection
+      ? CURRICULUM_SUBJECTS.filter(s => s.termId === itemTermId && s.isIncluded !== false && s.program === itemSection.program && Number(s.year) === Number(itemSection.year))
+      : CURRICULUM_SUBJECTS.filter(s => s.termId === itemTermId && s.isIncluded !== false);
+    return list.filter(s => {
+      const k = s.code.toUpperCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  })();
+
   body.innerHTML = `
     <input type="hidden" id="editScheduleId" value="${escapeHtml(item.id)}" />
     <div id="editScheduleError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:12px; padding:8px 12px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
@@ -170,12 +185,12 @@ function openEditClassScheduleModal(classId) {
     <div class="form-group" style="margin-bottom:12px;">
       <label class="form-label" style="font-weight:700; font-size:0.857rem;">Course / Subject</label>
       <select id="editScheduleSubject" class="form-input" style="width:100%; font-weight:600;" onchange="handleEditSubjectChange(this.value)">
-        ${CURRICULUM_SUBJECTS.map(s => `
+        ${editSubjects.map(s => `
           <option value="${escapeHtml(s.code)}" ${s.code.toUpperCase() === item.subjectCode.toUpperCase() ? 'selected' : ''}>
             ${escapeHtml(s.code)} — ${escapeHtml(s.name)} (${s.units}u · ${s.type})
           </option>
         `).join('')}
-        ${!CURRICULUM_SUBJECTS.some(s => s.code.toUpperCase() === item.subjectCode.toUpperCase()) ? `
+        ${!editSubjects.some(s => s.code.toUpperCase() === item.subjectCode.toUpperCase()) ? `
           <option value="${escapeHtml(item.subjectCode)}" selected>${escapeHtml(item.subjectCode)} — ${escapeHtml(item.subjectTitle || '')}</option>
         ` : ''}
       </select>
@@ -311,9 +326,21 @@ function submitEditClassSchedule() {
   item.instructor = instructor;
   item.section = section;
 
-  const matchedSubj = CURRICULUM_SUBJECTS.find(s => s.code.toUpperCase() === subjCode.toUpperCase());
+  const editTermId = item.termId || getActiveAcademicContext().activeTerm.id;
+  const editedSection = ACADEMIC_SECTIONS.find(s => s.termId === editTermId && s.code.toUpperCase() === section.toUpperCase());
+  const matchedSubj = editedSection
+    ? curriculumSubjectFor(editedSection, subjCode, editTermId)
+    : CURRICULUM_SUBJECTS.find(s => s.termId === editTermId && s.code.toUpperCase() === subjCode.toUpperCase());
+  item.section = editedSection ? editedSection.code : section;
+  if (editedSection) {
+    item.program = editedSection.program;
+    item.year = String(editedSection.year);
+  }
   if (matchedSubj) {
     item.type = matchedSubj.type;
+    const weeklyMin = subjectPartMinutes(matchedSubj).lec + subjectPartMinutes(matchedSubj).lab;
+    const classMin = timeToMinutes(endTime) - timeToMinutes(startTime);
+    item.units = weeklyMin > 0 ? Math.round((matchedSubj.units * classMin / weeklyMin) * 100) / 100 : matchedSubj.units;
   }
 
   saveStateToStorage();
@@ -475,8 +502,10 @@ function submitSlotAssignment() {
   const room = document.getElementById('slotRoomSelect').value;
   const instructor = facSel?.value || (FACULTY.length > 0 ? FACULTY[0].name : 'TBA');
   const subjectCode = (subInput?.value || '').trim().toUpperCase();
-  const program = progSel?.value || 'BSIT';
-  const section = (secInput?.value || '').trim().toUpperCase();
+  const rawSection = (secInput?.value || '').trim();
+  const activeTermId = getActiveAcademicContext().activeTerm.id;
+  const matchedSection = ACADEMIC_SECTIONS.find(s => s.termId === activeTermId && s.code.toUpperCase() === rawSection.toUpperCase());
+  const section = matchedSection ? matchedSection.code : rawSection.toUpperCase();
 
   if (!section) {
     showError('Enter a section name.', secInput);
@@ -509,14 +538,13 @@ function submitSlotAssignment() {
     return;
   }
 
-  const activeTermId = getActiveAcademicContext().activeTerm.id;
   const addPlacementProblem = placementProblem({ termId: activeTermId, section, subjectCode, room, instructor, day, startTime, endTime });
   if (addPlacementProblem) {
     showError(addPlacementProblem);
     return;
   }
 
-  const slotSection = ACADEMIC_SECTIONS.find(s => s.code === section && s.termId === activeTermId);
+  const slotSection = matchedSection || ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === section.toUpperCase() && s.termId === activeTermId);
   const matchingSubj = curriculumSubjectFor(slotSection, subjectCode, activeTermId);
   const subjectTitle = matchingSubj.name;
   const units = matchingSubj.units;

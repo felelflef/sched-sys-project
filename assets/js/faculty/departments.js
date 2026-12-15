@@ -87,6 +87,12 @@ window.deleteDepartment = function(idx) {
   FCC_CERTIFICATES.forEach(c => {
     c.areas = [...new Set(c.areas.map(a => a === target ? fallback : a))];
   });
+  USERS.forEach(u => {
+    if (u.role !== 'admin' && u.roleLabel && u.roleLabel.endsWith(`– ${target}`)) {
+      u.roleLabel = `${roleName(u.role)} – ${fallback}`;
+    }
+  });
   saveDepartmentsAndRefresh();
   renderSubjectTable();
+  if (typeof renderUserTable === 'function') renderUserTable();
 };

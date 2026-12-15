@@ -33,19 +33,19 @@ function renderFacultyCards() {
   const searchVal = (document.getElementById('facultySearchInput')?.value || '').trim().toLowerCase();
   const sortChoice = document.getElementById('facultySortSelect')?.value || 'az';
 
-  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   const fullTime = FACULTY.filter(f => f.status !== 'Part-time').length;
   setText('statTotalFaculty', FACULTY.length);
   setText('statFullTimeFaculty', fullTime);
   setText('statPartTimeFaculty', FACULTY.length - fullTime);
   setText('statFccCertificates', FCC_CERTIFICATES.length);
 
+  const facIndex = new Map(FACULTY.map((f, i) => [f, i]));
   const filtered = sortByChoice(FACULTY.filter(fac => {
     const matchDept = deptFilter === 'all' || fac.dept === deptFilter;
     const matchStatus = statusFilter === 'all' || fac.status === statusFilter;
     const matchSearch = !searchVal || fac.name.toLowerCase().includes(searchVal) || (fac.email || '').toLowerCase().includes(searchVal);
     return matchDept && matchStatus && matchSearch;
-  }), sortChoice, fac => FACULTY.indexOf(fac), fac => fac.name);
+  }), sortChoice, fac => facIndex.get(fac), fac => fac.name);
   setText('facultySummaryText', filtered.length === FACULTY.length
     ? `${FACULTY.length} teachers, their subjects and their loads`
     : `Showing ${filtered.length} of ${FACULTY.length} teachers`);
@@ -55,19 +55,19 @@ function renderFacultyCards() {
     return;
   }
 
-  filtered.forEach(fac => {
-    const initials = fac.name.split(' ').filter(w => w.length > 1).map(w => w[0]).join('').slice(0,2);
-
+  tbody.innerHTML = filtered.map(fac => {
+    const initials = nameInitials(fac.name);
     const safeEmailId = fac.email.replace(/[^a-zA-Z0-9]/g, '_');
-
-    const certsHtml = facultyCertificates(fac).map(c => {
+    const certs = facultyCertificates(fac);
+    const certsHtml = certs.map(c => {
       const removeBtn = isAdmin ? `<span onclick="removeFacultyCertificate(${jsArg(fac.email)}, ${c.id}, event)" style="margin-left:5px; cursor:pointer; font-weight:800; opacity:0.6;" title="Remove ${escapeHtml(c.name)}">&times;</span>` : '';
       return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="${(c.subjects || []).length ? `Can teach only ${escapeHtml(c.subjects.join(', '))}` : `Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog`}">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(certificateScopeLabel(c))})</span>${removeBtn}</span>`;
     }).join('') || `<span style="font-size:0.857rem; color:var(--danger); font-style:italic;">None: cannot be assigned any classes</span>`;
 
-    const giveBtn = isAdmin && hasTermTimetable && facultyCertificates(fac).length > 0 && facultyTeachesLevel(fac, termLevel)
-      && facultyLoadUnits(fac.name) < facultyMinUnits(fac) - 0.001
-      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="giveTeacherClasses(${jsArg(fac.email)})" title="Give ${escapeHtml(fac.name)} classes on this term's timetable (${formatUnits(facultyLoadUnits(fac.name))} of ${formatUnits(facultyMinUnits(fac))} minimum units)">Give Classes</button>`
+    const curLoad = isAdmin && hasTermTimetable ? facultyLoadUnits(fac.name) : 0;
+    const minLoad = isAdmin && hasTermTimetable ? facultyMinUnits(fac) : 0;
+    const giveBtn = isAdmin && hasTermTimetable && certs.length > 0 && facultyTeachesLevel(fac, termLevel) && curLoad < minLoad - 0.001
+      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="giveTeacherClasses(${jsArg(fac.email)})" title="Give ${escapeHtml(fac.name)} classes on this term's timetable (${formatUnits(curLoad)} of ${formatUnits(minLoad)} minimum units)">Give Classes</button>`
       : '';
     const facultyActionBtns = isAdmin
       ? `${giveBtn}<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>
@@ -75,8 +75,7 @@ function renderFacultyCards() {
       : ``;
 
     const level = facultyTeachingLevel(fac);
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
+    return `<tr>
       <td>
         <div class="faculty-cell">
           <div class="faculty-avatar" style="background:${escapeHtml(fac.bg)};">${escapeHtml(initials)}</div>
@@ -107,9 +106,8 @@ function renderFacultyCards() {
         <div id="addCertContainer-${safeEmailId}" style="display:none; margin-top:6px;"></div>
       </td>
       <td style="text-align:right;">${facultyActionBtns}</td>
-    `;
-    tbody.appendChild(tr);
-  });
+    </tr>`;
+  }).join('');
 }
 
 window.giveTeacherClasses = function(email) {
@@ -191,19 +189,41 @@ window.submitDefaultLoads = async function() {
   });
   setDefaultLoadUnits({ 'Full-time': { min: n.full_min, max: n.full_max }, 'Part-time': { min: n.part_min, max: n.part_max } });
   let moved = 0;
+  let skippedOver = 0;
+  const activeTermId = getActiveAcademicContext().activeTerm?.id;
   if (document.getElementById('defLoadApplyExisting').checked) {
-    onOldDefaults.forEach(f => {
+    for (const f of onOldDefaults) {
       const status = f.status === 'Part-time' ? 'Part-time' : 'Full-time';
-      f.minLoad = DEFAULT_LOAD_UNITS[status].min;
-      f.maxLoad = DEFAULT_LOAD_UNITS[status].max;
-      saveFacultyAvailability(f);
+      const nextMin = DEFAULT_LOAD_UNITS[status].min;
+      const nextMax = DEFAULT_LOAD_UNITS[status].max;
+      const currentLoad = activeTermId ? facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTermId) : 0;
+      if (nextMax < facultyMaxUnits(f) && currentLoad > nextMax + 0.001) {
+        skippedOver++;
+        continue;
+      }
+      f.minLoad = nextMin;
+      f.maxLoad = nextMax;
+      if (!IS_STANDALONE) {
+        const res = await postScheduleAction({
+          action: 'save_faculty_availability',
+          email: f.email,
+          status: f.status || 'Full-time',
+          days: f.availableDays || [],
+          shifts: f.availableShifts || [],
+          max_load: f.maxLoad,
+          min_load: f.minLoad,
+          teaching_level: facultyTeachingLevel(f),
+          seasoned: f.seasoned ? 1 : 0
+        });
+        if (!res || !res.ok) { skippedOver++; continue; }
+      }
       moved++;
-    });
+    }
   }
   saveStateToStorage();
   closeDefaultLoadsModal();
   renderFacultyCards();
-  alert(`Default loads saved: full-time ${n.full_min}–${n.full_max} units, part-time ${n.part_min}–${n.part_max} units.${moved ? ` ${moved} teacher${moved === 1 ? '' : 's'} on the old defaults now use them.` : ''}`);
+  alert(`Default loads saved: full-time ${n.full_min}–${n.full_max} units, part-time ${n.part_min}–${n.part_max} units.${moved ? ` ${moved} teacher${moved === 1 ? '' : 's'} on the old defaults now use them.` : ''}${skippedOver ? ` ${skippedOver} teacher${skippedOver === 1 ? ' was' : 's were'} kept on their current load because their assigned classes exceed the new maximum.` : ''}`);
 };
 
 function applyLoadDefaults(prefix, status) {
@@ -315,6 +335,14 @@ window.handleFacultyUserDropdownChange = function(email) {
     renderAvailabilityPicker('newFac', existingFac.status || 'Full-time', existingFac.availableDays || [], existingFac.availableShifts || []);
     setLoadInputs('newFac', facultyMinUnits(existingFac), facultyMaxUnits(existingFac));
     renderCertificatePicker('newFacCertPicker', existingFac.certificates || []);
+  } else {
+    const defaultStatus = user.employmentType === 'Part-time' ? 'Part-time' : 'Full-time';
+    document.getElementById('newFacStatus').value = defaultStatus;
+    document.getElementById('newFacLevel').value = 'tertiary';
+    document.getElementById('newFacSeasoned').checked = false;
+    renderAvailabilityPicker('newFac', defaultStatus, [], []);
+    applyLoadDefaults('newFac', defaultStatus);
+    renderCertificatePicker('newFacCertPicker', []);
   }
 };
 
@@ -402,6 +430,7 @@ window.submitAddFaculty = async function() {
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   saveFacultyQualifications({ email: user.email, certificates: settings.certificates }, removeClasses);
   saveFacultyAvailability({ email: user.email, ...settings });
+  if (typeof saveUserName === 'function') saveUserName(user.email, user.name, { subject_role: dept });
   closeAddFacultyModal();
   renderFacultyCards();
   renderUserTable();
@@ -465,7 +494,7 @@ window.confirmDeleteFacultyProfile = async function() {
     }
   }
   saveFacultyQualifications({ email, certificates: [] }, false, { removeProfile: true });
-  FACULTY = FACULTY.filter(f => !f.email || f.email.toLowerCase() !== email.toLowerCase());
+  if (fac) fac.certificates = [];
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeDeleteFacultyModal();
   renderFacultyCards();

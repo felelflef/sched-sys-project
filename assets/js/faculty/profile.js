@@ -122,6 +122,7 @@ window.submitChangeFacultyDept = async function() {
   renderFacultyCards();
   renderUserTable();
   renderGrid();
-  renderDeptList();
+  const deptModal = document.getElementById('deptModal');
+  if (deptModal && deptModal.style.display === 'flex') renderDeptList();
   renderDeptFilterOptions();
 };

@@ -44,19 +44,26 @@ if ($action === 'save_certificate') {
     requireAdminRole();
     $certId = (int)($input['cert_id'] ?? 0);
     [$name, $areas, $subjects] = cleanCertificate($db, $input);
+    $db->beginTransaction();
     $dupe = $db->prepare("SELECT COUNT(*) FROM fcc_certificates WHERE cert_name = ? AND cert_id <> ?");
     $dupe->execute([$name, $certId]);
     if ((int)$dupe->fetchColumn()) {
+        $db->rollBack();
         jsonResponse(['success' => false, 'message' => 'Another certificate already has that name.'], 409);
     }
     $blocked = $certId > 0 ? classesLosingQualification($db, ['certAreas' => [$certId => $areas], 'certSubjects' => [$certId => $subjects]]) : [];
     if ($blocked && empty($input['remove_classes'])) {
+        $db->rollBack();
         jsonResponse(['success' => false, 'message' => 'Teachers holding this certificate still have ' . lostClassCodes($blocked) . ' classes this term that it would no longer cover. No changes were made.'], 409);
     }
-    $db->beginTransaction();
     removeScheduleRows($db, $blocked);
     if ($certId > 0) {
-        $db->prepare("UPDATE fcc_certificates SET cert_name = ?, areas_json = ?, subjects_json = ? WHERE cert_id = ?")->execute([$name, json_encode($areas), json_encode($subjects), $certId]);
+        $upd = $db->prepare("UPDATE fcc_certificates SET cert_name = ?, areas_json = ?, subjects_json = ? WHERE cert_id = ?");
+        $upd->execute([$name, json_encode($areas), json_encode($subjects), $certId]);
+        if (!$upd->rowCount()) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'message' => 'That certificate no longer exists. Please reload and try again.'], 404);
+        }
     } else {
         $db->prepare("INSERT INTO fcc_certificates (cert_name, areas_json, subjects_json) VALUES (?, ?, ?)")->execute([$name, json_encode($areas), json_encode($subjects)]);
         $certId = (int)$db->lastInsertId();
@@ -68,13 +75,13 @@ if ($action === 'save_certificate') {
 if ($action === 'delete_certificate') {
     requireAdminRole();
     $certId = (int)($input['cert_id'] ?? 0);
+    $db->beginTransaction();
     $blocked = classesLosingQualification($db, ['certAreas' => [$certId => null]]);
     if ($blocked && empty($input['remove_classes'])) {
+        $db->rollBack();
         jsonResponse(['success' => false, 'message' => 'Teachers still rely on this certificate for ' . lostClassCodes($blocked) . ' classes this term. No changes were made.'], 409);
     }
-    $db->beginTransaction();
     removeScheduleRows($db, $blocked);
-    $db->prepare("DELETE FROM faculty_certificates WHERE cert_id = ?")->execute([$certId]);
     $db->prepare("DELETE FROM fcc_certificates WHERE cert_id = ?")->execute([$certId]);
     $db->commit();
     jsonResponse(['success' => true, 'message' => 'Certificate deleted']);
@@ -87,8 +94,8 @@ if ($action === 'save_faculty_availability') {
         rejectInput('Employment status must be Full-time or Part-time.');
     }
 
-    $sentDays = is_array($input['days'] ?? null) ? $input['days'] : [];
-    $sentShifts = is_array($input['shifts'] ?? null) ? $input['shifts'] : [];
+    $sentDays = is_array($input['days'] ?? null) ? array_values(array_unique($input['days'])) : [];
+    $sentShifts = is_array($input['shifts'] ?? null) ? array_values(array_unique($input['shifts'])) : [];
     $days = array_values(array_intersect(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], $sentDays));
     $shifts = array_values(array_filter($sentShifts, function ($entry) {
         $window = availabilityWindow($entry);

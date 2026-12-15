@@ -213,9 +213,9 @@ if ($action === 'save_catalog_subject') {
     }
     $level = in_array($input['level'] ?? '', ['tertiary', 'shs', 'both'], true) ? $input['level'] : null;
     if ($isRename) {
-        $db->prepare("UPDATE subject_catalog SET subject_code = ?, subject_title = ?, department = ?, units = ?,
+        $db->prepare("UPDATE subject_catalog SET subject_code = ?, subject_title = ?, department = ?, it_only = ?, units = ?,
             level = COALESCE(?, level) WHERE subject_code = ?")
-            ->execute([$code, $title, $department, (int)($input['units'] ?? 3), $level, $original]);
+            ->execute([$code, $title, $department, !empty($input['it_only']) ? 1 : 0, (int)($input['units'] ?? 3), $level, $original]);
         renameCatalogReferences($db, $original, $code);
         $db->commit();
         jsonResponse(['success' => true, 'message' => 'Course code updated']);
@@ -233,10 +233,20 @@ if ($action === 'save_catalog_subject') {
 if ($action === 'delete_catalog_subject') {
     requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
+    $db->beginTransaction();
+    $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
     if (classesLosingQualification($db, ['catalogArea' => [$code => null]])) {
+        $db->rollBack();
         jsonResponse(['success' => false, 'message' => "Some {$code} classes are taught through an FCC certificate, which only covers catalog subjects. Reassign them before removing {$code}. No changes were made."], 409);
     }
-    $db->beginTransaction();
+    $updateCert = $db->prepare("UPDATE fcc_certificates SET subjects_json = ? WHERE cert_id = ?");
+    foreach ($db->query("SELECT cert_id, subjects_json FROM fcc_certificates")->fetchAll() as $cert) {
+        $codes = json_decode((string)$cert['subjects_json'], true) ?: [];
+        $kept = array_values(array_filter($codes, fn($c) => strtoupper((string)$c) !== $code));
+        if (count($kept) !== count($codes)) {
+            $updateCert->execute([json_encode($kept), (int)$cert['cert_id']]);
+        }
+    }
     $db->prepare("DELETE FROM subject_catalog WHERE subject_code = ?")->execute([$code]);
     $db->commit();
     jsonResponse(['success' => true, 'message' => 'Subject removed']);
@@ -262,20 +272,18 @@ if ($action === 'save_departments') {
     $moveUsers = $db->prepare("UPDATE users SET subject_role = ? WHERE subject_role = ?");
     $remove = $db->prepare("DELETE FROM departments WHERE department_name = ?");
     $removedDepartments = array_diff($existing, $names);
+    $fallbackUserDept = mb_substr($names[0], 0, 50, 'UTF-8');
     foreach ($removedDepartments as $removed) {
         $moveSubjects->execute([$names[0], $removed]);
-        $moveUsers->execute([$names[0], $removed]);
+        $moveUsers->execute([$fallbackUserDept, $removed]);
         $remove->execute([$removed]);
     }
     if ($removedDepartments) {
-        try {
-            $updateCert = $db->prepare("UPDATE fcc_certificates SET areas_json = ? WHERE cert_id = ?");
-            foreach ($db->query("SELECT cert_id, areas_json FROM fcc_certificates")->fetchAll() as $cert) {
-                $areas = json_decode((string)$cert['areas_json'], true) ?: [];
-                $moved = array_values(array_unique(array_map(fn($a) => in_array($a, $removedDepartments, true) ? $names[0] : $a, $areas)));
-                if ($moved !== $areas) $updateCert->execute([json_encode($moved), (int)$cert['cert_id']]);
-            }
-        } catch (\Throwable $e) {
+        $updateCert = $db->prepare("UPDATE fcc_certificates SET areas_json = ? WHERE cert_id = ?");
+        foreach ($db->query("SELECT cert_id, areas_json FROM fcc_certificates")->fetchAll() as $cert) {
+            $areas = json_decode((string)$cert['areas_json'], true) ?: [];
+            $moved = array_values(array_unique(array_map(fn($a) => in_array($a, $removedDepartments, true) ? $names[0] : $a, $areas)));
+            if ($moved !== $areas) $updateCert->execute([json_encode($moved), (int)$cert['cert_id']]);
         }
     }
     $add = $db->prepare("INSERT INTO departments (department_name) VALUES (?) ON CONFLICT DO NOTHING");
@@ -336,17 +344,24 @@ if ($action === 'add_term_subjects') {
         jsonResponse(['success' => false, 'message' => 'Choose from 1 to 300 subjects to load.'], 400);
     }
     $clean = array_map('cleanSubjectItem', $items);
+    $termLevel = termSchoolLevel($db, $termId);
     foreach ($clean as $s) {
-        requireProgramFitsTerm($db, $termId, $s['program'], $s['year']);
+        requireProgramFitsLevel($termLevel, $s['program'], $s['year']);
     }
-    $exists = $db->prepare("SELECT COUNT(*) FROM term_subjects WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND program = ? AND year_level = ?");
+    $existingStmt = $db->prepare("SELECT UPPER(subject_code) AS code, program, year_level FROM term_subjects WHERE term_id = ?");
+    $existingStmt->execute([$termId]);
+    $existingSet = [];
+    foreach ($existingStmt->fetchAll() as $ex) {
+        $existingSet[$ex['code'] . '|' . $ex['program'] . '|' . (int)$ex['year_level']] = true;
+    }
     $ins = $db->prepare("INSERT INTO term_subjects (term_id, subject_code, subject_name, units, lab_units, lecture_hours, lab_hours, subject_type, program, year_level, curriculum, is_included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2024 Revised', 1)");
     $added = 0;
     $db->beginTransaction();
     foreach ($clean as $s) {
-        $exists->execute([$termId, $s['code'], $s['program'], $s['year']]);
-        if ((int)$exists->fetchColumn()) continue;
+        $key = strtoupper($s['code']) . '|' . $s['program'] . '|' . (int)$s['year'];
+        if (isset($existingSet[$key])) continue;
         $ins->execute([$termId, $s['code'], $s['name'], $s['units'], $s['labUnits'], $s['lecHours'], $s['labHours'], $s['type'], $s['program'], $s['year']]);
+        $existingSet[$key] = true;
         $added++;
     }
     $db->commit();

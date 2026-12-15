@@ -79,8 +79,6 @@ if ($action === 'save_section') {
     $section_code = trim($input['section_code'] ?? '');
     $section_name = trim($input['section_name'] ?? '');
     $program = trim($input['program'] ?? 'BSIT');
-    $year_level = (int)($input['year_level'] ?? 1);
-    $student_count = (int)($input['student_count'] ?? 35);
     $shift = trim($input['shift'] ?? 'AM');
     if (!isset(SHIFT_WINDOWS[$shift])) rejectInput('Choose AM, MIDSHIFT or PM.');
 
@@ -91,8 +89,8 @@ if ($action === 'save_section') {
     requireValidCode('Section code', $section_code);
     requireValidText('Section name', $section_name);
     requireValidProgram($program);
-    requireIntInRange('Student count', $student_count, 1, 60);
-    requireValidYearLevel($year_level);
+    $student_count = requireIntInRange('Student count', $input['student_count'] ?? 35, 1, 60);
+    $year_level = requireValidYearLevel($input['year_level'] ?? 1);
     if ($section_id <= 0) {
         requireTermExists($db, $term_id);
     } else {
@@ -167,7 +165,7 @@ if ($action === 'save_section') {
         $stmt = $db->prepare("UPDATE academic_sections SET section_code=?, section_name=?, program=?, year_level=?, student_count=?, adviser=?, shift=?, home_room=? WHERE section_id=?");
         $stmt->execute([$section_code, $section_name, $program, $year_level, $student_count, $adviser, $shift, $homeRoom, $section_id]);
         if ($previousCode !== '' && $previousCode !== $section_code) {
-            $db->prepare("UPDATE schedules SET section_name = ? WHERE section_name = ? AND term_id = ?")->execute([$section_code, $previousCode, $term_id]);
+            $db->prepare("UPDATE schedules SET section_name = ? WHERE UPPER(section_name) = UPPER(?) AND term_id = ?")->execute([$section_code, $previousCode, $term_id]);
         }
         $changed = $affected || $previousCode !== $section_code;
         if ($changed) bumpScheduleVersion($db, $term_id);
@@ -215,6 +213,18 @@ if ($action === 'auto_generate_sections') {
         $row['problem'] = "{$row['room_name_number']} cannot seat {$student_count} students.";
         $bySection[strtoupper($row['section_name'])][] = $row;
     }
+    $existingStmt = $db->prepare("SELECT section_id, UPPER(section_code) AS code_upper, home_room FROM academic_sections WHERE term_id = ?");
+    $existingStmt->execute([$term_id]);
+    $existingMap = [];
+    foreach ($existingStmt->fetchAll() as $ex) {
+        $existingMap[$ex['code_upper']] = ['id' => (int)$ex['section_id'], 'home_room' => (string)($ex['home_room'] ?? '')];
+    }
+    $roomCaps = [];
+    foreach ($db->query("SELECT room_name_number, capacity FROM classrooms")->fetchAll() as $rm) {
+        $roomCaps[$rm['room_name_number']] = (int)$rm['capacity'];
+    }
+    $upd = $db->prepare("UPDATE academic_sections SET student_count=?, section_name=? WHERE section_id=?");
+    $ins = $db->prepare("INSERT INTO academic_sections (term_id, section_code, section_name, program, year_level, student_count) VALUES (?, ?, ?, ?, ?, ?)");
     $affected = [];
     foreach ($programs as $prog) {
         foreach ($years as $yr) {
@@ -228,22 +238,34 @@ if ($action === 'auto_generate_sections') {
                     $code = "{$prefix}{$yr}" . str_pad((string)($i + 1), 2, "0", STR_PAD_LEFT) . "A";
                 }
                 $name = "{$prog} {$yr}{$letter}";
+                $upper = strtoupper($code);
 
-                $check = $db->prepare("SELECT section_id FROM academic_sections WHERE UPPER(section_code) = UPPER(?) AND term_id = ?");
-                $check->execute([$code, $term_id]);
-                if ($existingId = (int)$check->fetchColumn()) {
-                    foreach ($bySection[strtoupper($code)] ?? [] as $row) $affected[$row['schedule_id']] = $row;
-                    $upd = $db->prepare("UPDATE academic_sections SET student_count=?, section_name=? WHERE section_id=?");
-                    $upd->execute([$student_count, $name, $existingId]);
+                if (isset($existingMap[$upper])) {
+                    $homeRoom = $existingMap[$upper]['home_room'];
+                    if ($homeRoom !== '' && isset($roomCaps[$homeRoom]) && $roomCaps[$homeRoom] < $student_count) {
+                        $db->rollBack();
+                        jsonResponse(['success' => false, 'message' => "{$homeRoom} seats {$roomCaps[$homeRoom]}, but {$code} would have {$student_count} students. Change its home room or reduce students per section."], 409);
+                    }
+                    foreach ($bySection[$upper] ?? [] as $row) $affected[$row['schedule_id']] = $row;
+                    $upd->execute([$student_count, $name, $existingMap[$upper]['id']]);
                 } else {
-                    $ins = $db->prepare("INSERT INTO academic_sections (term_id, section_code, section_name, program, year_level, student_count) VALUES (?, ?, ?, ?, ?, ?)");
                     $ins->execute([$term_id, $code, $name, $prog, $yr, $student_count]);
+                    $existingMap[$upper] = ['id' => (int)$db->lastInsertId(), 'home_room' => ''];
                     $created++;
                 }
             }
         }
     }
     removeConfirmedMeetings($db, $term_id, array_values($affected), $input);
+    if (!empty($input['attach_curriculum'])) {
+        $incStmt = $db->prepare("UPDATE term_subjects SET is_included = 1 WHERE term_id = ? AND program = ? AND year_level = ?");
+        foreach ($programs as $prog) {
+            foreach ($years as $yr) {
+                if (!$offers($prog, $yr)) continue;
+                $incStmt->execute([$term_id, (string)$prog, (int)$yr]);
+            }
+        }
+    }
     if ($affected) bumpScheduleVersion($db, $term_id);
     $db->commit();
     jsonResponse(['success' => true, 'message' => "Auto-generation completed ({$created} sections created)",
@@ -252,15 +274,16 @@ if ($action === 'auto_generate_sections') {
 
 if ($action === 'delete_section') {
     $section_id = (int)($input['section_id'] ?? 0);
-    $findSection = $db->prepare("SELECT section_code, term_id FROM academic_sections WHERE section_id = ?");
+    $db->beginTransaction();
+    $findSection = $db->prepare("SELECT section_code, term_id FROM academic_sections WHERE section_id = ? FOR UPDATE");
     $findSection->execute([$section_id]);
     $section = $findSection->fetch();
     if ($section) {
-        $db->beginTransaction();
-        $db->prepare("DELETE FROM schedules WHERE section_name = ? AND term_id = ?")->execute([$section['section_code'], $section['term_id']]);
+        lockScheduleVersion($db, (int)$section['term_id'], $input['expected_version'] ?? null);
+        $db->prepare("DELETE FROM schedules WHERE UPPER(section_name) = UPPER(?) AND term_id = ?")->execute([$section['section_code'], $section['term_id']]);
         $db->prepare("DELETE FROM academic_sections WHERE section_id = ?")->execute([$section_id]);
         bumpScheduleVersion($db, (int)$section['term_id']);
-        $db->commit();
     }
+    $db->commit();
     jsonResponse(['success' => true, 'message' => 'Section deleted']);
 }

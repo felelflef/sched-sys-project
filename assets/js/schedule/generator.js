@@ -124,12 +124,13 @@ function renderGenerateSummary(loadWarnings = null) {
   const level = termSchoolLevel(activeTerm.id);
   const idle = FACULTY.filter(f => facultyTeachesLevel(f, level) && !teaching.includes(f)).length;
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
+  const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
   const roomHours = {};
   classes.forEach(c => { roomHours[c.room] = (roomHours[c.room] || 0) + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)) / 60; });
   const usedRooms = Object.keys(roomHours).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours && roomHours[r] <= maxRoomHours);
-  const roomsUnder = usedRooms.filter(r => roomHours[r] < minRoomHours);
-  const roomsOver = usedRooms.filter(r => roomHours[r] > maxRoomHours);
+  const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours - 0.001 && roomHours[r] <= maxRoomHours + 0.001);
+  const roomsUnder = usedRooms.filter(r => roomHours[r] < minRoomHours - 0.001);
+  const roomsOver = usedRooms.filter(r => roomHours[r] > maxRoomHours + 0.001);
   const freeRooms = ROOMS.length - usedRooms.length;
   const roomList = list => list.map(r => `${escapeHtml(r)} (${formatUnits(roomHours[r])} hrs)`).join(', ');
   const pmSectionCodes = new Set(sections.filter(s => s.shift === 'PM').map(s => s.code));
@@ -154,7 +155,7 @@ function renderGenerateSummary(loadWarnings = null) {
       ${gaps.map(gap => line(gap.teacherBreak, escapeHtml(shsGapMessage(gap)))).join('')}
       ${line(under.length === 0, under.length === 0 ? 'Every teacher with classes reaches their minimum load' : `Under their minimum load: ${under.length} teacher${under.length === 1 ? '' : 's'} (${names(under)})`)}
       ${idle > 0 ? line(false, `${idle} ${level === 'shs' ? 'SHS' : 'College'} teacher${idle === 1 ? ' has' : 's have'} no classes this term`) : ''}
-      ${line(roomsUnder.length === 0 && roomsOver.length === 0, `${roomsInTarget.length} of ${usedRooms.length} rooms in use have ${minRoomHours}–${maxRoomHours} class hours a week${freeRooms > 0 ? `; ${freeRooms} ${freeRooms === 1 ? 'room is' : 'rooms are'} free all week` : ''}`)}
+      ${line(roomsUnder.length === 0 && roomsOver.length === 0, `${roomsInTarget.length} of ${usedRooms.length} rooms in use have ${targetHoursLabel} class hours a week${freeRooms > 0 ? `; ${freeRooms} ${freeRooms === 1 ? 'room is' : 'rooms are'} free all week` : ''}`)}
       ${roomsUnder.length ? line(false, `Under ${minRoomHours} hours: ${roomList(roomsUnder)}`) : ''}
       ${roomsUnder.length && level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? roomMergeLinesHtml() : ''}
       ${roomsOver.length ? line(false, `Over ${maxRoomHours} weekly hours: ${roomList(roomsOver)}`) : ''}
@@ -191,8 +192,9 @@ function generatedLoadMessage({ teacher, assigned, limit }, termId) {
   const level = termSchoolLevel(termId);
   const mixed = concurrentClasses(termId).some(c => c.instructor === teacher && termSchoolLevel(c.termId) !== level);
   const unit = mixed ? 'weekly load' : level === 'shs' ? 'hours' : 'units';
-  const formatLoad = value => +value.toFixed(3);
-  return `${teacher}: ${formatLoad(assigned)} of ${formatLoad(limit)} ${unit} (${formatLoad(assigned - limit)} over)`;
+  const over = assigned - limit;
+  const fmt = over < 0.005 ? v => +Number(v || 0).toFixed(3) : over < 0.05 ? v => +Number(v || 0).toFixed(2) : formatUnits;
+  return `${teacher}: ${fmt(assigned)} of ${fmt(limit)} ${unit} (${fmt(over)} over)`;
 }
 
 function shsGapMessage({ section, day, from, to, teacherBreak, betweenLocked }) {
@@ -275,22 +277,31 @@ function updateUndoButton() {
   btn.title = snapshot ? `Go back to the schedule saved before the last generate (${snapshot.saved_at})` : '';
 }
 
+let undoGenerateBusy = false;
 window.undoLastGenerate = async function() {
+  if (undoGenerateBusy) return;
   const { activeTerm } = getActiveAcademicContext();
   if (!(await askConfirm(`The current ${activeTerm.termName} schedule will be replaced with the one saved before the last generate. You can undo this too.`, { title: 'Undo the last generate?', confirmLabel: 'Restore Schedule' }))) return;
-  const res = await fetch('api/schedules.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'restore_schedule', term_id: activeTerm.id, expected_version: activeTerm.scheduleVersion })
-  });
-  await loadServerState();
-  if (res.ok) {
-    alert('The previous schedule has been restored.');
-    const summary = document.getElementById('generateSummary');
-    if (summary) summary.hidden = true;
+  undoGenerateBusy = true;
+  try {
+    if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+    const res = await fetch('api/schedules.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'restore_schedule', term_id: activeTerm.id, expected_version: activeTerm.scheduleVersion })
+    });
+    await loadServerState();
+    if (res.ok) {
+      alert('The previous schedule has been restored.');
+      const summary = document.getElementById('generateSummary');
+      if (summary) summary.hidden = true;
+    }
+  } finally {
+    undoGenerateBusy = false;
   }
 };
 
+let lastUnassignedSig = '';
 function refreshUnassignedBanner() {
   // An immediate refresh after generation supersedes the queued grid refresh.
   clearTimeout(unassignedBannerTimer);
@@ -298,19 +309,24 @@ function refreshUnassignedBanner() {
   const list = document.getElementById('unassignedList');
   if (!banner || !list) return;
   const { activeTerm } = getActiveAcademicContext();
+  const termClasses = activeTermClasses();
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const canEdit = canEditSchedule();
+  const sig = `${activeTerm.id}|${canEdit}|${sections.length}|${termClasses.map(c => `${c.section}:${c.subjectCode}:${c.day}:${c.startTime}-${c.endTime}:${c.room}:${c.instructor}`).join(',')}`;
+  if (sig === lastUnassignedSig) return;
+  lastUnassignedSig = sig;
   const missing = sections.flatMap(section => sectionSubjectProgress(section)
     .filter(p => p.scheduledMinutes < p.requiredMinutes)
     .map(p => ({ section, ...p })));
 
-  if (!canEditSchedule() || missing.length === 0 || activeTermClasses().length === 0) {
+  if (!canEdit || missing.length === 0 || termClasses.length === 0) {
     UNASSIGNED_CLASSES = [];
     banner.classList.remove('show');
     list.innerHTML = '';
     return;
   }
 
-  generateSmartBaselineSchedules({ seed: activeTermClasses() });
+  generateSmartBaselineSchedules({ seed: termClasses });
   const trialReasons = UNASSIGNED_CLASSES;
   const hours = minutes => +(minutes / 60).toFixed(1);
   UNASSIGNED_CLASSES = missing.map(m => {
@@ -600,7 +616,7 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true, shuffle =
 
   for (const { task } of ordered) {
     const { sec, subj, part, partMinutes } = task;
-    const kept = seed.filter(c => c.section === sec.code && c.subjectCode === subj.code
+    const kept = seed.filter(c => c.section === sec.code && String(c.subjectCode || '').toUpperCase() === String(subj.code || '').toUpperCase()
       && classPart(c, subj, sec.program) === part);
     const remaining = partMinutes - kept.reduce((sum, c) => sum + classMinutes(c), 0);
     if (remaining <= 0) continue;
@@ -870,7 +886,7 @@ function rankGenerationTeachers(task, schedules, calendar, partUnits) {
   const statusRank = t => hasLimitedTeachingHours(t) ? 0 : t.status === 'Part-time' ? 1 : 2;
   const belowMinimum = t => usedUnits(t) < facultyMinUnits(t);
   const loadBand = t => Math.floor(usedUnits(t) / 3);
-  const otherPartTeacher = (schedules.find(c => c.section === sec.code && c.subjectCode === subj.code) || {}).instructor;
+  const otherPartTeacher = (schedules.find(c => c.section === sec.code && String(c.subjectCode || '').toUpperCase() === targetSubjCode) || {}).instructor;
   const keepsTeacher = t => t.name === otherPartTeacher ? 0 : 1;
   const chosenTeacher = sectionChosenTeacher(sec, targetSubjCode);
   const usesChoice = !!chosenTeacher && candidateTeachers.includes(chosenTeacher);
@@ -1043,9 +1059,12 @@ function collegePlacementSearch(sec, calendar, roomChoices, dayPlans, lengths, p
   const dayEnds = shift === 'PM' ? [LAST_GENERATED_MINUTE] : [NORMAL_DAY_END_MINUTE, LAST_GENERATED_MINUTE];
   const starts = new Set(COLLEGE_PREFERRED_STARTS[shift]?.[lengths[0]] || []);
   const lastStart = Math.min(shiftTo, LAST_GENERATED_MINUTE) - lengths[0];
-  for (let from = shiftFrom; from <= lastStart; from += 30) starts.add(from);
-  const orderedStarts = [...starts];
-  if (shift === 'PM') orderedStarts.reverse();
+  const fallbacks = [];
+  for (let from = shiftFrom; from <= lastStart; from += 30) {
+    if (!starts.has(from)) fallbacks.push(from);
+  }
+  if (shift === 'PM') fallbacks.reverse();
+  const orderedStarts = [...starts, ...fallbacks];
 
   // The same meetings are considered for several room and teacher lists.
   const plans = dayPlans.map(days => orderedStarts.map(from =>

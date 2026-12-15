@@ -45,9 +45,10 @@ function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
     };
   }
   const fac = FACULTY.find(f => f.name === selected);
+  const totalLoad = facultyLoadUnits(selected, classes) + (activeTerm ? concurrentLoadUnits(selected, activeTerm.id) : 0);
   return {
     subtitle: `Teacher Schedule • ${termLabel}`,
-    stats: [['Teaching Load', `${formatUnits(facultyLoadUnits(selected, classes))} of ${fac ? `${facultyMinUnits(fac)}–${facultyMaxUnits(fac)}` : '—'} Units`], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
+    stats: [['Teaching Load', `${formatUnits(totalLoad)} of ${fac ? `${facultyMinUnits(fac)}–${facultyMaxUnits(fac)}` : '—'} Units`], ['Weekly Teaching', `${weeklyHours.toFixed(1)} hrs`], ['Department', (fac && fac.dept) || '—']]
   };
 }
 

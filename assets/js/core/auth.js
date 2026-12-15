@@ -299,9 +299,12 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
   try { if (typeof renderSubjectDatalist === 'function') renderSubjectDatalist(); } catch (e) {}
 
   const openNavItem = document.querySelector('.nav-item.active');
-  if (!openNavItem || getComputedStyle(openNavItem).display === 'none' || (openNavItem.dataset.module === 'users' && user.role !== 'admin')
-    || (openNavItem.dataset.module === 'schedule' && user.role === 'faculty')) {
+  if (isNavItemBlockedForRole(openNavItem, user.role)) {
     window.switchPage(homePageForRole(user.role));
+  } else {
+    const mod = openNavItem.dataset.module;
+    const aiToggle = document.getElementById('aiPanelToggle');
+    if (aiToggle) aiToggle.hidden = !(mod === 'schedule' || mod === 'viewer');
   }
 
   const loginPage = document.getElementById('loginPage');
@@ -310,9 +313,21 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
   loginPage.classList.add('hidden');
   appShell.style.display = 'flex';
 
-  setTimeout(() => {
-    loginPage.style.display = 'none';
+  clearTimeout(loginHideTimer);
+  loginHideTimer = setTimeout(() => {
+    if (CURRENT_USER) loginPage.style.display = 'none';
   }, 500);
+}
+
+let loginHideTimer = null;
+
+function isNavItemBlockedForRole(item, role) {
+  if (!item) return true;
+  const parentSection = item.closest && item.closest('.nav-section');
+  return getComputedStyle(item).display === 'none'
+    || (parentSection && getComputedStyle(parentSection).display === 'none')
+    || (item.dataset.module === 'users' && role !== 'admin')
+    || (item.dataset.module === 'schedule' && role === 'faculty');
 }
 
 async function syncUsersFromDB() {
@@ -341,6 +356,7 @@ async function syncUsersFromDB() {
               status: 'Online'
             });
           } else {
+            USERS[existingIdx].name = fullName;
             USERS[existingIdx].role = u.role;
             USERS[existingIdx].roleLabel = roleLabels[u.role] || u.role;
           }
@@ -459,12 +475,14 @@ async function handleLogin() {
 }
 
 window.logoutUser = function() {
+  clearTimeout(loginHideTimer);
+  const token = csrfToken;
   showSignInPage(true);
 
   try {
     fetch('api/auth.php', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token || '' },
       body: JSON.stringify({ action: 'logout' })
     }).catch(() => {});
   } catch (e) {}

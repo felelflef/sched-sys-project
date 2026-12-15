@@ -31,7 +31,7 @@ function renderSubjectTable() {
     btnImport.style.display = isAdmin ? 'inline-flex' : 'none';
   }
 
-  renderSubjectSetTable();
+  if (catalogTab === 'sets') renderSubjectSetTable();
   showCatalogTab(catalogTab);
 
   const filterVal = document.getElementById('subjectDeptFilter')?.value || 'all';
@@ -52,7 +52,6 @@ function renderSubjectTable() {
     return matchDept && matchSearch && (levelFilter === 'all' || catalogFitsLevel(s, levelFilter));
   });
 
-  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   setText('statTotalSubjects', SUBJECTS.length);
   setText('statCollegeSubjects', SUBJECTS.filter(s => catalogFitsLevel(s, 'tertiary')).length);
   setText('statShsSubjects', SUBJECTS.filter(s => catalogFitsLevel(s, 'shs')).length);
@@ -72,28 +71,28 @@ function renderSubjectTable() {
     return;
   }
 
-  const sortChoice = document.getElementById('subjectSortSelect')?.value || 'az';
-  sortByChoice(filtered, sortChoice, s => s.addedOrder, s => s.code).forEach(subj => {
-    const tr = document.createElement('tr');
+  const holderCounts = new Map();
+  FACULTY.forEach(f => (f.certificates || []).forEach(id => holderCounts.set(id, (holderCounts.get(id) || 0) + 1)));
 
+  const sortChoice = document.getElementById('subjectSortSelect')?.value || 'az';
+  tbody.innerHTML = sortByChoice(filtered, sortChoice, s => s.addedOrder, s => s.code).map(subj => {
     const actionButtons = isAdmin
       ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openEditSubjectModal(${jsArg(subj.code)})">Edit</button>
          <button class="btn btn-danger btn-sm" onclick="promptDeleteSubject(${jsArg(subj.code)})">Delete</button>`
       : `<span style="font-size:0.857rem; color:var(--text-secondary);">&mdash;</span>`;
 
-    tr.innerHTML = `
+    return `<tr>
       <td style="font-weight:700; color:var(--accent-primary);">${escapeHtml(subj.code)}</td>
       <td>
         <div style="font-weight:600; color:var(--text-primary); font-size:0.929rem;">${escapeHtml(subj.title)}</div>
       </td>
       <td><span class="badge" style="${catalogLevel(subj) === 'shs' ? 'background:#F3E8FF; color:#6B21A8;' : catalogLevel(subj) === 'both' ? 'background:#FEF3C7; color:#92400E;' : 'background:#DBEAFE; color:#1E40AF;'} font-size:0.857rem;">${CATALOG_LEVEL_NAMES[catalogLevel(subj)]}</span></td>
       <td><span class="badge" style="background:#F8FAFC; border:1px solid var(--border-subtle); color:var(--text-primary);">${escapeHtml(subj.dept)}</span></td>
-      <td>${subjectCertificatesHtml(subj.code, subj.dept)}</td>
+      <td>${subjectCertificatesHtml(subj.code, subj.dept, holderCounts)}</td>
       <td style="text-align:center; font-weight:600;">${subj.units || 3}</td>
       <td style="text-align:right;">${actionButtons}</td>
-    `;
-    tbody.appendChild(tr);
-  });
+    </tr>`;
+  }).join('');
 }
 
 function certificatesCoveringSubject(code, area) {
@@ -102,18 +101,18 @@ function certificatesCoveringSubject(code, area) {
 function certificateHolderCount(cert) {
   return FACULTY.filter(f => (f.certificates || []).includes(cert.id)).length;
 }
-function subjectCertificatesHtml(code, area) {
+function subjectCertificatesHtml(code, area, holderCounts = null) {
   const certs = certificatesCoveringSubject(code, area);
   if (certs.length === 0) return '<span style="font-size:0.857rem; color:var(--danger); font-weight:600;">No certificate covers this subject</span>';
   return `<div class="qual-tags">${certs.map(c => {
-    const holders = certificateHolderCount(c);
+    const holders = holderCounts ? (holderCounts.get(c.id) || 0) : certificateHolderCount(c);
     return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600;" title="${holders} teacher${holders === 1 ? '' : 's'} hold this certificate">${escapeHtml(c.name)}</span>`;
   }).join('')}</div>`;
 }
 function renderSubjectCertLink() {
   const box = document.getElementById('subjectCertLink');
   const area = document.getElementById('subjectDeptSelect')?.value || '';
-  const code = document.getElementById('subjectEditOriginalCode')?.value || document.getElementById('subjectCodeInput')?.value || '';
+  const code = (document.getElementById('subjectCodeInput')?.value || '').trim() || document.getElementById('subjectEditOriginalCode')?.value || '';
   if (!box) return;
   const certs = certificatesCoveringSubject(code, area);
   box.innerHTML = certs.length === 0

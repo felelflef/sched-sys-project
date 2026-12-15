@@ -62,7 +62,8 @@ function teacherChangeGroups(classes) {
 }
 
 function teacherChangeSubject(c) {
-  const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === c.termId);
+  const termId = c.termId || getActiveAcademicContext().activeTerm?.id;
+  const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === termId);
   const subj = sec && curriculumSubjectFor(sec, c.subjectCode, sec.termId);
   return { sec, subj };
 }

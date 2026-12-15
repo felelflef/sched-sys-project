@@ -1,6 +1,6 @@
 const RELOAD_AFTER_ACTIONS = new Set([
   'save_school_year', 'delete_school_year', 'save_term_subject', 'save_section',
-  'auto_generate_sections', 'delete_section',
+  'auto_generate_sections', 'delete_section', 'delete_by_email',
   'delete_catalog_subject', 'save_departments', 'save_faculty_qualifications', 'add_term_subjects', 'edit_user',
   'save_term', 'delete_term', 'save_certificate', 'delete_certificate', 'save_catalog_subject'
 ]);
@@ -9,13 +9,26 @@ const MAX_DB_INT = 2147483647;
 let publishOffered = false;
 let reloadTimer = null;
 let scheduleSaveTimer = null;
+let scheduleSaveInFlight = 0;
 const pendingScheduleSaves = new Map();
 
-function mapServerClass(row, sections, subjects) {
+function mapServerClass(row, sections, subjects, indexes = null) {
   const termId = row.term_id ? Number(row.term_id) : undefined;
-  const section = sections.find(s => s.code === row.section_name && (!termId || s.termId === termId));
-  const subject = subjects.find(s => s.code === row.subject_code && (!termId || s.termId === termId) && (!section || s.program === section.program))
-    || subjects.find(s => s.code === row.subject_code);
+  const secKey = String(row.section_name || '').toUpperCase();
+  const codeKey = String(row.subject_code || '').toUpperCase();
+  const section = indexes
+    ? (termId ? indexes.secByTermCode.get(`${termId}|${secKey}`) : null) || indexes.secByCode.get(secKey)
+    : sections.find(s => String(s.code).toUpperCase() === secKey && (!termId || s.termId === termId));
+  let subject;
+  if (indexes) {
+    subject = (section && termId ? indexes.subjByExact.get(`${termId}|${section.program}|${Number(section.year)}|${codeKey}`) : null)
+      || (section && termId ? indexes.subjByTermProg.get(`${termId}|${section.program}|${codeKey}`) : null)
+      || indexes.subjByCode.get(codeKey);
+  } else {
+    subject = subjects.find(s => String(s.code).toUpperCase() === codeKey && (!termId || s.termId === termId) && (!section || (s.program === section.program && Number(s.year) === Number(section.year))))
+      || subjects.find(s => String(s.code).toUpperCase() === codeKey && (!termId || s.termId === termId) && (!section || s.program === section.program))
+      || subjects.find(s => String(s.code).toUpperCase() === codeKey);
+  }
   const units = subject ? subject.units : 3;
   const weeklyHours = subject ? (subjectPartMinutes(subject).lec + subjectPartMinutes(subject).lab) / 60 : 0;
   const classHours = (timeToMinutes(String(row.end_time).slice(0, 5)) - timeToMinutes(String(row.start_time).slice(0, 5))) / 60;
@@ -139,28 +152,56 @@ function applyServerState(data) {
   if (data.defaultLoads) setDefaultLoadUnits(data.defaultLoads);
   applyServerFaculty(data);
 
-  MASTER_SCHEDULE_DATA = data.schedules.map(row => mapServerClass(row, ACADEMIC_SECTIONS, CURRICULUM_SUBJECTS));
+  const secByTermCode = new Map();
+  const secByCode = new Map();
+  ACADEMIC_SECTIONS.forEach(s => {
+    const k = String(s.code).toUpperCase();
+    secByTermCode.set(`${s.termId}|${k}`, s);
+    if (!secByCode.has(k)) secByCode.set(k, s);
+  });
+  const subjByExact = new Map();
+  const subjByTermProg = new Map();
+  const subjByCode = new Map();
+  CURRICULUM_SUBJECTS.forEach(s => {
+    const k = String(s.code).toUpperCase();
+    subjByExact.set(`${s.termId}|${s.program}|${Number(s.year)}|${k}`, s);
+    const tp = `${s.termId}|${s.program}|${k}`;
+    if (!subjByTermProg.has(tp)) subjByTermProg.set(tp, s);
+    if (!subjByCode.has(k)) subjByCode.set(k, s);
+  });
+  const classIndexes = { secByTermCode, secByCode, subjByExact, subjByTermProg, subjByCode };
+  MASTER_SCHEDULE_DATA = data.schedules.map(row => mapServerClass(row, ACADEMIC_SECTIONS, CURRICULUM_SUBJECTS, classIndexes));
 
   saveStateToStorage();
   refreshAllSchedulingViews();
   updateUndoButton();
-  refreshEditUndoBaseline();
   renderRoomTable();
   renderDeptFilterOptions();
   renderSubjectDeptFilterOptions();
   renderSubjectDatalist();
   renderSubjectTable();
   renderFacultyCards();
+  const certModal = document.getElementById('certModal');
+  if (certModal && certModal.style.display === 'flex' && typeof renderCertList === 'function') renderCertList();
 }
 
 function applyServerFaculty(data) {
   const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
+  const facByEmail = new Map(FACULTY.filter(f => f.email).map(f => [f.email.toLowerCase(), f]));
+  const userByEmail = new Map(USERS.filter(u => u.email).map(u => [u.email.toLowerCase(), u]));
+  const certsByEmail = new Map();
+  (data.facultyCertificates || []).forEach(c => {
+    const key = c.email.toLowerCase();
+    if (!certsByEmail.has(key)) certsByEmail.set(key, []);
+    certsByEmail.get(key).push(Number(c.cert_id));
+  });
   data.faculty.forEach((row, index) => {
     const email = row.email.toLowerCase();
-    let fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email);
+    let fac = facByEmail.get(email);
     if (!fac) {
       fac = { email, status: 'Full-time', maxLoad: 30, bg: colors[index % colors.length] };
       FACULTY.push(fac);
+      facByEmail.set(email, fac);
     }
     fac.name = `${row.first_name} ${row.last_name}`.trim();
     if (DEPARTMENTS.includes(row.subject_role) || !fac.dept) fac.dept = row.subject_role || DEPARTMENTS[0];
@@ -171,12 +212,10 @@ function applyServerFaculty(data) {
     fac.seasoned = Number(row.seasoned) === 1;
     fac.availableDays = (row.available_days || '').split(',').filter(Boolean);
     fac.availableShifts = (row.available_shifts || '').split(',').filter(Boolean);
-    const account = USERS.find(u => u.email.toLowerCase() === email);
+    const account = userByEmail.get(email);
     if (account) account.employmentType = fac.status;
 
-    fac.certificates = (data.facultyCertificates || [])
-      .filter(c => c.email.toLowerCase() === email)
-      .map(c => Number(c.cert_id));
+    fac.certificates = certsByEmail.get(email) || [];
   });
   const onServer = new Set(data.faculty.map(row => row.email.toLowerCase()));
   FACULTY.splice(0, FACULTY.length, ...FACULTY.filter(f => f.email && onServer.has(f.email.toLowerCase())));
@@ -280,7 +319,7 @@ async function publishLocalState() {
 function queueServerReload() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    if (scheduleSaveTimer) queueServerReload();
+    if (scheduleSaveTimer || scheduleSaveInFlight > 0) queueServerReload();
     else loadServerState();
   }, 500);
 }
@@ -304,22 +343,25 @@ function withFacultyEmails(schedules) {
 
 function saveTermSchedule(action, termId, schedules, extra = {}) {
   if (IS_STANDALONE) return Promise.resolve({ ok: true });
+  scheduleSaveInFlight++;
   const result = scheduleSaveChain.then(async () => {
-    const term = SCHOOL_TERMS.find(t => t.id === termId);
-    const res = await fetch('api/schedules.php', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, term_id: termId, schedules: withFacultyEmails(schedules), expected_version: term ? term.scheduleVersion : undefined, ...extra })
-    });
-    if (res.ok) {
-      const body = await res.clone().json();
-      if (term && body.schedule_version !== undefined) term.scheduleVersion = body.schedule_version;
-      updatePublishStatus();
-      if (term && term.id === editUndoTermId && body.schedule_version !== undefined) editUndoKnownVersion = body.schedule_version;
-    } else if (res.status === 409) {
-      await loadServerState();
+    try {
+      const term = SCHOOL_TERMS.find(t => t.id === termId);
+      const res = await fetch('api/schedules.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, term_id: termId, schedules: withFacultyEmails(schedules), expected_version: term ? term.scheduleVersion : undefined, ...extra })
+      });
+      if (res.ok) {
+        const body = await res.clone().json();
+        if (term && body.schedule_version !== undefined) term.scheduleVersion = body.schedule_version;
+        updatePublishStatus();
+        if (term && term.id === editUndoTermId && body.schedule_version !== undefined) editUndoKnownVersion = body.schedule_version;
+      }
+      return res;
+    } finally {
+      scheduleSaveInFlight = Math.max(0, scheduleSaveInFlight - 1);
     }
-    return res;
   });
   scheduleSaveChain = result.catch(() => {});
   return result;
@@ -377,7 +419,6 @@ window.undoLastEdit = function() {
 };
 
 function queueScheduleSave() {
-  if (IS_STANDALONE) return;
   const openTermId = getActiveAcademicContext().activeTerm.id;
   if (editUndoBaseline && editUndoBaseline.termId !== openTermId) {
     editUndoStack = [];
@@ -391,6 +432,7 @@ function queueScheduleSave() {
   undoInProgress = false;
   editUndoBaseline = currentTermSnapshot();
   updateUndoEditButton();
+  if (IS_STANDALONE) return;
   pendingScheduleSaves.set(openTermId, copyClasses(withFacultyEmails(
     MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === openTermId)
   )));

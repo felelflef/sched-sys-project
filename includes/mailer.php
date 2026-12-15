@@ -79,6 +79,14 @@ function mailHeaderText(string $text): string {
     return preg_match('/^[\x20-\x7E]*$/', $text) ? $text : '=?UTF-8?B?' . base64_encode($text) . '?=';
 }
 
+function mailAddressHeader(string $name, string $email): string {
+    $encoded = mailHeaderText($name);
+    if (str_starts_with($encoded, '=?UTF-8?B?')) {
+        return "{$encoded} <{$email}>";
+    }
+    return '"' . str_replace(['\\', '"'], ['', "'"], $encoded) . "\" <{$email}>";
+}
+
 function smtpSendMessage(array $smtp, string $to, string $toName, string $subject, string $body): ?string {
     if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n<>]/', $to)) return 'The email address is not valid.';
     if ($err = smtpCommand($smtp, 'MAIL FROM:<' . MAIL_FROM . '>', [250])) return 'The mail server refused the sender ' . MAIL_FROM . ": {$err}";
@@ -86,12 +94,15 @@ function smtpSendMessage(array $smtp, string $to, string $toName, string $subjec
         smtpCommand($smtp, 'RSET', [250]);
         return "The mail server refused the address {$to}: {$err}";
     }
-    if ($err = smtpCommand($smtp, 'DATA', [354])) return "The mail server refused the message: {$err}";
+    if ($err = smtpCommand($smtp, 'DATA', [354])) {
+        smtpCommand($smtp, 'RSET', [250]);
+        return "The mail server refused the message: {$err}";
+    }
     $domain = substr(strrchr(MAIL_FROM, '@') ?: '@localhost', 1);
     $headers = [
         'Date: ' . date('r'),
-        'From: "' . str_replace('"', "'", mailHeaderText(MAIL_FROM_NAME)) . '" <' . MAIL_FROM . '>',
-        'To: "' . str_replace('"', "'", mailHeaderText($toName)) . "\" <{$to}>",
+        'From: ' . mailAddressHeader(MAIL_FROM_NAME, MAIL_FROM),
+        'To: ' . mailAddressHeader($toName, $to),
         'Subject: ' . mailHeaderText($subject),
         'Message-ID: <' . bin2hex(random_bytes(12)) . "@{$domain}>",
         'MIME-Version: 1.0',

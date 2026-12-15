@@ -3,7 +3,9 @@ document.addEventListener('DOMContentLoaded', () => {
     item.addEventListener('click', () => {
       const role = CURRENT_USER && CURRENT_USER.role;
       const home = homePageForRole(role);
+      const parentSection = item.closest('.nav-section');
       const hiddenForRole = getComputedStyle(item).display === 'none'
+        || (parentSection && getComputedStyle(parentSection).display === 'none')
         || (item.dataset.module === 'users' && CURRENT_USER && role !== 'admin')
         || (item.dataset.module === 'schedule' && role === 'faculty');
       if (hiddenForRole && item.dataset.module !== home) {

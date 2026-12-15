@@ -12,7 +12,7 @@
       <div class="ai-prompt-sub">
         Ask specific questions about classroom availability, section timetables, or room allocation. <em>Responses are strictly restricted to STI College scheduling data.</em>
       </div>
-      <form class="ai-prompt-form" id="aiPromptForm" onsubmit="handleAiPromptSubmit(event)">
+      <form class="ai-prompt-form" id="aiPromptForm">
         <input type="text" class="ai-prompt-input" id="aiQuestionInput" placeholder="e.g. Which computer labs are available on Wednesday afternoon? or How can we rebalance Floor 2 classrooms?" autocomplete="off" />
         <button type="submit" class="btn btn-primary btn-sm" id="aiAskBtn">Ask Assistant</button>
       </form>
@@ -21,7 +21,6 @@
     <div class="ai-results-panel" id="aiResultsCard" style="display:none;">
       <div class="ai-results-header">
         <div class="row-inline">
-          <span class="ai-dot" style="background:var(--sti-blue);"></span>
           <strong id="aiQuerySummary" style="font-size:1rem; color:var(--text-primary);">Schedule Analysis</strong>
         </div>
         <button class="btn btn-sm btn-secondary" id="aiCopyBtn" onclick="copyAiResponse()">

@@ -28,7 +28,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const menu = document.getElementById('exportDropdownMenu');
     const btn = document.getElementById('btnExport');
     if (menu && menu.style.display === 'block' && btn && !btn.contains(e.target) && !menu.contains(e.target)) {
-      menu.style.display = 'none';
+      if (typeof closeExportMenu === 'function') closeExportMenu();
+      else menu.style.display = 'none';
     }
   });
 
@@ -53,7 +54,6 @@ document.addEventListener('DOMContentLoaded', () => {
   renderDeptFilterOptions();
   renderSubjectDeptFilterOptions();
   renderSubjectDatalist();
-  renderGrid();
   renderScheduleViewer();
   renderRoomTable();
   renderFacultyCards();

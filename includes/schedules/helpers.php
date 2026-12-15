@@ -4,6 +4,9 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
     $roomStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ? LIMIT 1");
     $facultyStmt = $db->prepare("SELECT user_id FROM users WHERE CONCAT(first_name, ' ', last_name) = ? LIMIT 1");
     $facultyByEmail = $db->prepare("SELECT user_id FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
+    $roomCache = [];
+    $facultyNameCache = [];
+    $facultyEmailCache = [];
     $validDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     $availability = loadAvailability($db);
     $rows = [];
@@ -23,8 +26,11 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         $roomName = (string)($item['room'] ?? '');
         $roomId = (int)($item['room_id'] ?? 0);
         if (!$roomId && $roomName !== '') {
-            $roomStmt->execute([$roomName]);
-            $roomId = (int)$roomStmt->fetchColumn();
+            if (!array_key_exists($roomName, $roomCache)) {
+                $roomStmt->execute([$roomName]);
+                $roomCache[$roomName] = (int)$roomStmt->fetchColumn();
+            }
+            $roomId = $roomCache[$roomName];
         }
         if (!$roomId) {
             jsonResponse(['success' => false, 'message' => "Room '{$roomName}' was not found in the database. No changes were made."], 400);
@@ -34,12 +40,19 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         $facultyId = (int)($item['faculty_id'] ?? 0);
         $facultyEmail = trim((string)($item['faculty_email'] ?? ''));
         if (!$facultyId && $facultyEmail !== '') {
-            $facultyByEmail->execute([$facultyEmail]);
-            $facultyId = (int)$facultyByEmail->fetchColumn();
+            $emailKey = strtolower($facultyEmail);
+            if (!array_key_exists($emailKey, $facultyEmailCache)) {
+                $facultyByEmail->execute([$facultyEmail]);
+                $facultyEmailCache[$emailKey] = (int)$facultyByEmail->fetchColumn();
+            }
+            $facultyId = $facultyEmailCache[$emailKey];
         }
         if (!$facultyId && $instructor !== '') {
-            $facultyStmt->execute([$instructor]);
-            $facultyId = (int)$facultyStmt->fetchColumn();
+            if (!array_key_exists($instructor, $facultyNameCache)) {
+                $facultyStmt->execute([$instructor]);
+                $facultyNameCache[$instructor] = (int)$facultyStmt->fetchColumn();
+            }
+            $facultyId = $facultyNameCache[$instructor];
         }
         if (!$facultyId) {
             jsonResponse(['success' => false, 'message' => "Faculty '{$instructor}' has no user account in the database. No changes were made."], 400);
@@ -56,7 +69,7 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         if (strlen($end) === 5) $end .= ':00';
 
         $validTimes = isValidClassTime($start, $end);
-        if ($validTimes === false && $subCode !== '' && $secName !== '' && preg_match('/^\d\d:\d\d:\d\d$/', $start) && preg_match('/^\d\d:\d\d:\d\d$/', $end)
+        if ($validTimes === false && $subCode !== '' && $secName !== '' && preg_match('/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $start) && preg_match('/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $end)
             && ($start < SCHOOL_DAY_START || $end > SCHOOL_DAY_END)) {
             jsonResponse(['success' => false, 'message' => "{$secName} {$subCode} on {$day} runs " . clockLabel($start) . ' to ' . clockLabel($end) . ', outside the school day (' . clockLabel(SCHOOL_DAY_START) . ' to ' . clockLabel(SCHOOL_DAY_END) . "). Move it inside those hours first. No changes were made."], 400);
         }
@@ -452,7 +465,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $units = function (array $list) use ($subjectUnits, $termId): array {
         $load = [];
         foreach ($list as $r) {
-            $minutes = (strtotime($r[8]) - strtotime($r[7])) / 60;
+            $minutes = (strtotime("1970-01-01 {$r[8]}") - strtotime("1970-01-01 {$r[7]}")) / 60;
             [$subjectTotal, $subjectMinutes] = $subjectUnits[($r[0] ?: $termId) . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3])] ?? [null, null];
             $share = $subjectTotal !== null && $subjectMinutes > 0 ? $subjectTotal * $minutes / $subjectMinutes : $minutes / 60;
             $load[(int)$r[2]] = ($load[(int)$r[2]] ?? 0) + $share;
@@ -461,7 +474,9 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     };
     $newLoad = $units($rows);
     $oldLoad = $units($oldRows);
+    $thisLevel = termSchoolLevel($db, $termId);
     $otherLoad = [];
+    $sameLevelMax = [];
     $busiest = [];
     foreach ($concurrent as $otherId => $other) {
         $level = ($other['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
@@ -469,21 +484,24 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             $busiest[$level][$facultyId] = max($busiest[$level][$facultyId] ?? 0, $u);
         }
     }
-    foreach ($busiest as $loads) {
-        foreach ($loads as $facultyId => $u) $otherLoad[$facultyId] = ($otherLoad[$facultyId] ?? 0) + $u;
+    foreach ($busiest as $level => $loads) {
+        foreach ($loads as $facultyId => $u) {
+            if ($level === $thisLevel) $sameLevelMax[$facultyId] = $u;
+            else $otherLoad[$facultyId] = ($otherLoad[$facultyId] ?? 0) + $u;
+        }
     }
     $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load FROM users")->fetchAll();
     $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
         $limit = (int)$t['max_load'] ?: 30;
-        $total = ($newLoad[$id] ?? 0) + ($otherLoad[$id] ?? 0);
+        $total = max($newLoad[$id] ?? 0, $sameLevelMax[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
         if ($allowOverload) {
             $warnings[] = ['teacher' => $t['name'], 'assigned' => $total, 'limit' => $limit];
         } elseif ($newLoad[$id] > ($oldLoad[$id] ?? 0) + 0.001) {
             $loadUnits = round($total, 1);
-            $counting = ($otherLoad[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
+            $counting = ($otherLoad[$id] ?? 0) > 0 || ($sameLevelMax[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
             jsonResponse(['success' => false, 'message' => "{$t['name']} would teach {$loadUnits} units{$counting}, over their {$limit}-unit max load. No changes were made."], 409);
         }
     }
@@ -512,15 +530,22 @@ function cleanCertificate(PDO $db, array $input): array {
     requireValidText('Certificate name', $name);
     $areas = array_values(array_unique(array_filter(array_map(fn($a) => trim((string)$a), (array)($input['areas'] ?? [])))));
     if (!$areas) rejectInput('Choose at least one subject area for the certificate.');
-    foreach ($areas as $area) requireKnownDepartment($db, $area);
+    $knownDepts = array_flip($db->query("SELECT department_name FROM departments")->fetchAll(PDO::FETCH_COLUMN));
+    if ($knownDepts) {
+        foreach ($areas as $area) {
+            if (!isset($knownDepts[$area])) rejectInput("Department \"{$area}\" isn't in the list.");
+        }
+    }
     $subjects = array_values(array_unique(array_filter(array_map(fn($c) => strtoupper(trim((string)$c)), (array)($input['subjects'] ?? [])))));
     if ($subjects) {
-        $areaOf = $db->prepare("SELECT department FROM subject_catalog WHERE UPPER(subject_code) = ?");
+        $marks = implode(',', array_fill(0, count($subjects), '?'));
+        $areaStmt = $db->prepare("SELECT UPPER(subject_code) AS code, department FROM subject_catalog WHERE UPPER(subject_code) IN ($marks)");
+        $areaStmt->execute($subjects);
+        $catalogAreas = [];
+        foreach ($areaStmt->fetchAll() as $row) $catalogAreas[$row['code']] = $row['department'];
         foreach ($subjects as $code) {
-            $areaOf->execute([$code]);
-            $area = $areaOf->fetchColumn();
-            if ($area === false) rejectInput("{$code} is not in the Subject Catalog.");
-            if (!in_array($area, $areas, true)) rejectInput("{$code} is in {$area}, which this certificate doesn't cover. Tick that area or untick the subject.");
+            if (!isset($catalogAreas[$code])) rejectInput("{$code} is not in the Subject Catalog.");
+            if (!in_array($catalogAreas[$code], $areas, true)) rejectInput("{$code} is in {$catalogAreas[$code]}, which this certificate doesn't cover. Tick that area or untick the subject.");
         }
     }
     return [$name, $areas, $subjects];
@@ -565,8 +590,8 @@ function cleanSubjectItem($item): array {
     ];
 }
 
-function requireProgramFitsTerm(PDO $db, int $termId, string $program, int $year): void {
-    $isShs = termSchoolLevel($db, $termId) === 'shs';
+function requireProgramFitsLevel(string $level, string $program, int $year): void {
+    $isShs = $level === 'shs';
     $programs = $isShs ? SHS_STRANDS : TERTIARY_PROGRAMS;
     $years = $isShs ? [11, 12] : [1, 2, 3, 4];
     if (!in_array($program, $programs, true) || !in_array($year, $years, true)) {
@@ -577,6 +602,10 @@ function requireProgramFitsTerm(PDO $db, int $termId, string $program, int $year
     if (isset(PROGRAM_YEARS[$program]) && !in_array($year, PROGRAM_YEARS[$program], true)) {
         rejectInput("{$program} is a " . count(PROGRAM_YEARS[$program]) . '-year program, so choose Year 1 to ' . max(PROGRAM_YEARS[$program]) . '.');
     }
+}
+
+function requireProgramFitsTerm(PDO $db, int $termId, string $program, int $year): void {
+    requireProgramFitsLevel(termSchoolLevel($db, $termId), $program, $year);
 }
 
 function requireHomeRoomFits(PDO $db, string $homeRoom, int $students, string $who): void {

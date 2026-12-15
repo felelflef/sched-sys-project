@@ -9,8 +9,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 requireAnyRole(['admin', 'program-head']);
 requireCSRF();
 
-$apiKey = getenv('GEMINI_API_KEY') ?: '';
-if ($apiKey === '') {
+$apiKey = trim((string)(getenv('GEMINI_API_KEY') ?: ''));
+if ($apiKey === '' || $apiKey === 'your_gemini_api_key_here') {
     jsonResponse(['success' => false, 'code' => 'KEY_REQUIRED', 'message' => 'The AI service is not configured. Set GEMINI_API_KEY on the server.'], 503);
 }
 
@@ -32,13 +32,8 @@ requireFieldLengths(['Instructions' => [$instructions, 500]]);
 $db = getDB();
 
 $placeholders = implode(',', array_fill(0, count($sectionCodes), '?'));
-try {
-    $stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift, home_room FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
-    $stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
-} catch (\Throwable $e) {
-    $stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
-    $stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
-}
+$stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift, home_room FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
+$stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
 $sections = $stmt->fetchAll();
 if (!$sections) {
     jsonResponse(['success' => false, 'message' => 'None of those sections exist in this term.'], 400);

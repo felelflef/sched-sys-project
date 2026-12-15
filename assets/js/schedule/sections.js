@@ -159,9 +159,9 @@ async function submitAutoGenerateSections() {
 
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-  const resetCodes = targetProgs.flatMap(prog => targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).flatMap(yr =>
-    Array.from({ length: countPerGroup }, (_, i) => sectionCodeFor(prog, yr, i))));
-  const resetSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && resetCodes.includes(s.code));
+  const resetCodeSet = new Set(targetProgs.flatMap(prog => targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).flatMap(yr =>
+    Array.from({ length: countPerGroup }, (_, i) => sectionCodeFor(prog, yr, i).toUpperCase()))));
+  const resetSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && resetCodeSet.has(s.code.toUpperCase()));
   const tooSmall = MASTER_SCHEDULE_DATA.filter(c => {
     const sec = resetSections.find(s => s.code === c.section && (c.termId || s.termId) === s.termId);
     return sec && ROOMS.some(r => r.code === c.room && r.cap < studentsPerSec);
@@ -204,8 +204,9 @@ async function submitAutoGenerateSections() {
   });
 
   if (attachSubjs) {
+    const level = activeSchoolLevel();
     CURRICULUM_SUBJECTS.forEach(s => {
-      if (targetProgs.includes(s.program) && targetYears.includes(s.year)) {
+      if (s.termId === activeTerm.id && targetProgs.includes(s.program) && targetYears.includes(s.year) && yearsForProgram(s.program, level).includes(s.year)) {
         s.isIncluded = true;
       }
     });
@@ -403,6 +404,8 @@ async function deleteSectionItem(id) {
     ? `Its ${classCount} scheduled class${classCount === 1 ? '' : 'es'} will be deleted too. This can't be undone.`
     : 'This section will be removed from the term.';
   if (!(await askConfirm(warning, { title: 'Delete this section?', confirmLabel: 'Delete Section', danger: true }))) return;
+  if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+  const term = target ? SCHOOL_TERMS.find(t => t.id === target.termId) : null;
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !inSection(c));
   ACADEMIC_SECTIONS = ACADEMIC_SECTIONS.filter(s => s.id !== id);
   saveStateToStorage();
@@ -411,5 +414,5 @@ async function deleteSectionItem(id) {
   renderGrid();
   updateScheduleStats();
 
-  postScheduleAction({ action: 'delete_section', section_id: id });
+  postScheduleAction({ action: 'delete_section', section_id: id, expected_version: term ? term.scheduleVersion : undefined });
 }

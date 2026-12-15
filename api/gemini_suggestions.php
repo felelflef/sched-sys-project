@@ -13,9 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$apiKey = (defined('GEMINI_API_KEY') && GEMINI_API_KEY !== 'your_gemini_api_key_here') ? GEMINI_API_KEY : getenv('GEMINI_API_KEY');
-
-if (empty($apiKey)) {
+$apiKey = defined('GEMINI_API_KEY') ? trim((string)GEMINI_API_KEY) : trim((string)getenv('GEMINI_API_KEY'));
+if ($apiKey === '' || $apiKey === 'your_gemini_api_key_here') {
     jsonResponse([
         'success' => false,
         'code' => 'KEY_REQUIRED',
@@ -32,24 +31,26 @@ $roomsText = "";
 try {
     $db = getDB();
 
-    $stmtSched = $db->prepare("
-        SELECT c.room_name_number, s.day_of_week, s.start_time, s.end_time, s.subject_code, s.section_name, u.first_name, u.last_name 
-        FROM schedules s 
-        JOIN classrooms c ON s.room_id = c.room_id 
-        JOIN users u ON s.faculty_id = u.user_id
-        WHERE s.term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))
-        ORDER BY s.day_of_week, s.start_time
-    ");
-    $stmtSched->execute([(int)($input['term_id'] ?? 0)]);
-    $schedules = $stmtSched->fetchAll();
+    $termParam = (int)($input['term_id'] ?? 0);
     if (($_SESSION['role'] ?? '') === 'faculty') {
         $published = $db->prepare("SELECT schedule_json FROM schedule_publications
             WHERE term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))");
-        $published->execute([(int)($input['term_id'] ?? 0)]);
+        $published->execute([$termParam]);
         $schedules = array_map(function ($c) {
             [$first, $last] = array_pad(explode(' ', (string)($c['faculty_name'] ?? ''), 2), 2, '');
             return $c + ['first_name' => $first, 'last_name' => $last];
         }, json_decode((string)$published->fetchColumn(), true) ?: []);
+    } else {
+        $stmtSched = $db->prepare("
+            SELECT c.room_name_number, s.day_of_week, s.start_time, s.end_time, s.subject_code, s.section_name, u.first_name, u.last_name 
+            FROM schedules s 
+            JOIN classrooms c ON s.room_id = c.room_id 
+            JOIN users u ON s.faculty_id = u.user_id
+            WHERE s.term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))
+            ORDER BY s.day_of_week, s.start_time
+        ");
+        $stmtSched->execute([$termParam]);
+        $schedules = $stmtSched->fetchAll();
     }
 
     foreach ($schedules as $sched) {
@@ -107,6 +108,8 @@ $postData = [
     ]
 ];
 
+session_write_close();
+set_time_limit(120);
 [$response, $httpCode, $curlError] = requestGemini($postData, $apiKey, forSchedule: false);
 
 if ($curlError) {

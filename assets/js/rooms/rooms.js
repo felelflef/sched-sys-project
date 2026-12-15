@@ -25,7 +25,6 @@ function renderRoomTable() {
   }
 
   const countOf = type => ROOMS.filter(r => r.type === type).length;
-  const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
   setText('statTotalRooms', ROOMS.length);
   setText('statLectureRooms', countOf('Lecture'));
   setText('statComputerLabs', countOf('CompLab'));
@@ -34,18 +33,19 @@ function renderRoomTable() {
 
   const searchVal = (document.getElementById('roomSearchInput')?.value || '').trim().toLowerCase();
   const sortChoice = document.getElementById('roomSortSelect')?.value || 'az';
+  const rowsHtml = [];
   sortByChoice(ROOMS, sortChoice, r => r.dbId, r => r.code).forEach(room => {
-    const tr = document.createElement('tr');
     let typeBadge = 'badge-lecture';
     let typeLabel = 'Lecture Room';
 
-    if (room.type === 'CompLab' || room.code.startsWith('CL-')) {
+    if (room.type === 'CompLab' || room.type === 'Lab') {
       typeBadge = 'badge-lab';
-      typeLabel = 'Computer Lab';
-    } else if (room.type === 'Special' || room.code.includes('Lab')) {
+      typeLabel = room.type === 'CompLab' ? 'Computer Lab' : 'Laboratory';
+    } else if (room.type === 'Kitchen' || room.type === 'Bar' || room.type === 'Special') {
       typeBadge = 'badge-warning';
-      if (room.code === 'Kitchen Lab') typeLabel = 'Culinary Lab';
-      else if (room.code === 'Tourism Lab') typeLabel = 'Tourism Lab';
+      if (room.type === 'Kitchen' || room.code.toLowerCase().includes('kitchen')) typeLabel = 'Culinary Lab';
+      else if (room.type === 'Bar') typeLabel = 'Bar Lab';
+      else if (room.code.toLowerCase().includes('tourism')) typeLabel = 'Tourism Lab';
       else typeLabel = 'Special Facility';
     }
     if (searchVal && ![room.code, String(room.floor), typeLabel].some(text => text.toLowerCase().includes(searchVal))) return;
@@ -56,7 +56,7 @@ function renderRoomTable() {
          <button class="btn btn-danger btn-sm" onclick="promptDeleteRoom(${jsArg(room.code)})">Delete</button>`
       : `<button class="btn btn-outline btn-sm" onclick="viewRoomSchedule(${jsArg(room.code)})">View Schedule</button>`;
 
-    tr.innerHTML = `
+    rowsHtml.push(`<tr>
       <td style="font-weight:700;">${escapeHtml(room.code)}</td>
       <td>${escapeHtml(room.floor)}</td>
       <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
@@ -64,12 +64,11 @@ function renderRoomTable() {
       <td style="text-align:right;">
         ${actionButtons}
       </td>
-    `;
-    tbody.appendChild(tr);
+    </tr>`);
   });
-  if (!tbody.children.length) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
-  }
+  tbody.innerHTML = rowsHtml.length
+    ? rowsHtml.join('')
+    : '<tr><td colspan="5" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
 }
 
 function openRoomModal(room = null) {
@@ -97,7 +96,9 @@ window.openEditRoomModal = function(code) {
 
 window.closeRoomModal = () => closeModal('roomModal');
 
+let roomSubmitBusy = false;
 window.submitRoomForm = async function() {
+  if (roomSubmitBusy) return;
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save room changes.');
     closeRoomModal();
@@ -125,53 +126,61 @@ window.submitRoomForm = async function() {
     return;
   }
 
-  if (origCode) {
-    const room = ROOMS.find(r => r.code === origCode);
-    if (room) {
-      const updated = { ...room, code, floor, type, cap };
-      const home = ACADEMIC_SECTIONS.find(s => s.homeRoom === origCode && s.studentCount > cap);
-      if (cap < room.cap && home) {
-        alert(`${origCode} is the home room of ${home.code} (${home.studentCount} students). Choose a larger capacity or change the home room first.`);
-        return;
-      }
-      // A mixed subject's lecture must not become a lab just because its room changed.
-      const proposedRooms = ROOMS.map(r => r === room ? updated : r);
-      for (const c of MASTER_SCHEDULE_DATA) {
-        if (c.room !== origCode) continue;
-        const { sec, subj } = classSectionAndSubject(c);
-        if (!sec || !subj) continue;
-        const problem = roomFitProblem(updated, subj, sec, proposedRooms);
-        const changesPart = subjectPartMinutes(subj).lab > 0
-          && isLabRoomFor(room, sec.program) !== isLabRoomFor(updated, sec.program, proposedRooms);
-        if (problem || changesPart) {
-          alert((problem || 'This change would switch a class between lecture and lab.')
-            + ` Move ${c.section} ${c.subjectCode} before changing this room.`);
+  const submitBtn = document.getElementById('roomModalSubmitBtn');
+  roomSubmitBusy = true;
+  if (submitBtn) submitBtn.disabled = true;
+  try {
+    if (origCode) {
+      const room = ROOMS.find(r => r.code === origCode);
+      if (room) {
+        const updated = { ...room, code, floor, type, cap };
+        const home = ACADEMIC_SECTIONS.find(s => s.homeRoom === origCode && s.studentCount > cap);
+        if (cap < room.cap && home) {
+          alert(`${origCode} is the home room of ${home.code} (${home.studentCount} students). Choose a larger capacity or change the home room first.`);
           return;
         }
+        // A mixed subject's lecture must not become a lab just because its room changed.
+        const proposedRooms = ROOMS.map(r => r === room ? updated : r);
+        for (const c of MASTER_SCHEDULE_DATA) {
+          if (c.room !== origCode) continue;
+          const { sec, subj } = classSectionAndSubject(c);
+          if (!sec || !subj) continue;
+          const problem = roomFitProblem(updated, subj, sec, proposedRooms);
+          const changesPart = subjectPartMinutes(subj).lab > 0
+            && isLabRoomFor(room, sec.program) !== isLabRoomFor(updated, sec.program, proposedRooms);
+          if (problem || changesPart) {
+            alert((problem || 'This change would switch a class between lecture and lab.')
+              + ` Move ${c.section} ${c.subjectCode} before changing this room.`);
+            return;
+          }
+        }
+        if (!IS_STANDALONE && !(await saveRoomToServer('edit', updated))?.ok) return;
+        Object.assign(room, updated);
+        if (code !== origCode) {
+          MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === origCode) c.room = code; });
+          ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === origCode) s.homeRoom = code; });
+          if (viewerSelection.room === origCode) viewerSelection.room = code;
+        }
       }
-      if (!IS_STANDALONE && !(await saveRoomToServer('edit', updated))?.ok) return;
-      Object.assign(room, updated);
-      if (code !== origCode) {
-        MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === origCode) c.room = code; });
-        ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === origCode) s.homeRoom = code; });
-        if (viewerSelection.room === origCode) viewerSelection.room = code;
+    } else {
+      const room = { code, floor, type, cap };
+      if (!IS_STANDALONE) {
+        const res = await saveRoomToServer('add', room);
+        if (!res?.ok) return;
+        room.dbId = Number((await res.json()).room_id);
       }
+      ROOMS.push(room);
     }
-  } else {
-    const room = { code, floor, type, cap };
-    if (!IS_STANDALONE) {
-      const res = await saveRoomToServer('add', room);
-      if (!res?.ok) return;
-      room.dbId = Number((await res.json()).room_id);
-    }
-    ROOMS.push(room);
-  }
 
-  saveStateToStorage();
-  closeRoomModal();
-  renderRoomTable();
-  renderScheduleViewer();
-  renderGrid();
+    saveStateToStorage();
+    closeRoomModal();
+    renderRoomTable();
+    renderScheduleViewer();
+    renderGrid();
+  } finally {
+    roomSubmitBusy = false;
+    if (submitBtn) submitBtn.disabled = false;
+  }
 };
 
 window.promptDeleteRoom = function(code) {

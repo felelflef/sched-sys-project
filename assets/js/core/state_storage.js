@@ -65,7 +65,7 @@ function saveStateToStorage() {
     localStorage.setItem('sti_curriculum_subjects', JSON.stringify(CURRICULUM_SUBJECTS));
     localStorage.setItem('sti_academic_sections', JSON.stringify(ACADEMIC_SECTIONS));
     localStorage.setItem('sti_faculty_data', JSON.stringify(FACULTY));
-    if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA) && MASTER_SCHEDULE_DATA.length > 0) {
+    if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
       localStorage.setItem('sti_master_schedule_data', JSON.stringify(MASTER_SCHEDULE_DATA));
     }
   } catch (e) {

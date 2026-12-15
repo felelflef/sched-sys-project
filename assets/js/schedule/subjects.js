@@ -397,9 +397,11 @@ async function submitAddSubjectModal() {
   }
 
   let newSubjectTermId;
+  let savedIncluded = true;
   if (idVal) {
     const subj = CURRICULUM_SUBJECTS.find(s => s.id === parseInt(idVal, 10));
     if (subj) {
+      savedIncluded = subj.isIncluded !== false;
       subj.code = code;
       subj.name = name;
       subj.units = units;
@@ -435,26 +437,22 @@ async function submitAddSubjectModal() {
   closeAddSubjectModal();
   renderSubjectOfferingTable();
 
-  fetch('api/schedules.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'save_term_subject',
-      subject_id: idVal,
-      term_id: newSubjectTermId,
-      subject_code: code,
-      subject_name: name,
-      units,
-      lab_units: labUnits,
-      lecture_hours: lecHrs,
-      lab_hours: labHrs,
-      subject_type: type,
-      program,
-      year_level: year,
-      curriculum: '2024 Revised',
-      is_included: 1
-    })
-  }).catch(() => {});
+  postScheduleAction({
+    action: 'save_term_subject',
+    subject_id: idVal,
+    term_id: newSubjectTermId,
+    subject_code: code,
+    subject_name: name,
+    units,
+    lab_units: labUnits,
+    lecture_hours: lecHrs,
+    lab_hours: labHrs,
+    subject_type: type,
+    program,
+    year_level: year,
+    curriculum: '2024 Revised',
+    is_included: savedIncluded ? 1 : 0
+  });
 }
 
 async function deleteSubjectOffering(id) {
