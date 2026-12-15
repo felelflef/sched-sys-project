@@ -105,6 +105,11 @@ CREATE TABLE IF NOT EXISTS schedules (
     is_locked SMALLINT NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_schedules_term_day ON schedules (term_id, day_of_week);
+CREATE INDEX IF NOT EXISTS idx_schedules_faculty ON schedules (faculty_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_room ON schedules (room_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_term_section ON schedules (term_id, UPPER(section_name));
+CREATE INDEX IF NOT EXISTS idx_term_subjects_lookup ON term_subjects (term_id, program, year_level);
+CREATE INDEX IF NOT EXISTS idx_sections_term ON academic_sections (term_id, UPPER(section_code));
 
 CREATE TABLE IF NOT EXISTS schedule_snapshots (
     term_id INT PRIMARY KEY,
@@ -156,7 +161,7 @@ CREATE TABLE IF NOT EXISTS activity_log (
     category VARCHAR(20) NOT NULL,
     summary VARCHAR(500) NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_activity_time ON activity_log (created_at);
+CREATE INDEX IF NOT EXISTS idx_activity_cat_log ON activity_log (category, log_id DESC);
 
 -- Reusable subject lists (for example a 1st or 2nd semester), loaded into a term in Step 3
 CREATE TABLE IF NOT EXISTS subject_sets (

@@ -162,7 +162,10 @@ window.openAiDraftModal = function() {
   document.getElementById('aiDraftModal').style.display = 'flex';
 };
 
+let aiDraftRunToken = 0;
+
 window.closeAiDraftModal = function() {
+  aiDraftRunToken++;
   aiDraftResult = null;
   document.getElementById('aiDraftModal').style.display = 'none';
 };
@@ -174,6 +177,7 @@ function aiDraftShowError(message) {
 }
 
 async function aiDraftRequestBatch(body) {
+  if (!csrfToken && typeof refreshCsrfToken === 'function') await refreshCsrfToken();
   const res = await fetch('api/ai_schedule.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken || '' },
@@ -185,7 +189,15 @@ async function aiDraftRequestBatch(body) {
 }
 
 window.runAiDraft = async function() {
+  const runToken = ++aiDraftRunToken;
+  if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+  if (runToken !== aiDraftRunToken) return;
   const { activeTerm } = getActiveAcademicContext();
+  const dateProblem = typeof scheduleDateProblem === 'function' ? scheduleDateProblem(activeTerm) : null;
+  if (dateProblem) {
+    aiDraftShowError(dateProblem);
+    return;
+  }
   const expectedVersion = activeTerm.scheduleVersion;
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   if (sections.length === 0) {
@@ -238,7 +250,7 @@ window.runAiDraft = async function() {
     }
   }
 
-  if (document.getElementById('aiDraftModal').style.display === 'none') return;
+  if (runToken !== aiDraftRunToken || document.getElementById('aiDraftModal').style.display === 'none') return;
   if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) {
     aiDraftSetStage('aiDraftSetup');
     aiDraftShowError('The selected term changed. Create a new draft for the current term.');
@@ -254,7 +266,8 @@ window.runAiDraft = async function() {
   const proposedClasses = accepted.slice(locked.length);
   const complete = proposedClasses.filter(cls => {
     const section = sections.find(s => s.code === cls.section);
-    const subject = aiDraftSubjectsFor(section, activeTerm.id).find(s => s.code === cls.subjectCode);
+    const subject = aiDraftSubjectsFor(section, activeTerm.id).find(s => String(s.code).toUpperCase() === String(cls.subjectCode).toUpperCase());
+    if (!subject) return false;
     const part = classPart(cls, subject, section.program);
     return aiDraftPartHours(accepted, cls, subject, section) >= Math.min(subjectPartMinutes(subject)[part] / 60, 3);
   });
@@ -262,7 +275,16 @@ window.runAiDraft = async function() {
     rejected['Too few valid meetings for the subject, so it was rescheduled whole'] = proposedClasses.length - complete.length;
   }
 
-  const schedules = generateBestSchedules({ seed: locked, preferred: complete });
+  const savedUnassigned = UNASSIGNED_CLASSES;
+  const savedReport = LAST_GENERATE_REPORT;
+  let schedules, draftUnassigned;
+  try {
+    schedules = generateBestSchedules({ seed: locked, preferred: complete });
+    draftUnassigned = UNASSIGNED_CLASSES;
+  } finally {
+    UNASSIGNED_CLASSES = savedUnassigned;
+    LAST_GENERATE_REPORT = savedReport;
+  }
   const kept = schedules.filter(c => c.aiPlaced && !c.locked).length;
   if (complete.length > kept) rejected['Replaced by the regular generator to improve the timetable'] = complete.length - kept;
   aiDraftResult = { schedules, termId: activeTerm.id, expectedVersion };
@@ -275,7 +297,7 @@ window.runAiDraft = async function() {
     failedBatches,
     totalBatches: batches.length,
     warnings: aiDraftWarnings(schedules, sections, activeTerm.id),
-    unassigned: UNASSIGNED_CLASSES
+    unassigned: draftUnassigned
   });
   aiDraftSetStage('aiDraftPreview');
 };

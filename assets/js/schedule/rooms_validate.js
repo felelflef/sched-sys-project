@@ -85,7 +85,13 @@ function renderRoomPlan() {
   }
   const current = sections.find(s => s.code === roomPlanSelection[activeTerm.id]) || sections[0];
   roomPlanSelection[activeTerm.id] = current.code;
-  const loadText = f => `${formatUnits(facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id))} of ${facultyMaxUnits(f)} units`;
+  const teacherLoads = new Map();
+  const loadText = f => {
+    if (!teacherLoads.has(f.name)) {
+      teacherLoads.set(f.name, `${formatUnits(facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id))} of ${facultyMaxUnits(f)} units`);
+    }
+    return teacherLoads.get(f.name);
+  };
   box.innerHTML = roomPlanPickerHtml(sections, current) + [current].map(sec => {
     const rooms = ROOMS.filter(r => r.cap >= sec.studentCount).sort((a, b) => a.code.localeCompare(b.code));
     const sharing = code => sections.filter(o => o !== sec && o.homeRoom === code).map(o => o.code);
@@ -156,17 +162,21 @@ function evaluateResourceReadiness() {
   const lecRooms = ROOMS.filter(r => r.type === 'Lecture');
   const labRooms = ROOMS.filter(r => r.type === 'CompLab');
   const specialRooms = ROOMS.filter(r => r.type === 'Special');
-  const kitchenRooms = ROOMS.filter(r => (r.code && r.code.toLowerCase().includes('kitchen')) || (r.name && r.name.toLowerCase().includes('kitchen')));
-  const tourismRooms = ROOMS.filter(r => (r.code && r.code.toLowerCase().includes('tourism')) || (r.name && r.name.toLowerCase().includes('tourism')));
+  const kitchenRooms = ROOMS.filter(r => isLabRoomFor(r, KITCHEN_PROGRAMS[0]));
+  const tourismRooms = ROOMS.filter(r => isTourismLab(r));
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
+  const termLevel = termSchoolLevel(activeTerm.id);
 
   const includedSubjects = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.termId === activeTerm.id);
-  const compLabSubjects = includedSubjects.filter(s => s.type === 'lab' || (s.labHours && s.labHours > 0));
   const culinarySubjects = includedSubjects.filter(s => KITCHEN_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0);
   const tourismSubjects = includedSubjects.filter(s => TOURISM_LAB_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0);
+  const compLabSubjects = includedSubjects.filter(s =>
+    !KITCHEN_PROGRAMS.includes(s.program) && !TOURISM_LAB_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0
+  );
 
-  const totalMaxLoad = FACULTY.reduce((sum, f) => sum + facultyMaxUnits(f), 0);
+  const eligibleFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
+  const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) => sum + Math.max(0, facultyMaxUnits(f) - concurrentLoadUnits(f.name, activeTerm.id)), 0) * 10) / 10;
   const totalRequiredUnits = ACADEMIC_SECTIONS.filter(sec => sec.termId === activeTerm.id)
     .reduce((sum, sec) => sum + includedSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year))
       .reduce((units, s) => units + subjectLoadUnits(s, activeTerm.id), 0), 0);
@@ -202,31 +212,39 @@ function evaluateResourceReadiness() {
     });
   }
 
-  if (compLabSubjects.length > 0 && labRooms.length === 0) {
+  let labIssues = 0;
+  if ((compLabSubjects.length > 0 || (tourismSubjects.length > 0 && tourismRooms.length === 0)) && labRooms.length === 0) {
+    labIssues++;
+    const neededCount = compLabSubjects.length + (tourismRooms.length === 0 ? tourismSubjects.length : 0);
     checks.push({
       status: 'critical',
       title: 'Missing Room Type: Computer Laboratories',
-      desc: `Curriculum requires computer lab rooms for ${compLabSubjects.length} practical course(s), but NO computer labs exist in the room directory!`
+      desc: `Curriculum requires computer lab rooms for ${neededCount} practical course(s), but NO computer labs exist in the room directory!`
     });
-    criticalReasons.push(`Missing Computer Labs for ${compLabSubjects.length} practical courses.`);
-  } else if (culinarySubjects.length > 0 && kitchenRooms.length === 0) {
+    criticalReasons.push(`Missing Computer Labs for ${neededCount} practical courses.`);
+  }
+  if (culinarySubjects.length > 0 && kitchenRooms.length === 0) {
+    labIssues++;
     checks.push({
       status: 'critical',
       title: 'Missing Room Type: Commercial Kitchen Lab',
       desc: `HRS and HTCUA subjects need the culinary kitchen lab for ${culinarySubjects.length} course(s), but NO kitchen lab is registered!`
     });
     criticalReasons.push(`Missing Commercial Kitchen Lab for ${culinarySubjects.length} culinary courses.`);
-  } else if (tourismSubjects.length > 0 && tourismRooms.length === 0) {
+  }
+  if (tourismSubjects.length > 0 && tourismRooms.length === 0 && labRooms.length > 0) {
+    labIssues++;
     checks.push({
       status: 'warning',
       title: 'No Tourism Lab: Computer Labs Used',
       desc: `No Tourism Lab is registered, so the lab hours of ${tourismSubjects.length} BSTM or HTTO course(s) are held in the computer labs.`
     });
-  } else {
+  }
+  if (labIssues === 0) {
     checks.push({
       status: 'pass',
       title: 'Computer & Specialized Laboratories Ready',
-      desc: `${labRooms.length} Computer Labs (CL-101 to CL-104), Culinary Kitchen Lab, and Tourism Center fully operational.`
+      desc: `${labRooms.length} computer lab(s), ${kitchenRooms.length} kitchen lab(s), and ${tourismRooms.length} tourism lab(s) available.`
     });
   }
 
@@ -283,7 +301,7 @@ function evaluateResourceReadiness() {
     checks.push({
       status: 'pass',
       title: 'Semester Curriculum Offerings Validated',
-      desc: `${includedSubjects.length} subjects included for scheduling across all academic programs in ${escapeHtml(activeTerm.termName)} (${escapeHtml(activeSy.yearCode)}).`
+      desc: `${includedSubjects.length} subjects included for scheduling across all academic programs in ${activeTerm.termName} (${activeSy.yearCode}).`
     });
   }
 

@@ -82,6 +82,8 @@ window.openAddUserModal = function() {
   document.getElementById('newUserPassword').value = '';
   document.getElementById('newUserRole').value = 'faculty';
   document.getElementById('newUserLevel').value = 'tertiary';
+  const statusEl = document.getElementById('newUserStatus');
+  if (statusEl) statusEl.value = 'Full-time';
   updateNewUserRoleFields();
   const sendBox = document.getElementById('newUserSendEmail');
   const sendNote = document.getElementById('newUserSendEmailNote');
@@ -248,7 +250,7 @@ window.submitAddUser = async function() {
     }
   }
 
-  const status = document.getElementById('newUserStatus')?.value || 'Full-time';
+  const status = role === 'admin' ? 'Full-time' : (document.getElementById('newUserStatus')?.value || 'Full-time');
 
   USERS.push({
     name,
@@ -264,7 +266,7 @@ window.submitAddUser = async function() {
   VALID_USERS[email] = IS_STANDALONE ? { name, role, initials, password } : { name, role, initials };
 
   if (role === 'faculty' || role === 'program-head') {
-    if (!FACULTY.some(f => f.email.toLowerCase() === email.toLowerCase() || f.name.toLowerCase() === name.toLowerCase())) {
+    if (!FACULTY.some(f => f.email.toLowerCase() === email.toLowerCase())) {
       const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
       FACULTY.push({
         name,
@@ -551,13 +553,25 @@ window.confirmDeleteUser = function() {
   delete VALID_USERS[email.toLowerCase()];
 
   if (userName) {
-    FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== email.toLowerCase() && f.name !== userName);
+    FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== email.toLowerCase());
     if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
       MASTER_SCHEDULE_DATA.forEach(c => {
         if (c.instructor === userName) c.instructor = 'TBA';
       });
     }
   }
+  if (typeof ACADEMIC_SECTIONS !== 'undefined' && Array.isArray(ACADEMIC_SECTIONS)) {
+    const emailLower = email.toLowerCase();
+    ACADEMIC_SECTIONS.forEach(sec => {
+      if (sec.adviser && sec.adviser.toLowerCase() === emailLower) sec.adviser = '';
+      if (sec.subjectTeachers && typeof sec.subjectTeachers === 'object') {
+        Object.keys(sec.subjectTeachers).forEach(code => {
+          if (String(sec.subjectTeachers[code] || '').toLowerCase() === emailLower) delete sec.subjectTeachers[code];
+        });
+      }
+    });
+  }
+  if (typeof saveStateToStorage === 'function') saveStateToStorage();
 
   closeDeleteUserModal();
   renderUserTable();

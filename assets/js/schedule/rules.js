@@ -10,7 +10,7 @@ const SHIFT_WINDOWS = {
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
-const ROOM_WEEK_TARGET_HOURS = [48, 60];
+const ROOM_WEEK_TARGET_HOURS = [50, 50];
 
 function subjectWeeklyMinutes(subj) {
   const minutes = subjectPartMinutes(subj);
@@ -402,11 +402,14 @@ function checkFacultySubjectConflict(instructorName, subjectCode, sectionCode) {
 function findDoubleBooking(classItem) {
   const sMin = timeToMinutes(classItem.startTime);
   const eMin = timeToMinutes(classItem.endTime);
+  const fallbackTermId = getActiveAcademicContext().activeTerm?.id;
+  const itemTermId = classItem.termId || fallbackTermId;
 
   for (const other of MASTER_SCHEDULE_DATA) {
     if (other.id === classItem.id) continue;
     if (other.day !== classItem.day) continue;
-    if (other.termId && classItem.termId && other.termId !== classItem.termId) continue;
+    const otherTermId = other.termId || fallbackTermId;
+    if (otherTermId && itemTermId && otherTermId !== itemTermId) continue;
 
     const timesOverlap = sMin < timeToMinutes(other.endTime) && eMin > timeToMinutes(other.startTime);
     if (!timesOverlap) continue;

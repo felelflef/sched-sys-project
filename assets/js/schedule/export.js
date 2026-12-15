@@ -286,15 +286,13 @@ async function saveTimetableSheetPdf(card, label, classes, mode) {
 }
 
 function exportTimetablePDF() {
-  const menu = document.getElementById('exportDropdownMenu');
-  if (menu) menu.style.display = 'none';
+  closeExportMenu();
 
   saveTimetableSheetPdf(document.getElementById('sectionTimetableCard'), gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode], gridModeClasses(), gridMode);
 }
 
 async function exportTimetablePNG() {
-  const menu = document.getElementById('exportDropdownMenu');
-  if (menu) menu.style.display = 'none';
+  closeExportMenu();
 
   const card = document.getElementById('sectionTimetableCard');
   if (!card) {
@@ -315,8 +313,9 @@ async function exportTimetablePNG() {
       logging: false
     });
 
+    const label = (gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode]) || 'Schedule';
     const link = document.createElement('a');
-    link.download = `${currentSelectedSection}_Timetable.png`;
+    link.download = exportFileName(`${label} Timetable`, 'png');
     link.href = canvas.toDataURL('image/png');
     link.click();
   } catch (err) {
@@ -325,8 +324,7 @@ async function exportTimetablePNG() {
 }
 
 async function exportAllSectionsBatchPDF() {
-  const menu = document.getElementById('exportDropdownMenu');
-  if (menu) menu.style.display = 'none';
+  closeExportMenu();
   if (!pdfToolsReady()) {
     alert(PDF_TOOLS_MISSING);
     return;
@@ -341,10 +339,12 @@ async function exportAllSectionsBatchPDF() {
   }
 
   const card = document.getElementById('sectionTimetableCard');
+  const previousMode = gridMode;
   const previousSection = currentSelectedSection;
   pdfExportBusy = true;
   alert(`Preparing a PDF of ${sections.length} section timetables. It downloads when ready.`);
   try {
+    gridMode = 'section';
     const pdf = newTimetablePdf();
     for (let i = 0; i < sections.length; i++) {
       currentSelectedSection = sections[i].code;
@@ -355,6 +355,7 @@ async function exportAllSectionsBatchPDF() {
   } catch (e) {
     alert('Could not create the PDF. Please try again.');
   } finally {
+    gridMode = previousMode;
     currentSelectedSection = previousSection;
     renderGrid();
     pdfExportBusy = false;

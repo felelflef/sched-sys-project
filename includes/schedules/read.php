@@ -8,19 +8,28 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
         $sections = $db->query("SELECT * FROM academic_sections ORDER BY year_level ASC, section_code ASC")->fetchAll();
         $rooms = $db->query("SELECT room_id, room_name_number, room_type, capacity, floor_level, current_status FROM classrooms ORDER BY floor_level, room_name_number")->fetchAll();
         $faculty = $db->query("SELECT user_id, first_name, last_name, email, role, subject_role, employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned FROM users WHERE role IN ('faculty', 'program-head')")->fetchAll();
-        $schedules = $db->query("
+        $isFaculty = ($_SESSION['role'] ?? '') === 'faculty';
+        if ($isFaculty) {
+            $pubRows = $db->query("SELECT term_id, published_version, published_at, published_by, schedule_json FROM schedule_publications")->fetchAll();
+            $publications = array_map(fn($p) => [
+                'term_id' => $p['term_id'],
+                'published_version' => $p['published_version'],
+                'published_at' => $p['published_at'],
+                'published_by' => $p['published_by']
+            ], $pubRows);
+            $schedules = [];
+            foreach ($pubRows as $p) {
+                array_push($schedules, ...(json_decode((string)$p['schedule_json'], true) ?: []));
+            }
+        } else {
+            $schedules = $db->query("
                 SELECT s.*, c.room_name_number, CONCAT(u.first_name, ' ', u.last_name) AS faculty_name
                 FROM schedules s
                 JOIN classrooms c ON s.room_id = c.room_id
                 JOIN users u ON s.faculty_id = u.user_id
                 ORDER BY s.day_of_week, s.start_time
             ")->fetchAll();
-        $publications = $db->query("SELECT term_id, published_version, published_at, published_by FROM schedule_publications")->fetchAll();
-        if (($_SESSION['role'] ?? '') === 'faculty') {
-            $schedules = [];
-            foreach ($db->query("SELECT schedule_json FROM schedule_publications")->fetchAll(PDO::FETCH_COLUMN) as $json) {
-                array_push($schedules, ...(json_decode((string)$json, true) ?: []));
-            }
+            $publications = $db->query("SELECT term_id, published_version, published_at, published_by FROM schedule_publications")->fetchAll();
         }
         $initialized = isStatePublished($db);
         $catalog = $db->query("SELECT * FROM subject_catalog ORDER BY subject_code")->fetchAll();

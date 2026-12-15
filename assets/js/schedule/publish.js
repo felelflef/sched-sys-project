@@ -148,7 +148,9 @@ window.confirmPublish = async function() {
   alert(`${termLabelFor(review.termId)} timetable published.`);
 };
 
+let discardUnpublishedBusy = false;
 window.discardUnpublished = async function() {
+  if (discardUnpublishedBusy) return;
   const { activeTerm } = getActiveAcademicContext();
   const publication = termPublication(activeTerm.id);
   if (!publication) return;
@@ -156,14 +158,20 @@ window.discardUnpublished = async function() {
   const ok = await askConfirm(`Every change made to ${termLabelFor(activeTerm.id)} since it was published (${publishedAtLabel(publication)}) will be undone, so the timetable is back to what faculty see. Undo Last Generate can bring the changes back.`,
     { title: 'Discard the unpublished changes?', confirmLabel: 'Discard Changes', danger: true });
   if (!ok) return;
-  const res = await fetch('api/schedules.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'discard_unpublished', term_id: activeTerm.id, expected_version: activeTerm.scheduleVersion })
-  });
-  await loadServerState();
-  if (!res.ok) return;
-  const summary = document.getElementById('generateSummary');
-  if (summary) summary.hidden = true;
-  alert('The unpublished changes were discarded. The timetable is back to the published one.');
+  discardUnpublishedBusy = true;
+  try {
+    if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+    const res = await fetch('api/schedules.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'discard_unpublished', term_id: activeTerm.id, expected_version: activeTerm.scheduleVersion })
+    });
+    await loadServerState();
+    if (!res.ok) return;
+    const summary = document.getElementById('generateSummary');
+    if (summary) summary.hidden = true;
+    alert('The unpublished changes were discarded. The timetable is back to the published one.');
+  } finally {
+    discardUnpublishedBusy = false;
+  }
 };

@@ -1,7 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/api.php';
 require_once __DIR__ . '/../includes/mailer.php';
-requireLogin();
 $db = getDB();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -123,14 +122,10 @@ if ($action === 'add') {
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
     try {
-        $stmt = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$firstName, $lastName, $email, $passwordHash, $role, $subjectRole, $sendEmail ? 'true' : 'false']);
-        $userId = $db->lastInsertId();
         $teachingLevel = in_array($input['teaching_level'] ?? '', TEACHING_LEVELS, true) ? $input['teaching_level'] : 'tertiary';
-        try {
-            $db->prepare("UPDATE users SET teaching_level = ? WHERE email = ?")->execute([$teachingLevel, $email]);
-        } catch (\Throwable $e) {
-        }
+        $stmt = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, must_change_password, teaching_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$firstName, $lastName, $email, $passwordHash, $role, $subjectRole, $sendEmail ? 'true' : 'false', $teachingLevel]);
+        $userId = $db->lastInsertId();
 
         $response = ['success' => true, 'message' => 'User created successfully', 'user_id' => $userId];
         if ($sendEmail) {
@@ -192,34 +187,38 @@ if ($action === 'add') {
         $email = (string)$lookup->fetchColumn();
     }
 
-    if (strcasecmp($email, 'admin@sti.edu') === 0 || ($current && strcasecmp($email, $current['email']) === 0)) {
-        jsonResponse(['success' => false, 'message' => 'Cannot delete the primary administrator account'], 400);
-    }
-
-    if ($userId > 0 && $current && $userId === (int)$current['user_id']) {
+    if ($current && (($userId > 0 && $userId === (int)$current['user_id']) || ($email !== '' && strcasecmp($email, $current['email']) === 0))) {
         jsonResponse(['success' => false, 'message' => 'Cannot delete your own account'], 400);
     }
 
-    $classCheck = $db->prepare("SELECT COUNT(*) FROM schedules s JOIN users u ON s.faculty_id = u.user_id WHERE u.email = ?");
-    $classCheck->execute([$email]);
-    $classCount = (int)$classCheck->fetchColumn();
-    if ($classCount > 0) {
-        jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign or Add Faculty)."], 409);
+    if (strcasecmp($email, 'admin@sti.edu') === 0) {
+        jsonResponse(['success' => false, 'message' => 'Cannot delete the primary administrator account'], 400);
     }
-    if ($email !== '') {
-        $pubCheck = $db->prepare("SELECT COUNT(*) FROM schedule_publications p
-            CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb) AS m(faculty_id int)
-            JOIN users u ON u.user_id = m.faculty_id WHERE u.email = ?");
-        $pubCheck->execute([$email]);
-        if ((int)$pubCheck->fetchColumn() > 0) {
-            jsonResponse(['success' => false, 'message' => 'This user is still in a published timetable. Publish the updated timetable before removing this account.'], 409);
-        }
+
+    if ($email === '' && $userId <= 0) {
+        jsonResponse(['success' => false, 'message' => 'User ID or Email is required'], 400);
     }
 
     try {
-        if (!empty($email)) {
-            $db->beginTransaction();
-            $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE adviser = ?")->execute([$email]);
+        $db->beginTransaction();
+        $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
+        if ($email !== '') {
+            $classCheck = $db->prepare("SELECT COUNT(*) FROM schedules s JOIN users u ON s.faculty_id = u.user_id WHERE u.email = ?");
+            $classCheck->execute([$email]);
+            $classCount = (int)$classCheck->fetchColumn();
+            if ($classCount > 0) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign or Add Faculty)."], 409);
+            }
+            $pubCheck = $db->prepare("SELECT COUNT(*) FROM schedule_publications p
+                CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb) AS m(faculty_id int)
+                JOIN users u ON u.user_id = m.faculty_id WHERE u.email = ?");
+            $pubCheck->execute([$email]);
+            if ((int)$pubCheck->fetchColumn() > 0) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'message' => 'This user is still in a published timetable. Publish the updated timetable before removing this account.'], 409);
+            }
+            $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE LOWER(adviser) = LOWER(?)")->execute([$email]);
             $updatePlan = $db->prepare("UPDATE academic_sections SET subject_teachers = ? WHERE section_id = ?");
             foreach ($db->query("SELECT section_id, subject_teachers FROM academic_sections WHERE subject_teachers IS NOT NULL")->fetchAll() as $section) {
                 $plan = json_decode((string)$section['subject_teachers'], true) ?: [];
@@ -228,14 +227,11 @@ if ($action === 'add') {
             }
             $stmt = $db->prepare("DELETE FROM users WHERE email = ?");
             $stmt->execute([$email]);
-            $db->commit();
-        } elseif ($userId > 0) {
-            $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE adviser = (SELECT email FROM users WHERE user_id = ?)")->execute([$userId]);
+        } else {
             $stmt = $db->prepare("DELETE FROM users WHERE user_id = ?");
             $stmt->execute([$userId]);
-        } else {
-            jsonResponse(['success' => false, 'message' => 'User ID or Email is required'], 400);
         }
+        $db->commit();
 
         jsonResponse(['success' => true, 'message' => 'Account removed successfully']);
     } catch (PDOException $e) {

@@ -122,10 +122,13 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             if (!empty($in['remove_profile'])) return ['Resources', 'Removed the faculty profile of ' . activityPerson($db, $text('email'))];
             return ['Resources', 'Updated the FCC certificates of ' . activityPerson($db, $text('email')) . ' (' . activityCount(count((array)($in['cert_ids'] ?? [])), 'certificate') . ')'];
         case 'schedules:save_faculty_availability':
-            return ['Resources', 'Updated the status, availability and max load of ' . activityPerson($db, $text('email')) . " ({$text('status')}, " . (isset($in['min_load']) ? (int)$in['min_load'] . '–' : '') . (int)($in['max_load'] ?? 0) . ' units' . (!empty($in['seasoned']) ? ', seasoned' : '') . ')'];
+            $hasMin = isset($in['min_load']) && $in['min_load'] !== '' && $in['min_load'] !== null;
+            return ['Resources', 'Updated the status, availability and max load of ' . activityPerson($db, $text('email')) . " ({$text('status')}, " . ($hasMin ? (int)$in['min_load'] . '–' : '') . (int)($in['max_load'] ?? 0) . ' units' . (!empty($in['seasoned']) ? ', seasoned' : '') . ')'];
         case 'schedules:save_catalog_subject':
             $code = strtoupper($text('subject_code'));
-            $exists = activityLookup($db, "SELECT subject_code FROM subject_catalog WHERE subject_code = ?", [$code]) !== '';
+            $orig = strtoupper($text('original_code'));
+            $exists = ($orig !== '' && activityLookup($db, "SELECT subject_code FROM subject_catalog WHERE subject_code = ?", [$orig]) !== '')
+                || activityLookup($db, "SELECT subject_code FROM subject_catalog WHERE subject_code = ?", [$code]) !== '';
             return ['Resources', ($exists ? 'Updated' : 'Added') . " subject {$code} – {$text('subject_title')} " . ($exists ? 'in' : 'to') . ' the Subject Catalog'];
         case 'schedules:save_certificate':
             $chosenSubjects = count((array)($in['subjects'] ?? []));

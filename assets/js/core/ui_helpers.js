@@ -81,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (previous && previous.isConnected && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
       }
     });
-  }).observe(document.body, { attributes: true, attributeFilter: ['style', 'class'], subtree: true });
+  }).observe(document.body, { attributes: true, attributeFilter: ['style', 'class'], subtree: false });
 });
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -136,6 +136,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function nameInitials(name) {
   return name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'ST';
+}
+
+function setText(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = value;
+}
+
+function localDateKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function fillDepartmentSelect(select, selected, firstOption = '') {

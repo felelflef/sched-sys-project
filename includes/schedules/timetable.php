@@ -18,7 +18,8 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
         if (!empty($input['strict'])) {
             foreach ($rows as $i => $a) {
                 foreach (array_slice($rows, $i + 1) as $b) {
-                    if ($a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7] && ($a[1] === $b[1] || $a[2] === $b[2] || $a[5] === $b[5])) {
+                    if ($a[6] === $b[6] && $a[7] < $b[8] && $a[8] > $b[7] && ($a[1] === $b[1] || $a[2] === $b[2] || strcasecmp($a[5], $b[5]) === 0)) {
+                        $db->rollBack();
                         jsonResponse(['success' => false, 'message' => "This draft has a clash on {$a[6]} at {$a[7]}. No changes were made."], 409);
                     }
                 }
@@ -122,6 +123,7 @@ if ($action === 'publish_schedule') {
     $emailErrors = [];
     require_once __DIR__ . '/../mailer.php';
     if (!empty($input['notify']) && $changed && mailConfigured()) {
+        set_time_limit(120);
         $marks = implode(',', array_fill(0, count($changed), '?'));
         $people = $db->prepare("SELECT user_id, first_name, last_name, email FROM users WHERE user_id IN ({$marks})");
         $people->execute(array_keys($changed));

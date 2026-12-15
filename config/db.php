@@ -120,7 +120,6 @@ function getDB(): PDO {
                 }
             } catch (\Throwable $stampErr) {
             }
-            $GLOBALS['schema_stamps'] = $stamps;
 
             if (($stamps['schema_core'] ?? '') !== SCHEMA_VERSION) {
                 try {

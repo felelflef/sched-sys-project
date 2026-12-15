@@ -120,9 +120,22 @@ function renderSubjectSetItems() {
   renderSubjectSetPicker();
 }
 
+function syncSubjectSetYears() {
+  const progEl = document.getElementById('subjectSetProgram');
+  const yearEl = document.getElementById('subjectSetYear');
+  if (!progEl || !yearEl) return;
+  const program = progEl.value;
+  const level = LEVEL_PROGRAMS.shs.includes(program) ? 'shs' : 'tertiary';
+  const validYears = yearsForProgram(program, level);
+  const current = parseInt(yearEl.value, 10);
+  yearEl.innerHTML = validYears.map(y => `<option value="${y}">${yearLevelLabel(y)}</option>`).join('');
+  yearEl.value = String(validYears.includes(current) ? current : validYears[0]);
+}
+
 function renderSubjectSetPicker() {
   const picker = document.getElementById('subjectSetPicker');
   if (!picker) return;
+  syncSubjectSetYears();
   const program = document.getElementById('subjectSetProgram').value;
   const year = parseInt(document.getElementById('subjectSetYear').value, 10) || 1;
   const inSet = new Set(subjectSetDraft.items.map(subjectSetKey));
@@ -293,7 +306,7 @@ function closeLoadSubjectSetModal() { closeModal('loadSubjectSetModal'); }
 
 function loadSubjectSetFits(termId) {
   const level = termSchoolLevel(termId);
-  return item => LEVEL_PROGRAMS[level].includes(item.program) && LEVEL_YEARS[level].includes(Number(item.year));
+  return item => LEVEL_PROGRAMS[level].includes(item.program) && yearsForProgram(item.program, level).includes(Number(item.year));
 }
 
 function selectedLoadSubjectSets() {

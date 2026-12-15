@@ -98,6 +98,8 @@ function renderActivityTable() {
   if (more) more.style.display = activityHasMore ? 'inline-flex' : 'none';
 }
 
+let activityReqSeq = 0;
+
 async function loadActivityLog(reset = true) {
   const body = document.getElementById('activityTableBody');
   if (!body) return;
@@ -105,7 +107,8 @@ async function loadActivityLog(reset = true) {
     body.innerHTML = activityMessageRow('The activity log is kept by the server, so it is not available in the offline demo.');
     return;
   }
-  if (activityLoading) return;
+  if (!reset && activityLoading) return;
+  const reqSeq = ++activityReqSeq;
   activityLoading = true;
   if (reset) {
     activityRows = [];
@@ -122,6 +125,7 @@ async function loadActivityLog(reset = true) {
   try {
     const res = await fetch(`api/activity.php?${params}`, { headers: { Accept: 'application/json' } });
     const data = await res.json().catch(() => ({}));
+    if (reqSeq !== activityReqSeq) return;
     if (!res.ok || !data.success) throw new Error(data.message || 'The activity log could not be loaded.');
     const serverNow = Date.parse(res.headers.get('Date') || '');
     if (!Number.isNaN(serverNow)) activityClockOffset = serverNow - Date.now();
@@ -129,9 +133,14 @@ async function loadActivityLog(reset = true) {
     activityHasMore = (data.data || []).length === ACTIVITY_PAGE_SIZE;
     renderActivityTable();
   } catch (e) {
-    body.innerHTML = activityMessageRow('Could not load the activity log. Check your connection, then choose Refresh.');
+    if (reqSeq !== activityReqSeq) return;
+    if (reset) {
+      body.innerHTML = activityMessageRow('Could not load the activity log. Check your connection, then choose Refresh.');
+    } else {
+      alert('Could not load older changes. Check your connection and try again.');
+    }
   } finally {
-    activityLoading = false;
+    if (reqSeq === activityReqSeq) activityLoading = false;
   }
 }
 

@@ -16,9 +16,8 @@
         </ul>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="downloadCatalogImportTemplate()">Download Template</button>
-          <label class="btn btn-primary" style="cursor:pointer; margin:0;">Choose File
-            <input type="file" id="catalogImportFile" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleCatalogImportFile(this)" />
-          </label>
+          <button type="button" class="btn btn-primary" onclick="document.getElementById('catalogImportFile').click()">Choose File</button>
+          <input type="file" id="catalogImportFile" accept=".xlsx,.xls,.csv" hidden onchange="handleCatalogImportFile(this)" />
           <span id="catalogImportFileLabel" class="text-hint"></span>
         </div>
       </div>

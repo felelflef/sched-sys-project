@@ -43,16 +43,39 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     $keepHours = $current !== null && $status === 'Part-time' && $current['employment_status'] === 'Part-time'
         && $text('available_days') === '' && $text('available_from') === '' && $text('available_to') === '';
 
+    $dayMap = [
+        'mon' => 'Mon', 'monday' => 'Mon',
+        'tue' => 'Tue', 'tues' => 'Tue', 'tuesday' => 'Tue',
+        'wed' => 'Wed', 'weds' => 'Wed', 'wednesday' => 'Wed',
+        'thu' => 'Thu', 'thur' => 'Thu', 'thurs' => 'Thu', 'thursday' => 'Thu',
+        'fri' => 'Fri', 'friday' => 'Fri',
+        'sat' => 'Sat', 'saturday' => 'Sat',
+    ];
+    $dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     $days = [];
     foreach (preg_split('/[\s,;\/]+/', $text('available_days'), -1, PREG_SPLIT_NO_EMPTY) as $token) {
-        $short = ucfirst(strtolower(substr($token, 0, 3)));
-        if (in_array($short, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], true)) {
+        if (preg_match('/^([a-z]+)[-\x{2013}\x{2014}]([a-z]+)$/iu', $token, $rm)) {
+            $fromDay = $dayMap[strtolower($rm[1])] ?? null;
+            $toDay = $dayMap[strtolower($rm[2])] ?? null;
+            $fromIdx = $fromDay !== null ? array_search($fromDay, $dayOrder, true) : false;
+            $toIdx = $toDay !== null ? array_search($toDay, $dayOrder, true) : false;
+            if ($fromIdx !== false && $toIdx !== false && $fromIdx <= $toIdx) {
+                for ($d = $fromIdx; $d <= $toIdx; $d++) {
+                    if (!in_array($dayOrder[$d], $days, true)) $days[] = $dayOrder[$d];
+                }
+            } else {
+                $errors[] = "\"{$token}\" isn't a valid school day range (Mon to Sat)";
+            }
+            continue;
+        }
+        $short = $dayMap[strtolower($token)] ?? null;
+        if ($short !== null) {
             if (!in_array($short, $days, true)) $days[] = $short;
         } else {
             $errors[] = "\"{$token}\" isn't a school day (Mon to Sat)";
         }
     }
-    $days = array_values(array_intersect(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], $days));
+    $days = array_values(array_intersect($dayOrder, $days));
     $toTime = function (string $value): ?string {
         if (!preg_match('/^(\d{1,2})(?::?(\d{2}))?\s*([ap]\.?m\.?)?$/i', trim($value), $m)) return null;
         $h = (int)$m[1];
@@ -171,7 +194,8 @@ function importUpdateProblem(PDO $db, array $current, array $v): ?string {
     $then = 'Reassign those classes first (Master Schedule > More > Reassign or Add Faculty), or leave this change out of the file.';
     $availability = $v['employment_status'] === 'Part-time' && $v['available_days'] !== '' && $v['available_shifts'] !== ''
         ? ['days' => explode(',', $v['available_days']), 'shifts' => explode(',', $v['available_shifts'])] : null;
-    $problem = teacherChangeProblem($db, $userId, $availability, (string)$v['teaching_level'], (int)$v['max_load']);
+    $checkMaxLoad = (int)$v['max_load'] < (int)$current['max_load'] ? (int)$v['max_load'] : null;
+    $problem = teacherChangeProblem($db, $userId, $availability, (string)$v['teaching_level'], $checkMaxLoad);
     if ($problem !== null) return "{$problem} {$then}";
     if ($v['cert_ids'] !== $current['cert_ids']) {
         $lost = array_filter(classesLosingQualification($db, ['userCerts' => [$userId => $v['cert_ids']]]), fn($r) => (int)$r['faculty_id'] === $userId);

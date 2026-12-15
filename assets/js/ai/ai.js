@@ -7,40 +7,30 @@ async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   const resultsContainer = document.getElementById('aiResultsContainer');
   const loadingIndicator = document.getElementById('aiLoadingIndicator');
   const querySummary = document.getElementById('aiQuerySummary');
-  const actionBtns = document.querySelectorAll('.ai-action-btn');
   const askBtn = document.getElementById('aiAskBtn');
   const questionInput = document.getElementById('aiQuestionInput');
 
-  const actionLabels = {
-    'full_audit': 'Comprehensive Space & Schedule Optimization Audit',
-    'underutilized': 'Classroom Underutilization & Vacancy Analysis',
-    'peak_hours': 'Peak Congestion & Bottleneck Analysis',
-    'conflicts': 'Schedule Conflicts & Room Collision Audit',
-    'custom_query': customQuestion ? `Inquiry: "${customQuestion}"` : 'Custom Schedule Inquiry'
-  };
-
   isAiLoading = true;
-  actionBtns.forEach(btn => btn.disabled = true);
   if (askBtn) askBtn.disabled = true;
 
   if (resultsCard) resultsCard.style.display = 'block';
   if (loadingIndicator) loadingIndicator.style.display = 'flex';
   if (resultsContainer) resultsContainer.style.display = 'none';
-  if (querySummary) querySummary.textContent = actionLabels[action] || 'Schedule Analysis';
+  if (querySummary) querySummary.textContent = customQuestion ? `Inquiry: "${customQuestion}"` : 'Schedule Analysis';
 
   try {
-        let outputText = '';
+    let outputText = '';
     if (!csrfToken) await refreshCsrfToken();
     const res = await fetch('api/gemini_suggestions.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-Token': csrfToken || '' },
       body: JSON.stringify({ action, question: customQuestion, term_id: getActiveAcademicContext().activeTerm.id })
     });
-    const backendData = await res.json();
-    if (backendData.success && backendData.data) {
+    const backendData = await res.json().catch(() => null);
+    if (res.ok && backendData && backendData.success && backendData.data) {
       outputText = backendData.data;
     } else {
-      throw new Error(backendData.error || backendData.message || 'AI scheduling service returned an error.');
+      throw new Error((backendData && (backendData.error || backendData.message)) || `AI scheduling service returned HTTP ${res.status}.`);
     }
 
     renderAiMarkdown(outputText || 'No insights returned.');
@@ -56,7 +46,6 @@ async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
     }
   } finally {
     isAiLoading = false;
-    actionBtns.forEach(btn => btn.disabled = false);
     if (askBtn) askBtn.disabled = false;
     if (loadingIndicator) loadingIndicator.style.display = 'none';
     if (resultsContainer) resultsContainer.style.display = 'block';
@@ -80,6 +69,11 @@ function renderAiMarkdown(text) {
     }
   }
 
+  const formatInline = text => text
+    .replace(/\*\*(.*?)\*\*/g, '<strong style="color:var(--text-primary); font-weight:700;">$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/`([^`]+)`/g, '<code style="background:#F1F3F9; padding:2px 6px; border-radius:4px; font-size:0.857rem; font-family:monospace;">$1</code>');
+
   for (let line of rawLines) {
     let trimmed = line.trim();
 
@@ -90,25 +84,21 @@ function renderAiMarkdown(text) {
 
     trimmed = escapeHtml(trimmed);
 
-    trimmed = trimmed.replace(/\*\*(.*?)\*\*/g, '<strong style="color:var(--text-primary); font-weight:700;">$1</strong>');
-    trimmed = trimmed.replace(/\*(.*?)\*/g, '<em>$1</em>');
-    trimmed = trimmed.replace(/`([^`]+)`/g, '<code style="background:#F1F3F9; padding:2px 6px; border-radius:4px; font-size:0.857rem; font-family:monospace;">$1</code>');
-
     if (/^###\s+/.test(trimmed)) {
       closeList();
-      const content = trimmed.replace(/^###\s+/, '');
+      const content = formatInline(trimmed.replace(/^###\s+/, ''));
       output.push(`<h4 style="margin:16px 0 8px; color:var(--text-primary); font-size:1.071rem; font-weight:700;">${content}</h4>`);
       continue;
     }
     if (/^##\s+/.test(trimmed)) {
       closeList();
-      const content = trimmed.replace(/^##\s+/, '');
+      const content = formatInline(trimmed.replace(/^##\s+/, ''));
       output.push(`<h3 style="margin:20px 0 10px; color:var(--accent-primary); font-size:1.143rem; font-weight:800; border-bottom:1px solid var(--border-subtle); padding-bottom:6px;">${content}</h3>`);
       continue;
     }
     if (/^#\s+/.test(trimmed)) {
       closeList();
-      const content = trimmed.replace(/^#\s+/, '');
+      const content = formatInline(trimmed.replace(/^#\s+/, ''));
       output.push(`<h3 style="margin:20px 0 10px; color:var(--accent-primary); font-size:1.214rem; font-weight:800;">${content}</h3>`);
       continue;
     }
@@ -121,7 +111,7 @@ function renderAiMarkdown(text) {
         inList = true;
         listType = 'ul';
       }
-      output.push(`<li style="margin-bottom:6px; line-height:1.55; font-size:0.964rem;">${bulletMatch[1]}</li>`);
+      output.push(`<li style="margin-bottom:6px; line-height:1.55; font-size:0.964rem;">${formatInline(bulletMatch[1])}</li>`);
       continue;
     }
 
@@ -133,12 +123,12 @@ function renderAiMarkdown(text) {
         inList = true;
         listType = 'ol';
       }
-      output.push(`<li style="margin-bottom:6px; line-height:1.55; font-size:0.964rem;"><strong style="color:var(--text-primary);">${numMatch[1]}.</strong> ${numMatch[2]}</li>`);
+      output.push(`<li style="margin-bottom:6px; line-height:1.55; font-size:0.964rem;">${formatInline(numMatch[2])}</li>`);
       continue;
     }
 
     closeList();
-    output.push(`<p style="margin:8px 0; line-height:1.6; color:var(--text-secondary); font-size:0.964rem;">${trimmed}</p>`);
+    output.push(`<p style="margin:8px 0; line-height:1.6; color:var(--text-secondary); font-size:0.964rem;">${formatInline(trimmed)}</p>`);
   }
 
   closeList();

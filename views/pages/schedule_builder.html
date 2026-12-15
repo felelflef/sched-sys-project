@@ -142,7 +142,7 @@
             Auto-load subjects offered for the semester. Toggle inclusion or add custom course offerings.
           </div>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="toggleAllSubjectInclusion(true)">Include All</button>
           <button class="btn btn-outline" onclick="toggleAllSubjectInclusion(false)">Exclude All</button>
           <button class="btn btn-outline" onclick="openLoadSubjectSetModal()">Load Saved Subjects</button>
@@ -243,7 +243,7 @@
         </div>
       </div>
 
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
           <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
             <span>Classroom Inventory & Capacity</span>
@@ -312,7 +312,7 @@
             Configure academic sections for the semester.
           </div>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="openAutoGenerateSectionsModal()">Create Several Sections</button>
           <button class="btn btn-primary" onclick="openAddSectionModal()">+ Add Section</button>
         </div>

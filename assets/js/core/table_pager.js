@@ -1,6 +1,6 @@
 const PAGER_AREAS = ['#page-users', '#page-faculty', '#page-subjects', '#page-rooms', '#page-activity', '#page-reports',
   '#stepPanel-3', '#stepPanel-4', '#stepPanel-5', '#stepPanel-6'];
-const PAGER_LISTS = 'table.data-table > tbody, table.lifecycle-table > tbody, .util-rows, #roomPlanList';
+const PAGER_LISTS = 'table.data-table > tbody, table.lifecycle-table > tbody, .util-rows';
 const PAGER_SIZES = [10, 25, 50, 0];
 let pagerSize = PAGER_SIZES[0];
 try {
@@ -70,7 +70,11 @@ function pageList(list) {
         ${PAGER_SIZES.map(n => `<option value="${n}" ${n === pagerSize ? 'selected' : ''}>${n || 'All'}</option>`).join('')}
       </select>
     </label>`;
-  if (bar.innerHTML !== html) bar.innerHTML = html;
+  const sig = `${from}-${to}/${items.length}|${state.page}/${pages}|${pagerSize}`;
+  if (bar.dataset.pagerSig !== sig) {
+    bar.dataset.pagerSig = sig;
+    bar.innerHTML = html;
+  }
 }
 
 function refreshPagers() {

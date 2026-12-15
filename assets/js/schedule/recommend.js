@@ -77,7 +77,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
         const score = (late ? 1000 : 0) + (after > maxRoomHours ? 300 : 0) + (before === 0 ? 150 : Math.max(0, maxRoomHours - after))
           - (sectionRooms.has(room.code) ? 30 : 0) - (teacher.name === preferTeacher ? 50 : 0) + start / 1000;
         options.push({ days, start, meetings, room: room.code, teacher: teacher.name, before, after, late, score,
-          reachesTarget: after >= minRoomHours && after <= maxRoomHours });
+          reachesTarget: after >= minRoomHours - 0.001 && after <= maxRoomHours + 0.001 });
       }
     }
   }
@@ -197,7 +197,7 @@ function findRoomMergeSuggestions() {
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const minutes = { ...roomMinutes };
   const taken = new Map();
-  const under = Object.keys(minutes).filter(r => minutes[r] / 60 < minRoomHours).sort((a, b) => minutes[a] - minutes[b]);
+  const under = Object.keys(minutes).filter(r => minutes[r] / 60 < minRoomHours - 0.001).sort((a, b) => minutes[a] - minutes[b]);
   const suggestions = [];
   under.forEach(from => {
     const fromClasses = termClasses.filter(c => c.room === from);
@@ -213,7 +213,7 @@ function findRoomMergeSuggestions() {
       const end = timeToMinutes(c.endTime);
       const to = ROOMS.filter(r => r.code !== from && (planned[r.code] || 0) > 0 && !under.includes(r.code)
           && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program) : r.type === 'Lecture')
-          && (planned[r.code] + end - start) / 60 <= maxRoomHours
+          && (planned[r.code] + end - start) / 60 <= maxRoomHours + 0.001
           && isFree('room', c.day, r.code, start, end) && !(plannedTaken.get(`${r.code}|${c.day}`) || []).some(([s, e]) => start < e && end > s))
         .sort((a, b) => (planned[b.code] || 0) - (planned[a.code] || 0))[0];
       if (!to) return;

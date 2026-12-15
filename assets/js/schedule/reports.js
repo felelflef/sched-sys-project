@@ -105,9 +105,10 @@ function renderUtilizationCard() {
   const available = shown.length * ROOM_WEEKLY_HOURS;
   const overall = available ? occupied / available * 100 : 0;
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
+  const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
   const inUse = rooms.filter(r => r.hours > 0);
-  const inTarget = inUse.filter(r => r.hours >= minRoomHours && r.hours <= maxRoomHours).length;
-  const belowTarget = inUse.filter(r => r.hours < minRoomHours).length;
+  const inTarget = inUse.filter(r => r.hours >= minRoomHours - 0.001 && r.hours <= maxRoomHours + 0.001).length;
+  const belowTarget = inUse.filter(r => r.hours < minRoomHours - 0.001).length;
   const pct = p => `${Math.round(p)}%`;
   const hrs = h => h.toLocaleString('en-US', { maximumFractionDigits: 1 });
   const barWidth = p => `${Math.min(100, Math.max(0, p)).toFixed(1)}%`;
@@ -148,7 +149,7 @@ function renderUtilizationCard() {
     [pct(inUseAverage), `Rooms in use (${inUse.length}): average use`],
     [pct(overall), `All ${shown.length} rooms, counting free ones`],
     [`${hrs(Math.round(occupied * 10) / 10)} <span class="util-tile-of">of ${hrs(available)} hrs</span>`, 'Hours occupied vs available'],
-    [`${inTarget} <span class="util-tile-of">of ${inUse.length}</span>`, `Rooms in use at ${minRoomHours}–${maxRoomHours} hrs a week`],
+    [`${inTarget} <span class="util-tile-of">of ${inUse.length}</span>`, `Rooms in use at ${targetHoursLabel} hrs a week`],
     [belowTarget, `Rooms in use under ${minRoomHours} hrs`]
   ];
 
@@ -176,10 +177,10 @@ function renderUtilizationCard() {
 
   const roomRows = rooms.map(r => {
     const flag = r.hours === 0 ? '<span class="badge">Free all week</span>'
-      : r.hours < minRoomHours ? `<span class="badge badge-warning">Under ${minRoomHours} hrs</span>`
-      : r.hours > maxRoomHours ? `<span class="badge badge-danger">Over ${maxRoomHours} hrs</span>` : '<span class="badge badge-success">On target</span>';
+      : r.hours < minRoomHours - 0.001 ? `<span class="badge badge-warning">Under ${minRoomHours} hrs</span>`
+      : r.hours > maxRoomHours + 0.001 ? `<span class="badge badge-danger">Over ${maxRoomHours} hrs</span>` : '<span class="badge badge-success">On target</span>';
     return `
-      <div class="util-row" title="${escapeHtml(r.code)} (${escapeHtml(r.type)}): ${hrs(Math.round(r.hours * 10) / 10)} of ${ROOM_WEEKLY_HOURS} hrs occupied, ${hrs(Math.round((ROOM_WEEKLY_HOURS - r.hours) * 10) / 10)} hrs free (${pct(r.percent)})">
+      <div class="util-row" title="${escapeHtml(r.code)} (${escapeHtml(r.type)}): ${hrs(Math.round(r.hours * 10) / 10)} of ${ROOM_WEEKLY_HOURS} hrs occupied, ${hrs(Math.round(Math.max(0, ROOM_WEEKLY_HOURS - r.hours) * 10) / 10)} hrs free (${pct(r.percent)})">
         <span class="util-room"><strong>${escapeHtml(r.code)}</strong><small>${escapeHtml(r.type)}</small></span>
         <div class="util-track" role="img" aria-label="${escapeHtml(r.code)} ${pct(r.percent)} occupied"><div class="util-fill" style="width:${barWidth(r.percent)}"></div></div>
         <span class="util-value">${hrs(Math.round(r.hours * 10) / 10)} / ${ROOM_WEEKLY_HOURS} hrs <strong>${pct(r.percent)}</strong></span>
@@ -189,7 +190,7 @@ function renderUtilizationCard() {
 
   box.innerHTML = `
     <div class="card-header util-header">
-      <div><h3>Classroom Utilization</h3><p>Hours each room is occupied against the ${ROOM_WEEKLY_HOURS} hours it is available each week (Mon–Sat, 7:00 AM–5:00 PM); target ${minRoomHours}–${maxRoomHours} hrs for each room in use</p></div>
+      <div><h3>Classroom Utilization</h3><p>Hours each room is occupied against the ${ROOM_WEEKLY_HOURS} hours it is available each week (Mon–Sat, 7:00 AM–5:00 PM); target ${targetHoursLabel} hrs for each room in use</p></div>
       <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
     </div>
     <div class="util-body">
@@ -223,16 +224,20 @@ function renderScheduleReports() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const classes = activeTermClasses();
 
-  const loads = FACULTY.map(fac => ({
-    name: fac.name,
-    status: fac.status || 'Full-time',
-    classes: classes.filter(c => c.instructor === fac.name).length,
-    hours: facultyWeeklyHours(fac.name),
-    units: facultyLoadUnits(fac.name) + concurrentLoadUnits(fac.name, activeTerm.id),
-    otherUnits: concurrentLoadUnits(fac.name, activeTerm.id),
-    min: facultyMinUnits(fac),
-    max: facultyMaxUnits(fac)
-  })).sort((a, b) => b.units - a.units);
+  const loads = FACULTY.map(fac => {
+    const otherUnits = concurrentLoadUnits(fac.name, activeTerm.id);
+    const termClasses = classes.filter(c => c.instructor === fac.name);
+    return {
+      name: fac.name,
+      status: fac.status || 'Full-time',
+      classes: termClasses.length,
+      hours: termClasses.reduce((sum, c) => sum + classMinutes(c), 0) / 60,
+      units: facultyLoadUnits(fac.name, classes) + otherUnits,
+      otherUnits,
+      min: facultyMinUnits(fac),
+      max: facultyMaxUnits(fac)
+    };
+  }).sort((a, b) => b.units - a.units);
 
   const rooms = ROOMS.map(room => {
     const roomClasses = classes.filter(c => c.room === room.code);
@@ -246,7 +251,7 @@ function renderScheduleReports() {
       .map(p => ({ section: section.code, subject: p.subject, label: p.label, required: p.requiredMinutes / 60, scheduled: p.scheduledMinutes / 60 })));
   const overLimit = loads.filter(l => l.units > l.max + 0.001);
   const noClasses = l => l.classes === 0 && l.units <= 0.001;
-  const underMin = loads.filter(l => !noClasses(l) && l.classes > 0 && l.units < l.min - 0.001);
+  const underMin = loads.filter(l => !noClasses(l) && l.units < l.min - 0.001);
 
   const summary = [
     ['Classes This Term', classes.length],

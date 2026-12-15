@@ -2,9 +2,6 @@
 
 if ($action === 'publish_state') {
     requireAdminRole();
-    if (isStatePublished($db)) {
-        jsonResponse(['success' => false, 'message' => 'Scheduling data has already been published.'], 409);
-    }
 
     $years = is_array($input['years'] ?? null) ? $input['years'] : [];
     $terms = is_array($input['terms'] ?? null) ? $input['terms'] : [];
@@ -31,7 +28,12 @@ if ($action === 'publish_state') {
 
     $db->beginTransaction();
     try {
-        foreach (['schedules', 'academic_sections', 'term_subjects', 'school_terms', 'school_years', 'subject_catalog', 'departments'] as $table) {
+        $db->exec("LOCK TABLE app_settings IN SHARE ROW EXCLUSIVE MODE");
+        if (isStatePublished($db)) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'message' => 'Scheduling data has already been published.'], 409);
+        }
+        foreach (['schedules', 'schedule_snapshots', 'academic_sections', 'term_subjects', 'school_terms', 'school_years', 'subject_catalog', 'departments'] as $table) {
             $db->exec("DELETE FROM {$table}");
         }
 

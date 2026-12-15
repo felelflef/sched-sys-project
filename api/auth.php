@@ -1,9 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/api.php';
 
-const ALLOW_TEMPORARY_PASSWORD = true;
-const LOGIN_ATTEMPTS_TABLE_SQL = "CREATE TABLE IF NOT EXISTS login_attempts (attempt_key CHAR(64) PRIMARY KEY, attempts INT NOT NULL, window_start INT NOT NULL)";
-
 function sessionUserPayload(): array {
     $first = (string)($_SESSION['first_name'] ?? '');
     $last = (string)($_SESSION['last_name'] ?? '');
@@ -14,7 +11,7 @@ function sessionUserPayload(): array {
         'name' => trim("{$first} {$last}"),
         'email' => $_SESSION['email'] ?? '',
         'role' => $_SESSION['role'] ?? '',
-        'initials' => strtoupper(substr($first, 0, 1) . substr($last, 0, 1)) ?: 'ST',
+        'initials' => mb_strtoupper(mb_substr($first, 0, 1, 'UTF-8') . mb_substr($last, 0, 1, 'UTF-8'), 'UTF-8') ?: 'ST',
         'subject_role' => $_SESSION['subject_role'] ?? null,
         'must_change_password' => !empty($_SESSION['must_change_password'])
     ];
@@ -23,6 +20,9 @@ function sessionUserPayload(): array {
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (isset($_SESSION['user_id'])) {
         if (!validateActiveSession()) {
+            if (session_status() !== PHP_SESSION_ACTIVE) {
+                session_start();
+            }
             jsonResponse([
                 'success' => false,
                 'logged_in' => false,
@@ -57,6 +57,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $input['action'] ?? 'login';
 
     if ($action === 'logout') {
+        if (isset($_SESSION['user_id'])) {
+            requireCSRF();
+        }
         expectActivity(null, 'auth', 'logout');
         try {
             if (isset($_SESSION['user_id'])) {
@@ -81,11 +84,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'change_password' || $action === 'admin_reset_password') {
         $db = getDB();
-        $db->exec(LOGIN_ATTEMPTS_TABLE_SQL);
         $newPassword = trim($input['new_password'] ?? '');
         $problem = passwordProblem($newPassword);
 
         if ($action === 'change_password') {
+            define('ALLOW_TEMPORARY_PASSWORD', true);
             requireLogin();
             requireCSRF();
 
@@ -148,7 +151,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     try {
         $db = getDB();
-        $db->exec(LOGIN_ATTEMPTS_TABLE_SQL);
 
         $accountKey = hash('sha256', 'login|' . strtolower($email) . '|' . clientIp());
         $networkKey = hash('sha256', 'network|' . clientIp());

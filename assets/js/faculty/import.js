@@ -77,12 +77,14 @@ function renderFacultyImportCheck(result, fileName) {
   emailRow.style.display = c.ready > 0 ? 'flex' : 'none';
   emailBox.checked = false;
   emailBox.disabled = true;
-  emailNote.textContent = '(checking whether email is set up…)';
-  checkMailReady().then(ready => {
-    emailBox.disabled = !ready;
-    emailBox.checked = ready;
-    emailNote.textContent = ready ? '(each gets a temporary password to replace at the first sign-in)' : '(email is not set up on this server yet; download the passwords instead)';
-  });
+  if (c.ready > 0) {
+    emailNote.textContent = '(checking whether email is set up…)';
+    checkMailReady().then(ready => {
+      emailBox.disabled = !ready;
+      emailBox.checked = ready;
+      emailNote.textContent = ready ? '(each gets a temporary password to replace at the first sign-in)' : '(email is not set up on this server yet; download the passwords instead)';
+    });
+  }
 
   const button = document.getElementById('btnFacultyImportSave');
   const toSave = c.ready + c.update;

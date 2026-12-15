@@ -1,15 +1,12 @@
 <?php
-// Both features retry the same transient failures. Preserve their individual
-// timeouts and key placement, and let each endpoint interpret the response.
+// Both features retry the same transient failures and send the API key via header.
 function requestGemini(array $payload, string $apiKey, bool $forSchedule): array {
-    $models = [getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest', 'gemini-3.5-flash'];
+    $models = array_values(array_unique([getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest', 'gemini-3.5-flash']));
     $body = json_encode($payload);
-    $headers = ['Content-Type: application/json'];
-    if ($forSchedule) $headers[] = 'x-goog-api-key: ' . $apiKey;
+    $headers = ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey];
 
     foreach ($models as $attempt => $model) {
         $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent";
-        if (!$forSchedule) $url .= '?key=' . urlencode($apiKey);
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,

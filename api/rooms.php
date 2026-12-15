@@ -19,16 +19,16 @@ function readRoomFields(array $input, bool $needsId): array {
     $room_id = (int)($input['room_id'] ?? 0);
     $room_name_number = trim($input['room_name_number'] ?? '');
     $room_type = trim($input['room_type'] ?? '');
-    $floor_level = (int)($input['floor_level'] ?? 0);
-    $capacity = (int)($input['capacity'] ?? 0);
+    $rawFloor = $input['floor_level'] ?? '';
+    $rawCap = $input['capacity'] ?? '';
 
-    if (($needsId && !$room_id) || !$room_name_number || !$room_type || $floor_level < 1 || $capacity < 1) {
+    if (($needsId && !$room_id) || !$room_name_number || !$room_type || $rawFloor === '' || $rawCap === '') {
         jsonResponse(['success' => false, 'message' => 'All fields are required and must have valid positive values'], 400);
     }
     requireFieldLengths(['Room name' => [$room_name_number, 50]]);
     requireValidCode('Room name', $room_name_number);
-    requireIntInRange('Floor', $floor_level, 1, 3);
-    requireIntInRange('Capacity', $capacity, 1, 100);
+    $floor_level = requireIntInRange('Floor', $rawFloor, 1, 3);
+    $capacity = requireIntInRange('Capacity', $rawCap, 1, 100);
 
     if (!in_array($room_type, ['Lecture', 'Lab', 'Kitchen', 'Bar', 'Special', 'CompLab'])) {
         jsonResponse(['success' => false, 'message' => 'Invalid room type'], 400);
@@ -126,6 +126,38 @@ if ($action === 'add') {
                 jsonResponse(['success' => false, 'message' => $problem . ' Move the affected classes before changing this room.'], 409);
             }
         }
+        if ($hadTourismRoom !== $hasTourismRoom) {
+            $otherTourism = $db->prepare("WITH assigned AS (
+                    SELECT term_id, room_id, section_name, subject_code FROM schedules WHERE room_id <> ?
+                    UNION
+                    SELECT p.term_id, m.room_id, m.section_name, m.subject_code FROM schedule_publications p
+                    CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb)
+                        AS m(room_id int, section_name text, subject_code text)
+                    WHERE m.room_id <> ?
+                )
+                SELECT c.room_name_number, c.room_type, c.capacity, a.section_code, a.program, a.student_count,
+                    s.subject_code, t.subject_type, t.units, t.lecture_hours, t.lab_hours
+                FROM assigned s
+                JOIN classrooms c ON c.room_id = s.room_id
+                JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
+                LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
+                    AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
+                WHERE a.program IN ('BSTM', 'HTTO')");
+            $otherTourism->execute([$room_id, $room_id]);
+            foreach ($otherTourism->fetchAll() as $class) {
+                $otherRoom = ['room_name_number' => $class['room_name_number'], 'room_type' => $class['room_type'], 'capacity' => (int)$class['capacity']];
+                $problem = scheduleRoomProblem($otherRoom, $class, $class, $hasTourismRoom);
+                if (!$problem && scheduleSubjectMinutes($class)[1] > 0
+                    && scheduleRoomIsLab($otherRoom, $class['program'], $hadTourismRoom)
+                        !== scheduleRoomIsLab($otherRoom, $class['program'], $hasTourismRoom)) {
+                    $problem = "{$class['section_code']} {$class['subject_code']} in {$otherRoom['room_name_number']} would switch between lecture and lab.";
+                }
+                if ($problem !== null) {
+                    $db->rollBack();
+                    jsonResponse(['success' => false, 'message' => $problem . ' Move the affected classes before changing this room.'], 409);
+                }
+            }
+        }
     }
 
     $stmt = $db->prepare("UPDATE classrooms SET room_name_number = ?, room_type = ?, capacity = ?, floor_level = ? WHERE room_id = ?");
@@ -164,6 +196,7 @@ if ($action === 'add') {
 
     $db->beginTransaction();
     $db->exec("LOCK TABLE classrooms IN SHARE ROW EXCLUSIVE MODE");
+    $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
     $useStmt = $db->prepare("SELECT 1 FROM schedules WHERE room_id = ?
         UNION ALL
         SELECT 1 FROM schedule_publications p
