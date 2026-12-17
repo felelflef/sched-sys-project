@@ -109,13 +109,13 @@ if ($action === 'add') {
                     WHERE m.room_id {$op} ?
                 )
                 SELECT c.room_name_number, c.room_type, c.capacity, a.section_code, a.program, a.student_count,
-                    s.subject_code, t.subject_type, t.units, t.lecture_hours, t.lab_hours, sc.department
+                    s.subject_code, cat.department, t.subject_type, t.units, t.lecture_hours, t.lab_hours
                 FROM assigned s
                 JOIN classrooms c ON c.room_id = s.room_id
                 JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
                 LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
                     AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
-                LEFT JOIN subject_catalog sc ON UPPER(sc.subject_code) = UPPER(s.subject_code)"
+                LEFT JOIN subject_catalog cat ON UPPER(cat.subject_code) = UPPER(TRIM(s.subject_code))"
                 . ($tourismOnly ? " WHERE a.program IN ('BSTM', 'HTTO')" : ''));
             $stmt->execute([$room_id, $room_id]);
             foreach ($stmt->fetchAll() as $class) {
@@ -124,8 +124,8 @@ if ($action === 'add') {
                 $problem = scheduleRoomProblem($targetRoom, $class, $class, $hasTourismRoom);
                 // Do not reinterpret an assigned lecture as a lab (or the reverse).
                 if (!$problem && scheduleSubjectMinutes($class)[1] > 0
-                    && scheduleRoomIsLab($prevRoom, $class['program'], $hadTourismRoom, $class['department'] ?? null)
-                        !== scheduleRoomIsLab($targetRoom, $class['program'], $hasTourismRoom, $class['department'] ?? null)) {
+                    && scheduleRoomIsLab($prevRoom, $class['program'], $hadTourismRoom, $class)
+                        !== scheduleRoomIsLab($targetRoom, $class['program'], $hasTourismRoom, $class)) {
                     $problem = $switchMsg($class, $targetRoom);
                 }
                 if ($problem !== null) {

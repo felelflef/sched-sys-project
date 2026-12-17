@@ -23,7 +23,7 @@ function recommendContext(ignoreIds = [], classes = null) {
   const isFree = (kind, day, key, start, end) => !(busy.get(`${kind}|${day}|${key}`) || []).some(([s, e]) => start < e && end > s);
   const roomMinutes = {};
   termClasses.forEach(c => { roomMinutes[c.room] = (roomMinutes[c.room] || 0) + classMinutes(c); });
-  const hasBreak = (name, m) => teacherGetsBreakIn(busy.get(`teacher|${m.day}|${name}`) || [], m.start, m.end);
+  const hasBreak = (name, m) => sectionGetsBreakIn(busy.get(`section|${m.day}|${name}`) || [], m.start, m.end);
   return { activeTerm, termClasses, isFree, roomMinutes, hasBreak };
 }
 
@@ -32,7 +32,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   const { activeTerm, termClasses, isFree, roomMinutes, hasBreak } = recommendContext(ignoreIds, classes);
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, ROOMS, subj?.code || '') : r.type === 'Lecture'));
+  const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
   const addedUnits = meetings.reduce((sum, m) => sum + subjectLoadUnits(subj, activeTerm.id) * m / (subjectWeeklyMinutes(subj) || m), 0);
   const teachers = FACULTY.filter(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level))
@@ -44,7 +44,6 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   // A move can leave a hole on its original day even when the new day is empty.
   const vacated = new Set((classes || activeTermClasses())
     .filter(c => c.section === sec.code && ignoreIds.includes(c.id)).map(c => c.day));
-  const alongside = isCollege ? [] : [...termClasses.filter(c => c.section !== sec.code), ...concurrentClasses(activeTerm.id)];
   const dayPlans = meetings.length === 2 ? (isCollege ? RECOMMEND_PAIRS : [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat'], ['Mon', 'Wed'], ['Tue', 'Thu']])
     : meetings.length === 1 ? (onlyDays || DAYS).map(d => [d]) : dayCombinations(DAYS, meetings.length);
   const [shiftFrom, shiftTo] = SHIFT_WINDOWS[sec.shift || 'AM'] || SHIFT_WINDOWS.AM;
@@ -53,17 +52,16 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   for (const days of dayPlans) {
     const affected = day => days.includes(day) || vacated.has(day);
     const kept = isCollege ? [] : sectionClasses.filter(c => affected(c.day));
-    const other = alongside.filter(c => affected(c.day));
     for (let start = shiftFrom; start + longest <= Math.min(shiftTo, LAST_GENERATED_MINUTE); start += 30) {
       const ms = days.map((day, i) => ({ day, start, end: start + meetings[i] }));
-      if (!ms.every(m => isFree('section', m.day, sec.code, m.start, m.end))) continue;
+      if (!ms.every(m => isFree('section', m.day, sec.code, m.start, m.end) && hasBreak(sec.code, m))) continue;
       const proposed = ms.map(m => ({ day: m.day, startTime: minutesToTime(m.start), endTime: minutesToTime(m.end) }));
       const teacher = teachers.find(t => {
-        if (!ms.every((m, i) => isFree('teacher', m.day, t.name, m.start, m.end) && hasBreak(t.name, m)
+        if (!ms.every((m, i) => isFree('teacher', m.day, t.name, m.start, m.end)
           && !facultyAvailabilityProblem(t.name, m.day, proposed[i].startTime, proposed[i].endTime))) return false;
         if (kept.length) {
           const added = proposed.map(m => ({ ...m, section: sec.code, instructor: t.name }));
-          if (shsSectionGaps([...kept, ...added], other).some(g => !g.teacherBreak)) return false;
+          if (shsSectionGaps([...kept, ...added]).some(g => !g.sectionBreak)) return false;
         }
         return !teacherOk || teacherOk(t.name, proposed);
       });
@@ -125,7 +123,7 @@ window.renderSlotRecommendations = function() {
   slotRecommendations = recommendPlacements({ sec, subj, part: missing.part, meetings, preferTeacher }).map(o => ({ ...o, sec, subj }));
   box.innerHTML = `<div class="rec-title">Recommended for ${escapeHtml(missing.label)} <small>${formatUnits(minutes / 60)} hrs still needed</small></div>`
     + (slotRecommendations.length === 0
-      ? '<p class="rec-hint">No free time fits the scheduling rules. Check section gaps, teacher breaks, availability and rooms.</p>'
+      ? '<p class="rec-hint">No free time fits the scheduling rules. Check section gaps, section breaks, availability and rooms.</p>'
       : slotRecommendations.map((o, i) => `
         <div class="rec-option">
           <div><strong>${escapeHtml(recommendationLabel(o))}</strong><div class="rec-note">${recommendationNote(o)}</div></div>
@@ -212,7 +210,7 @@ function findRoomMergeSuggestions() {
       const start = timeToMinutes(c.startTime);
       const end = timeToMinutes(c.endTime);
       const to = ROOMS.filter(r => r.code !== from && (planned[r.code] || 0) > 0 && !under.includes(r.code)
-          && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, ROOMS, subj?.code || '') : r.type === 'Lecture')
+          && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture')
           && (planned[r.code] + end - start) / 60 <= maxRoomHours + 0.001
           && isFree('room', c.day, r.code, start, end) && !(plannedTaken.get(`${r.code}|${c.day}`) || []).some(([s, e]) => start < e && end > s))
         .sort((a, b) => (planned[b.code] || 0) - (planned[a.code] || 0))[0];

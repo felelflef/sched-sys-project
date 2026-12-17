@@ -53,10 +53,9 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   }
   if (overlappingTermClash({ termId, day: raw.day, startTime: raw.start, endTime: raw.end, room: raw.room, instructor: raw.teacher })) return 'Room or teacher is booked in a term running at the same time';
 
-  const concurrent = concurrentClasses(termId).filter(c => c.instructor === raw.teacher && c.day === raw.day);
-  const sameDay = accepted.filter(c => c.instructor === raw.teacher && c.day === raw.day);
+  const sameDay = accepted.filter(c => c.section === raw.section && c.day === raw.day);
   const toBlock = c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)];
-  if (!teacherGetsBreakIn([...sameDay, ...concurrent].map(toBlock), start, end)) return 'Teacher needs a 1-hour break between teaching stretches';
+  if (!sectionGetsBreakIn(sameDay.map(toBlock), start, end)) return 'Section needs a full 1-hour break before exceeding 6 hours';
 
   const hours = (end - start) / 60;
   const part = classPart({ room: raw.room }, subject, section.program);
@@ -100,7 +99,7 @@ function aiDraftInShift(cls, shift) {
 
 function aiDraftWarnings(schedules, sections, termId) {
   const warnings = generatedLoadWarnings(schedules, termId).map(warning => generatedLoadMessage(warning, termId));
-  if (termSchoolLevel(termId) === 'shs') warnings.push(...shsSectionGaps(schedules, concurrentClasses(termId)).filter(g => !g.teacherBreak).map(shsGapMessage));
+  if (termSchoolLevel(termId) === 'shs') warnings.push(...shsSectionGaps(schedules, concurrentClasses(termId)).filter(g => !g.sectionBreak).map(shsGapMessage));
   sections.forEach(section => {
     aiDraftSubjectsFor(section, termId).forEach(subject => {
       subjectParts(subject).forEach(({ part, minutes }) => {

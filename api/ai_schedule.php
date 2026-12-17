@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/gemini.php';
 require_once __DIR__ . '/../includes/api.php';
+require_once __DIR__ . '/../includes/schedules/helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
@@ -39,7 +40,9 @@ if (!$sections) {
     jsonResponse(['success' => false, 'message' => 'None of those sections exist in this term.'], 400);
 }
 
-$stmt = $db->prepare("SELECT subject_code, subject_name, units, lecture_hours, lab_hours, subject_type, program, year_level FROM term_subjects WHERE term_id = ? AND is_included = 1");
+$stmt = $db->prepare("SELECT t.subject_code, t.subject_name, t.units, t.lecture_hours, t.lab_hours, t.subject_type, t.program, t.year_level, c.department
+    FROM term_subjects t LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
+    WHERE t.term_id = ? AND t.is_included = 1");
 $stmt->execute([$termId]);
 $subjects = $stmt->fetchAll();
 
@@ -103,7 +106,7 @@ foreach ($sections as $section) {
             }
             $parts = [];
             if ($lec > 0) $parts[] = "{$lec} hrs lecture room";
-            if ($lab > 0) $parts[] = "{$lab} hrs lab";
+            if ($lab > 0) $parts[] = "{$lab} hrs " . scheduleLabKind($section['program'], $subject) . " lab";
             $needs[] = "{$subject['subject_code']} ({$subject['units']} units: " . implode(' + ', $parts) . ")";
         }
     }
@@ -143,7 +146,7 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "- A teacher may only be given subjects listed for them, and must stay within their maximum units. A subject's meetings carry its units in proportion to their hours.\n"
     . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"
     . "- A teacher marked [only ...] may only teach on those days and within their listed hours or shift windows.\n"
-    . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Lab hours use CompLab rooms, except HRS and HTCUA use the Kitchen Lab and BSTM and HTTO use the Tourism Lab (however, IT / Computing lab subjects such as STIC 1003 and STIC 1004 always use CompLab rooms even for BSTM and HRS). A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
+    . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Use the lab specified for each subject. CompLab always requires a computer lab. Tourism may use CompLab only if no Tourism Lab exists. A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
     . "- Every meeting must start and end within its section's shift hours.\n"
     . "- Keep each section in one room per room type as much as possible: use its home room when the room type fits, otherwise reuse the same room for its other classes.\n"
     . "- Give part-time teachers their classes first, since their available times are limited.\n"

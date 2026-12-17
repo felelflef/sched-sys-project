@@ -182,7 +182,7 @@ const DEFAULT_LOAD_UNITS = { 'Full-time': { min: 24, max: 39 }, 'Part-time': { m
 function setDefaultLoadUnits(loads) {
   ['Full-time', 'Part-time'].forEach(status => {
     const r = loads && loads[status];
-    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) DEFAULT_LOAD_UNITS[status] = { min: Number(r.min), max: Number(r.max) };
+    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) DEFAULT_LOAD_UNITS[status] = { min: Number(r.min), max: status === 'Full-time' ? 39 : Number(r.max) };
   });
 }
 function defaultLoadUnits(status) {
@@ -193,6 +193,7 @@ function facultyMinUnits(fac) {
   return saved === null || saved === undefined || saved === '' || !Number.isFinite(Number(saved)) ? defaultLoadUnits(fac?.status).min : Number(saved);
 }
 function facultyMaxUnits(fac) {
+  if (fac?.status === 'Full-time') return 39;
   return Number(fac?.maxLoad) > 0 ? Number(fac.maxLoad) : defaultLoadUnits(fac?.status).max;
 }
 
@@ -223,15 +224,21 @@ function isTourismLab(room) {
   return room.type === 'Special' && /tourism/i.test(room.code);
 }
 
-function isLabRoomFor(room, program, rooms = ROOMS, subjectCode = '') {
+// The catalog area overrides program defaults for computing lab hours only.
+function labKindFor(program, subject) {
+  if (subject && /^it\s*\/\s*computing$/i.test((subjectArea(subject.code) || '').trim())) return 'CompLab';
+  if (KITCHEN_PROGRAMS.includes(program)) return 'Kitchen';
+  if (TOURISM_LAB_PROGRAMS.includes(program)) return 'Tourism';
+  return 'CompLab';
+}
+
+function isLabRoomFor(room, program, subject, rooms = ROOMS) {
   if (!room) return false;
-  if (subjectCode && typeof subjectArea === 'function' && subjectArea(subjectCode) === 'IT / Computing') {
-    return room.type === 'CompLab';
-  }
-  if (KITCHEN_PROGRAMS.includes(program)) {
+  const kind = labKindFor(program, subject);
+  if (kind === 'Kitchen') {
     return room.type === 'Kitchen' || (room.type === 'Special' && /kitchen/i.test(room.code));
   }
-  if (TOURISM_LAB_PROGRAMS.includes(program)) {
+  if (kind === 'Tourism') {
     return isTourismLab(room) || (room.type === 'CompLab' && !rooms.some(isTourismLab));
   }
   return room.type === 'CompLab';
@@ -247,7 +254,7 @@ function roomKindOf(roomCode) {
 }
 function classPart(cls, subj, program) {
   const room = ROOMS.find(r => r.code === cls.room);
-  return subjectPartMinutes(subj).lab > 0 && isLabRoomFor(room, program, ROOMS, subj?.code || cls?.subjectCode || '') ? 'lab' : 'lec';
+  return subjectPartMinutes(subj).lab > 0 && isLabRoomFor(room, program, subj) ? 'lab' : 'lec';
 }
 function subjectPartLabel(subj, part) {
   return subjectParts(subj).length > 1 ? `${subj.code} ${part === 'lab' ? 'lab' : 'lecture'}` : subj.code;

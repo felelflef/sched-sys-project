@@ -35,6 +35,33 @@ function splitIntoMeetings(totalMinutes) {
   return lengths;
 }
 
+const COLLEGE_DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
+
+// A locked half of a pair fixes the other day and time.
+function collegeMeetingRule(subj, part, kept) {
+  const { lec, lab } = subjectPartMinutes(subj);
+  const area = subjectArea(subj.code).trim();
+  const ge = /^(ge|general education)$/i.test(area) || /^GE[ -]?\d/i.test(subj.code);
+  const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0
+    && !/^STIC[ -]?100[34]$/i.test(subj.code.trim());
+  if (ge && (lec !== 180 || lab !== 0)) {
+    return { problem: 'Check the subject set. GE requires three weekly lecture hours and no lab.' };
+  }
+  if (computing && (lec !== 120 || lab !== 180)) {
+    return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
+  }
+  const lengths = splitIntoPairMeetings(part === 'lec' ? lec : lab);
+  if (!kept.length || lengths.length !== 2) return null;
+  const [fixed] = kept;
+  const days = COLLEGE_DAY_PAIRS.find(pair => pair.includes(fixed.day));
+  const index = lengths.indexOf(classMinutes(fixed));
+  if (!days || index < 0 || kept.length !== 1) {
+    return { problem: 'Review the locked meeting. Its duration does not fit the required pair.' };
+  }
+  return { days: [days.filter(day => day !== fixed.day)], lengths: [lengths[1 - index]],
+    start: timeToMinutes(fixed.startTime) };
+}
+
 function splitIntoPairMeetings(totalMinutes) {
   if (totalMinutes < 120) return [totalMinutes];
   if (totalMinutes > 480) return splitIntoMeetings(totalMinutes);
@@ -200,7 +227,7 @@ function isWithinAvailability(days, shifts, day, startTime, endTime) {
 
 const HEALTHY_DAY_MINUTES = 6 * 60;
 const HEALTHY_RUN_MINUTES = 3 * 60;
-// Both levels share a teaching stretch, including classes in overlapping terms.
+// Each section has its own daily break clock within its term.
 const MAX_STRETCH_MINUTES = 360;
 const BREAK_MINUTES = 60;
 
@@ -225,19 +252,18 @@ function stretchMinutes(blocks, start, end) {
   return to - from;
 }
 
-function teacherGetsBreakIn(blocks, start, end) {
+function sectionGetsBreakIn(blocks, start, end) {
   const [from, to] = teachingStretch(blocks, start, end, BREAK_MINUTES);
   return to - from <= MAX_STRETCH_MINUTES;
 }
 
-function teacherBreakProblem(cls, ignoreId = null) {
+function sectionBreakProblem(cls, ignoreId = null) {
   const termId = cls.termId || getActiveAcademicContext().activeTerm.id;
-  const blocks = [...MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId
-      && (ignoreId === null || c.id !== ignoreId)), ...concurrentClasses(termId)]
-    .filter(c => c.day === cls.day && c.instructor === cls.instructor)
+  const blocks = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId
+      && (ignoreId === null || c.id !== ignoreId) && c.day === cls.day && c.section === cls.section)
     .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
-  if (teacherGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
-  return `${cls.instructor} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
+  if (sectionGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
+  return `${cls.section} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
 }
 
 function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
@@ -299,11 +325,12 @@ function retainedClassProblem(classes, sections) {
 function roomFitProblem(room, subj, sec, rooms = ROOMS) {
   if (room.cap < sec.studentCount) return `${room.code} seats ${room.cap}, but ${sec.code} has ${sec.studentCount} students.`;
   const { lec, lab } = subjectPartMinutes(subj);
-  if (lab > 0 && isLabRoomFor(room, sec.program, rooms, subj?.code || '')) return null;
+  if (lab > 0 && isLabRoomFor(room, sec.program, subj, rooms)) return null;
   const isLecture = room.type === 'Lecture' && !/kitchen|tourism/i.test(room.code);
   if (lec === 0) {
-    const isItLab = subj?.code && typeof subjectArea === 'function' && subjectArea(subj.code) === 'IT / Computing';
-    const needed = isItLab ? 'a computer lab' : KITCHEN_PROGRAMS.includes(sec.program) ? 'the Kitchen Lab' : TOURISM_LAB_PROGRAMS.includes(sec.program) ? (rooms.some(isTourismLab) ? 'the Tourism Lab' : 'a computer lab') : 'a computer lab';
+    const kind = labKindFor(sec.program, subj);
+    const needed = kind === 'Kitchen' ? 'the Kitchen Lab'
+      : kind === 'Tourism' && rooms.some(isTourismLab) ? 'the Tourism Lab' : 'a computer lab';
     return `${subj.code} only has lab hours, so it needs ${needed}. ${room.code} is a ${room.type} room.`;
   }
   if (!isLecture) return `${room.code} cannot be used for ${subj.code}. Choose a lecture room${lab ? ' or a suitable lab' : ''}.`;
@@ -364,7 +391,7 @@ function placementProblem(cls, ignoreId = null) {
       return `${fac.name} would teach ${formatUnits(units + otherUnits)} units${otherUnits > 0 ? ' a week, counting their classes in overlapping terms' : ''}, over their ${maxLoad}-unit max load.`;
     }
   }
-  return teacherBreakProblem(cls, ignoreId);
+  return sectionBreakProblem(cls, ignoreId);
 }
 
 function facultyAvailabilityProblem(instructorName, day, startTime, endTime) {
