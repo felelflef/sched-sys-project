@@ -86,7 +86,7 @@ $teacherLines = [];
 foreach (array_values($teachers) as $index => $teacher) {
     $id = 'T' . ($index + 1);
     $teacherNames[$id] = $teacher['name'];
-    $maxUnits = (int)($limits[$teacher['name']] ?? 30);
+    $maxUnits = (int)($limits[$teacher['name']] ?? 39);
     $tags = $teacher['tags'] !== '' ? ", {$teacher['tags']}" : '';
     $teacherLines[] = "{$id} = {$teacher['name']} (max {$maxUnits} units{$tags}){$teacher['availability']}: " . implode(', ', $teacher['subjects']);
 }

@@ -199,7 +199,7 @@ function applyServerFaculty(data) {
     const email = row.email.toLowerCase();
     let fac = facByEmail.get(email);
     if (!fac) {
-      fac = { email, status: 'Full-time', maxLoad: 30, bg: colors[index % colors.length] };
+      fac = { email, status: 'Full-time', maxLoad: 39, bg: colors[index % colors.length] };
       FACULTY.push(fac);
       facByEmail.set(email, fac);
     }

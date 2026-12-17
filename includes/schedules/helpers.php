@@ -11,11 +11,8 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
     $availability = loadAvailability($db);
     $rows = [];
     $teachingLevels = [];
-    try {
-        foreach ($db->query("SELECT user_id, teaching_level FROM users")->fetchAll() as $row) {
-            $teachingLevels[(int)$row['user_id']] = $row['teaching_level'] ?: 'tertiary';
-        }
-    } catch (\Throwable $e) {
+    foreach ($db->query("SELECT user_id, teaching_level FROM users")->fetchAll() as $row) {
+        $teachingLevels[(int)$row['user_id']] = $row['teaching_level'] ?: 'tertiary';
     }
     $termLevels = [];
     foreach ($draft['terms'] ?? [] as $term) {
@@ -131,8 +128,7 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
     if ($draft === null) {
         $termRows = $db->query("SELECT term_id FROM school_terms")->fetchAll();
         $sectionRows = $db->query("SELECT term_id, section_code, program, year_level, student_count, shift FROM academic_sections")->fetchAll();
-        $subjectRows = $db->query("SELECT t.term_id, t.subject_code, t.program, t.year_level, t.units, t.lecture_hours, t.lab_hours, t.subject_type, t.is_included, c.department
-            FROM term_subjects t LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))")->fetchAll();
+        $subjectRows = $db->query("SELECT term_id, subject_code, program, year_level, units, lecture_hours, lab_hours, subject_type, is_included FROM term_subjects")->fetchAll();
     } else {
         $termRows = array_map(fn($t) => ['term_id' => (int)$t['id']], $draft['terms'] ?? []);
         $sectionRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'section_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'student_count' => (int)$s['studentCount'], 'shift' => $s['shift'] ?? 'AM'], $draft['sections'] ?? []);
@@ -142,11 +138,17 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
         }
         $subjectRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'subject_code' => $s['code'], 'department' => $areas[strtoupper(trim($s['code']))] ?? '', 'program' => $s['program'], 'year_level' => (int)$s['year'], 'units' => $s['units'] ?? 3, 'lecture_hours' => $s['lecHours'] ?? 3, 'lab_hours' => $s['labHours'] ?? 0, 'subject_type' => $s['type'] ?? 'lecture', 'is_included' => ($s['isIncluded'] ?? true) ? 1 : 0], $draft['subjects'] ?? []);
     }
+    $catalogDepts = [];
+    foreach ($db->query("SELECT subject_code, department FROM subject_catalog")->fetchAll() as $c) {
+        $catalogDepts[strtoupper($c['subject_code'])] = $c['department'];
+    }
     foreach ($termRows as $t) $terms[(int)$t['term_id']] = true;
     foreach ($sectionRows as $s) $sections[(int)$s['term_id'] . '|' . strtoupper($s['section_code'])] = $s;
     foreach ($subjectRows as $s) {
         if ((int)$s['is_included'] === 1) {
-            $subjects[(int)$s['term_id'] . '|' . $s['program'] . '|' . (int)$s['year_level'] . '|' . strtoupper($s['subject_code'])] = $s;
+            $code = strtoupper($s['subject_code']);
+            $s['department'] ??= $catalogDepts[$code] ?? null;
+            $subjects[(int)$s['term_id'] . '|' . $s['program'] . '|' . (int)$s['year_level'] . '|' . $code] = $s;
         }
     }
     $scheduled = [];
@@ -183,7 +185,7 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
 function scheduleSubjectMinutes(array $subject): array {
     $lec = (float)$subject['lecture_hours'];
     $lab = (float)$subject['lab_hours'];
-    if ($subject['subject_type'] === 'lab' && $lab == 0) {
+    if (($subject['subject_type'] ?? '') === 'lab' && $lab == 0) {
         $lab = $lec ?: ((float)$subject['units'] ?: 3);
         $lec = 0;
     } elseif ($lec + $lab == 0) {
@@ -200,7 +202,7 @@ function scheduleLabKind(string $program, array $subject): string {
     return 'CompLab';
 }
 
-function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab, array $subject): bool {
+function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab, array $subject = []): bool {
     $name = $room['room_name_number'];
     $type = $room['room_type'];
     $kind = scheduleLabKind($program, $subject);
@@ -575,7 +577,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
-        $limit = $t['employment_status'] === 'Full-time' ? 39 : ((int)$t['max_load'] ?: 24);
+        $limit = ($t['employment_status'] ?? '') === 'Full-time' ? 39 : ((int)($t['max_load'] ?? 0) ?: 24);
         $total = max($newLoad[$id] ?? 0, $sameLevelMax[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
         if ($allowOverload && !$generated) {
@@ -638,12 +640,6 @@ function loadAvailability(PDO $db): array {
         $map[(int)$row['user_id']] = ['days' => explode(',', $row['available_days']), 'shifts' => explode(',', $row['available_shifts'])];
     }
     return $map;
-}
-
-function requireAdminRole(): void {
-    if (!in_array($_SESSION['role'] ?? '', ['admin', 'program-head'], true)) {
-        jsonResponse(['success' => false, 'message' => 'Only the Academic Head/Admin or a Program Head/Assistant Principal can do this.'], 403);
-    }
 }
 
 function cleanSubjectItem($item): array {
@@ -836,7 +832,7 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
     $find = $db->prepare("SELECT a.section_code, a.program, a.shift, a.student_count, t.subject_code, t.units, t.lecture_hours, t.lab_hours, t.subject_type, c.department
         FROM academic_sections a LEFT JOIN term_subjects t ON t.term_id = a.term_id
             AND t.program = a.program AND t.year_level = a.year_level AND t.is_included = 1
-        LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
+        LEFT JOIN subject_catalog c ON UPPER(c.subject_code) = UPPER(TRIM(t.subject_code))
         WHERE a.term_id = ? ORDER BY a.section_code, t.subject_code");
     $find->execute([$termId]);
     $requirements = $find->fetchAll();

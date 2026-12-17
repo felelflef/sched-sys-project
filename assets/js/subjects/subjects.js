@@ -139,10 +139,7 @@ function areaChangeProblem(code, newArea) {
 }
 
 window.openAddSubjectModal = function() {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can add subjects.');
-    return;
-  }
+  if (!requireManageData('add subjects')) return;
   document.getElementById('subjectModalTitle').textContent = 'Add Subject to Catalog';
   document.getElementById('subjectEditOriginalCode').value = '';
   document.getElementById('subjectCodeInput').value = '';
@@ -161,10 +158,7 @@ window.openAddSubjectModal = function() {
 };
 
 window.openEditSubjectModal = function(code) {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit subjects.');
-    return;
-  }
+  if (!requireManageData('edit subjects')) return;
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
   if (!subj) return;
 
@@ -186,11 +180,7 @@ window.openEditSubjectModal = function(code) {
 window.closeSubjectModal = () => closeModal('subjectModal');
 
 window.submitSubjectForm = async function() {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save subjects.');
-    closeSubjectModal();
-    return;
-  }
+  if (!requireManageData('save subjects')) { closeSubjectModal(); return; }
   const origCode = document.getElementById('subjectEditOriginalCode').value;
   const code = document.getElementById('subjectCodeInput').value.trim().toUpperCase();
   const title = document.getElementById('subjectTitleInput').value.trim();
@@ -261,10 +251,7 @@ window.submitSubjectForm = async function() {
 };
 
 window.promptDeleteSubject = function(code) {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
-    return;
-  }
+  if (!requireManageData('remove subjects')) return;
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
   if (!subj) return;
 
@@ -277,10 +264,7 @@ window.promptDeleteSubject = function(code) {
 window.closeDeleteSubjectModal = () => closeModal('deleteSubjectModal');
 
 window.confirmDeleteSubject = function() {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove subjects.');
-    return;
-  }
+  if (!requireManageData('remove subjects')) return;
   const code = document.getElementById('deleteSubjectTargetCode').value;
   const certTaught = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === code.toUpperCase())
     .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, code); });

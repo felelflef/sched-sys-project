@@ -13,47 +13,172 @@ function renderUserTable() {
   if (importBtn) {
     importBtn.style.display = isAdmin ? 'inline-flex' : 'none';
   }
+  const backupCard = document.getElementById('backupRecoveryCard');
+  if (backupCard) {
+    backupCard.style.display = isAdmin && !IS_STANDALONE ? '' : 'none';
+  }
 
-  USERS.forEach(u => {
-    const tr = document.createElement('tr');
-    const roleBadgeClass = u.role === 'admin' ? 'role-admin' : u.role === 'program-head' ? 'role-program-head' : 'role-faculty';
-    const isSelf = CURRENT_USER && (u.email.toLowerCase() === CURRENT_USER.email.toLowerCase());
-    const matchingFac = FACULTY.find(f => f.email && f.email.toLowerCase() === u.email.toLowerCase());
+  const search = (document.getElementById('userSearchInput')?.value || '').trim().toLowerCase();
+  const roleFilter = document.getElementById('userRoleFilter')?.value || 'all';
+  const statusFilter = document.getElementById('userStatusFilter')?.value || 'all';
+  const facByEmail = new Map(FACULTY.filter(f => f.email).map(f => [f.email.toLowerCase(), f]));
+
+  const filtered = USERS.filter(u => {
+    const matchingFac = facByEmail.get((u.email || '').toLowerCase());
     const empStatus = u.employmentType || (matchingFac ? matchingFac.status : 'Full-time');
-    const empBadgeStyle = empStatus === 'Part-time'
-      ? 'background:#fef3c7; color:#b45309; border:1px solid #fde68a;'
-      : 'background:#DEF7EC; color:#03543F; border:1px solid #bbf7d0;';
-
-    let actionCellHtml = '';
-    if (isSelf) {
-      actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
-    } else if (isAdmin) {
-      actionCellHtml = `
-        <div style="display:inline-flex; gap:4px; align-items:center;">
-          ${matchingFac ? '' : `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>`}
-          <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
-          <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
-        </div>
-      `;
-    } else {
-      actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">—</span>';
+    if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    if (statusFilter !== 'all' && empStatus !== statusFilter) return false;
+    if (search) {
+      const hay = `${u.name || ''} ${u.email || ''} ${u.roleLabel || ''} ${matchingFac?.dept || ''}`.toLowerCase();
+      if (!hay.includes(search)) return false;
     }
-
-    tr.innerHTML = `
-      <td style="font-weight:600;">${escapeHtml(u.name)}</td>
-      <td>${escapeHtml(u.email)}</td>
-      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(u.roleLabel)}</span></td>
-      <td><span class="badge" style="${empBadgeStyle} font-size:0.857rem; font-weight:700;">${escapeHtml(empStatus)}</span></td>
-      <td style="text-align:right;">
-        ${actionCellHtml}
-      </td>
-    `;
-    tbody.appendChild(tr);
+    return true;
   });
 
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:28px 16px; color:var(--text-secondary);">${USERS.length ? 'No accounts match your search or filters.' : 'No accounts found.'}</td></tr>`;
+  } else {
+    filtered.forEach(u => {
+      const tr = document.createElement('tr');
+      const roleBadgeClass = u.role === 'admin' ? 'role-admin' : u.role === 'program-head' ? 'role-program-head' : 'role-faculty';
+      const isSelf = CURRENT_USER && (u.email.toLowerCase() === CURRENT_USER.email.toLowerCase());
+      const matchingFac = facByEmail.get((u.email || '').toLowerCase());
+      const empStatus = u.employmentType || (matchingFac ? matchingFac.status : 'Full-time');
+      const empBadgeStyle = empStatus === 'Part-time'
+        ? 'background:#fef3c7; color:#b45309; border:1px solid #fde68a;'
+        : 'background:#DEF7EC; color:#03543F; border:1px solid #bbf7d0;';
+
+      let actionCellHtml = '';
+      if (isSelf) {
+        actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
+      } else if (isAdmin) {
+        actionCellHtml = `
+          <div style="display:inline-flex; gap:4px; align-items:center;">
+            ${matchingFac ? '' : `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>`}
+            <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
+            <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
+          </div>
+        `;
+      } else {
+        actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">—</span>';
+      }
+
+      tr.innerHTML = `
+        <td style="font-weight:600;">${escapeHtml(u.name)}</td>
+        <td>${escapeHtml(u.email)}</td>
+        <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(u.roleLabel)}</span></td>
+        <td><span class="badge" style="${empBadgeStyle} font-size:0.857rem; font-weight:700;">${escapeHtml(empStatus)}</span></td>
+        <td style="text-align:right;">
+          ${actionCellHtml}
+        </td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  const countHint = document.getElementById('userFilterCount');
+  if (countHint) {
+    countHint.textContent = (search || roleFilter !== 'all' || statusFilter !== 'all')
+      ? `Showing ${filtered.length} of ${USERS.length} accounts`
+      : `${USERS.length} account${USERS.length === 1 ? '' : 's'}`;
+  }
   const activeCount = document.getElementById('activeUsersCount');
   if (activeCount) activeCount.textContent = USERS.length;
 }
+
+window.downloadDatabaseBackup = async function() {
+  if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
+    alert('Access denied: Only Academic Head / Admin can download backups.');
+    return;
+  }
+  const btn = document.getElementById('btnDownloadBackup');
+  const hint = document.getElementById('backupStatusHint');
+  const prevText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Exporting…'; }
+  try {
+    const res = await fetch('api/backup.php?action=download', { headers: { Accept: 'application/json' } });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.success || !body.data) {
+      throw new Error(body.error || body.message || 'Could not download backup.');
+    }
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
+    const filename = `sti-schedule-backup-${stamp}.json`;
+    const json = JSON.stringify(body.data, null, 2);
+    if (typeof downloadTextFile === 'function') {
+      downloadTextFile(filename, json, 'application/json;charset=utf-8');
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      a.download = filename;
+      a.click();
+    }
+    const c = body.data.counts || {};
+    if (hint) hint.textContent = `Saved ${filename} (${c.schedules || 0} classes, ${c.users || 0} users, ${c.subject_catalog || 0} catalog subjects, ${c.academic_sections || 0} sections).`;
+    alert(`Backup downloaded: ${filename}`);
+  } catch (e) {
+    alert(e.message || 'Could not download the database backup.');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevText; }
+  }
+};
+
+window.restoreDatabaseBackup = async function(input) {
+  const file = input && input.files && input.files[0];
+  if (input) input.value = '';
+  if (!file) return;
+  if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
+    alert('Access denied: Only Academic Head / Admin can restore backups.');
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (e) {
+    alert('Could not read this file as valid JSON.');
+    return;
+  }
+  if (!parsed || parsed.format !== 'sti-schedule-backup' || Number(parsed.version) !== 1 || !parsed.tables) {
+    alert('This file is not a valid STI Scheduling System backup (.json).');
+    return;
+  }
+  const t = parsed.tables;
+  const exportedAt = parsed.exported_at ? new Date(parsed.exported_at).toLocaleString() : 'unknown date';
+  const summary = [
+    `File: ${file.name} (exported ${exportedAt})`,
+    `Contains: ${(t.school_years || []).length} school years, ${(t.school_terms || []).length} terms, ${(t.users || []).length} users, ${(t.classrooms || []).length} rooms, ${(t.subject_catalog || []).length} catalog subjects, ${(t.academic_sections || []).length} sections, ${(t.schedules || []).length} scheduled classes.`,
+    '',
+    'Restoring replaces ALL current scheduling data with this backup. If any error happens, the restore rolls back and nothing is changed.'
+  ].join('\n');
+  const ok = await askConfirm(summary, {
+    title: 'Restore database from this backup?',
+    confirmLabel: 'Restore Backup',
+    danger: true
+  });
+  if (!ok) return;
+
+  const btn = document.getElementById('btnRestoreBackup');
+  const hint = document.getElementById('backupStatusHint');
+  const prevText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Restoring…'; }
+  try {
+    const res = await fetch('api/backup.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'restore', backup: parsed })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.success) {
+      throw new Error(body.error || body.message || 'Restore failed.');
+    }
+    if (hint) hint.textContent = `Restored backup from ${file.name} (${body.data?.schedules ?? 0} classes, ${body.data?.users ?? 0} users).`;
+    alert('Database restored successfully. Reloading latest data…');
+    if (typeof loadServerState === 'function') await loadServerState();
+  } catch (e) {
+    alert(e.message || 'Restore failed and nothing was changed.');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevText; }
+  }
+};
 
 function showAddUserError(msg) {
   const err = document.getElementById('addUserError');

@@ -1,7 +1,6 @@
 <?php
 
 if ($action === 'save_default_loads') {
-    requireAdminRole();
     $loads = [];
     foreach (['Full-time' => 'full', 'Part-time' => 'part'] as $status => $key) {
         $min = requireIntInRange("{$status} minimum load", $input["{$key}_min"] ?? null, 0, 40);
@@ -17,7 +16,6 @@ if ($action === 'save_default_loads') {
 }
 
 if ($action === 'save_section_plan') {
-    requireAdminRole();
     $find = $db->prepare("SELECT section_id, term_id, section_code, student_count FROM academic_sections WHERE section_id = ?");
     $find->execute([(int)($input['section_id'] ?? 0)]);
     $section = $find->fetch();
@@ -144,10 +142,11 @@ if ($action === 'save_section') {
         // Check the proposed section against its current classes, before changing any records.
         $assigned = $db->prepare("SELECT s.schedule_id, s.subject_code, s.day_of_week, s.start_time, s.end_time,
                 r.room_name_number, r.room_type, r.capacity, t.subject_type, t.units, t.lecture_hours, t.lab_hours,
-                t.subject_code AS included_code
+                t.subject_code AS included_code, sc.department
             FROM schedules s JOIN classrooms r ON r.room_id = s.room_id
             LEFT JOIN term_subjects t ON t.term_id = s.term_id AND t.program = ? AND t.year_level = ?
                 AND UPPER(t.subject_code) = UPPER(s.subject_code) AND t.is_included = 1
+            LEFT JOIN subject_catalog sc ON UPPER(sc.subject_code) = UPPER(s.subject_code)
             WHERE s.term_id = ? AND UPPER(s.section_name) = UPPER(?)");
         $assigned->execute([$program, $year_level, $term_id, $previousCode]);
         $section = compact('section_code', 'shift', 'program', 'student_count');

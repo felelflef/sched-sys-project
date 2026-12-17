@@ -99,42 +99,14 @@ if ($action === 'add') {
         $hadTourismRoom = $hasOtherTourismRoom || scheduleIsTourismLab($oldRoom);
         $hasTourismRoom = $hasOtherTourismRoom || scheduleIsTourismLab($newRoom);
         // A room can still be in the published timetable after a draft edit.
-        $assigned = $db->prepare("WITH assigned AS (
-                SELECT term_id, section_name, subject_code FROM schedules WHERE room_id = ?
-                UNION
-                SELECT p.term_id, m.section_name, m.subject_code FROM schedule_publications p
-                CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb)
-                    AS m(room_id int, section_name text, subject_code text)
-                WHERE m.room_id = ?
-            )
-            SELECT a.section_code, a.program, a.student_count, s.subject_code, cat.department, t.subject_type,
-                t.units, t.lecture_hours, t.lab_hours
-            FROM assigned s JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
-            LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
-                AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
-            LEFT JOIN subject_catalog cat ON cat.subject_code = UPPER(TRIM(s.subject_code))");
-        $assigned->execute([$room_id, $room_id]);
-        foreach ($assigned->fetchAll() as $class) {
-            $problem = scheduleRoomProblem($newRoom, $class, $class, $hasTourismRoom);
-            // Do not reinterpret an assigned lecture as a lab (or the reverse).
-            if (!$problem && scheduleSubjectMinutes($class)[1] > 0
-                && scheduleRoomIsLab($oldRoom, $class['program'], $hadTourismRoom, $class)
-                    !== scheduleRoomIsLab($newRoom, $class['program'], $hasTourismRoom, $class)) {
-                $problem = "{$class['section_code']} {$class['subject_code']} would switch between lecture and lab.";
-            }
-            if ($problem !== null) {
-                $db->rollBack();
-                jsonResponse(['success' => false, 'message' => $problem . ' Move the affected classes before changing this room.'], 409);
-            }
-        }
-        if ($hadTourismRoom !== $hasTourismRoom) {
-            $otherTourism = $db->prepare("WITH assigned AS (
-                    SELECT term_id, room_id, section_name, subject_code FROM schedules WHERE room_id <> ?
+        $checkRoomClasses = function(string $op, bool $tourismOnly, callable $roomOf, callable $oldRoomOf, callable $switchMsg) use ($db, $room_id, $hadTourismRoom, $hasTourismRoom): void {
+            $stmt = $db->prepare("WITH assigned AS (
+                    SELECT term_id, room_id, section_name, subject_code FROM schedules WHERE room_id {$op} ?
                     UNION
                     SELECT p.term_id, m.room_id, m.section_name, m.subject_code FROM schedule_publications p
                     CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb)
                         AS m(room_id int, section_name text, subject_code text)
-                    WHERE m.room_id <> ?
+                    WHERE m.room_id {$op} ?
                 )
                 SELECT c.room_name_number, c.room_type, c.capacity, a.section_code, a.program, a.student_count,
                     s.subject_code, cat.department, t.subject_type, t.units, t.lecture_hours, t.lab_hours
@@ -143,22 +115,31 @@ if ($action === 'add') {
                 JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
                 LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
                     AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
-                LEFT JOIN subject_catalog cat ON cat.subject_code = UPPER(TRIM(s.subject_code))
-                WHERE a.program IN ('BSTM', 'HTTO')");
-            $otherTourism->execute([$room_id, $room_id]);
-            foreach ($otherTourism->fetchAll() as $class) {
-                $otherRoom = ['room_name_number' => $class['room_name_number'], 'room_type' => $class['room_type'], 'capacity' => (int)$class['capacity']];
-                $problem = scheduleRoomProblem($otherRoom, $class, $class, $hasTourismRoom);
+                LEFT JOIN subject_catalog cat ON UPPER(cat.subject_code) = UPPER(TRIM(s.subject_code))"
+                . ($tourismOnly ? " WHERE a.program IN ('BSTM', 'HTTO')" : ''));
+            $stmt->execute([$room_id, $room_id]);
+            foreach ($stmt->fetchAll() as $class) {
+                $targetRoom = $roomOf($class);
+                $prevRoom = $oldRoomOf($class);
+                $problem = scheduleRoomProblem($targetRoom, $class, $class, $hasTourismRoom);
+                // Do not reinterpret an assigned lecture as a lab (or the reverse).
                 if (!$problem && scheduleSubjectMinutes($class)[1] > 0
-                    && scheduleRoomIsLab($otherRoom, $class['program'], $hadTourismRoom, $class)
-                        !== scheduleRoomIsLab($otherRoom, $class['program'], $hasTourismRoom, $class)) {
-                    $problem = "{$class['section_code']} {$class['subject_code']} in {$otherRoom['room_name_number']} would switch between lecture and lab.";
+                    && scheduleRoomIsLab($prevRoom, $class['program'], $hadTourismRoom, $class)
+                        !== scheduleRoomIsLab($targetRoom, $class['program'], $hasTourismRoom, $class)) {
+                    $problem = $switchMsg($class, $targetRoom);
                 }
                 if ($problem !== null) {
                     $db->rollBack();
                     jsonResponse(['success' => false, 'message' => $problem . ' Move the affected classes before changing this room.'], 409);
                 }
             }
+        };
+        $checkRoomClasses('=', false, fn() => $newRoom, fn() => $oldRoom,
+            fn($c) => "{$c['section_code']} {$c['subject_code']} would switch between lecture and lab.");
+        if ($hadTourismRoom !== $hasTourismRoom) {
+            $otherRoomOf = fn($c) => ['room_name_number' => $c['room_name_number'], 'room_type' => $c['room_type'], 'capacity' => (int)$c['capacity']];
+            $checkRoomClasses('<>', true, $otherRoomOf, $otherRoomOf,
+                fn($c, $r) => "{$c['section_code']} {$c['subject_code']} in {$r['room_name_number']} would switch between lecture and lab.");
         }
     }
 
@@ -172,19 +153,12 @@ if ($action === 'add') {
             ->execute([$room_id]);
         $db->prepare("UPDATE school_terms SET schedule_version = schedule_version + 1
             WHERE term_id IN (SELECT term_id FROM schedules WHERE room_id = ?)")->execute([$room_id]);
-        $updatePublication = $db->prepare("UPDATE schedule_publications SET schedule_json = ? WHERE term_id = ?");
-        foreach ($db->query("SELECT term_id, schedule_json FROM schedule_publications")->fetchAll() as $publication) {
-            $rows = json_decode($publication['schedule_json'], true, 512, JSON_THROW_ON_ERROR);
-            $changed = false;
+        rewriteJsonColumn($db, 'schedule_publications', 'term_id', 'schedule_json', function(array $rows) use ($room_id, $room_name_number) {
             foreach ($rows as &$row) {
-                if ((int)$row['room_id'] === $room_id) {
-                    $row['room_name_number'] = $room_name_number;
-                    $changed = true;
-                }
+                if ((int)$row['room_id'] === $room_id) $row['room_name_number'] = $room_name_number;
             }
-            unset($row);
-            if ($changed) $updatePublication->execute([json_encode($rows, JSON_THROW_ON_ERROR), $publication['term_id']]);
-        }
+            return $rows;
+        });
     }
     $db->commit();
 

@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS users (
     employment_status VARCHAR(20) NOT NULL DEFAULT 'Full-time',
     available_days VARCHAR(30) NOT NULL DEFAULT '',
     available_shifts VARCHAR(30) NOT NULL DEFAULT '',
-    max_load INT NOT NULL DEFAULT 30,
+    max_load INT NOT NULL DEFAULT 39,
     min_load INT DEFAULT NULL,
     teaching_level VARCHAR(10) NOT NULL DEFAULT 'tertiary',
     seasoned SMALLINT NOT NULL DEFAULT 0,
@@ -208,14 +208,16 @@ CREATE TABLE IF NOT EXISTS faculty_certificates (
 -- Starting data, added once: STI's subject areas and an "FCC - {area}" certificate for each.
 -- An area or certificate deleted later in the app does not come back.
 INSERT INTO departments (department_name)
-SELECT area FROM unnest(ARRAY['IT / Computing', 'Tourism', 'Hospitality & Culinary', 'Business & Entrepreneurship',
-                              'Arts & Social Sciences', 'General Education', 'PE & NSTP']) AS area
+SELECT area FROM unnest(ARRAY['Business & Entrepreneurship', 'English', 'Filipino', 'Foreign Language',
+                              'Hospitality & Culinary', 'IT / Computing', 'Mathematics', 'PE & NSTP',
+                              'Science', 'Social Sciences', 'Tourism']) AS area
 WHERE NOT EXISTS (SELECT 1 FROM app_settings WHERE setting_key = 'areas_seeded')
 ON CONFLICT DO NOTHING;
 INSERT INTO fcc_certificates (cert_name, areas_json)
 SELECT 'FCC - ' || area, json_build_array(area)::text
-FROM unnest(ARRAY['IT / Computing', 'Tourism', 'Hospitality & Culinary', 'Business & Entrepreneurship',
-                  'Arts & Social Sciences', 'General Education', 'PE & NSTP']) AS area
+FROM unnest(ARRAY['Business & Entrepreneurship', 'English', 'Filipino', 'Foreign Language',
+                  'Hospitality & Culinary', 'IT / Computing', 'Mathematics', 'PE & NSTP',
+                  'Science', 'Social Sciences', 'Tourism']) AS area
 WHERE NOT EXISTS (SELECT 1 FROM app_settings WHERE setting_key = 'areas_seeded')
 ON CONFLICT DO NOTHING;
 INSERT INTO app_settings (setting_key, setting_value) VALUES ('areas_seeded', '1') ON CONFLICT DO NOTHING;

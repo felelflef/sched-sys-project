@@ -21,7 +21,6 @@ const TERTIARY_PROGRAMS = ['BSCS', 'BSIT', 'BSTM', 'HRS'];
 const SHS_STRANDS = ['HTCUA', 'HTTO', 'ASSH', 'B&E', 'ICT-SCPT'];
 const VALID_PROGRAMS = [...TERTIARY_PROGRAMS, ...SHS_STRANDS];
 const PROGRAM_YEARS = ['HRS' => [1, 2]];
-const SCHOOL_LEVELS = ['tertiary', 'shs'];
 const TEACHING_LEVELS = ['tertiary', 'shs', 'mixed'];
 // school day and shift windows; keep in sync with assets/js/schedule/rules.js
 const SCHOOL_DAY_START = '06:30:00';
@@ -121,7 +120,7 @@ function availabilityWindow($entry): ?array {
 }
 
 function loadDefaultLoads(PDO $db): array {
-    $loads = ['Full-time' => ['min' => 24, 'max' => 30], 'Part-time' => ['min' => 15, 'max' => 24]];
+    $loads = ['Full-time' => ['min' => 24, 'max' => 39], 'Part-time' => ['min' => 15, 'max' => 24]];
     try {
         $find = $db->prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'default_loads'");
         $find->execute();
@@ -226,12 +225,29 @@ function jsonResponse(array $data, int $code = 200): never {
     exit;
 }
 
-function loadCertificateRows(PDO $db): array {
-    try {
-        return $db->query("SELECT cert_id, cert_name, areas_json, subjects_json FROM fcc_certificates ORDER BY cert_name")->fetchAll();
-    } catch (\Throwable $e) {
-        return array_map(fn($r) => $r + ['subjects_json' => '[]'], $db->query("SELECT cert_id, cert_name, areas_json FROM fcc_certificates ORDER BY cert_name")->fetchAll());
+function teacherFitsLevel(string $teachingLevel, string $termLevel): bool {
+    return $teachingLevel === 'mixed' || $teachingLevel === $termLevel;
+}
+
+function schoolLevelLabel(string $level): string {
+    return $level === 'shs' ? 'Senior High School' : 'College';
+}
+
+function rewriteJsonColumn(PDO $db, string $table, string $idCol, string $jsonCol, callable $mutator, string $where = ''): void {
+    $update = $db->prepare("UPDATE {$table} SET {$jsonCol} = ? WHERE {$idCol} = ?");
+    $sql = "SELECT {$idCol} AS id, {$jsonCol} AS payload FROM {$table}" . ($where !== '' ? " WHERE {$where}" : '');
+    foreach ($db->query($sql)->fetchAll() as $row) {
+        $data = json_decode((string)$row['payload'], true);
+        if (!is_array($data)) continue;
+        $updated = $mutator($data);
+        if ($updated !== $data) {
+            $update->execute([$updated === null ? null : json_encode($updated, JSON_THROW_ON_ERROR), $row['id']]);
+        }
     }
+}
+
+function loadCertificateRows(PDO $db): array {
+    return $db->query("SELECT cert_id, cert_name, areas_json, subjects_json FROM fcc_certificates ORDER BY cert_name")->fetchAll();
 }
 
 function loadQualifications(PDO $db, array $override = []): array {

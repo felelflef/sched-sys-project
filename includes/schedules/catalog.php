@@ -21,52 +21,33 @@ function renameCatalogReferences(PDO $db, string $old, string $code): void {
         $saveLegacy->execute([$userId, $code]);
     }
 
-    $updateCertificate = $db->prepare("UPDATE fcc_certificates SET subjects_json = ? WHERE cert_id = ?");
-    foreach (loadCertificateRows($db) as $cert) {
-        $subjects = json_decode($cert['subjects_json'], true, 512, JSON_THROW_ON_ERROR);
-        $updated = array_values(array_unique(array_map(fn($item) => $matches($item) ? $code : $item, $subjects)));
-        if ($updated !== $subjects) $updateCertificate->execute([json_encode($updated, JSON_THROW_ON_ERROR), $cert['cert_id']]);
-    }
-
-    $updatePlan = $db->prepare("UPDATE academic_sections SET subject_teachers = ? WHERE section_id = ?");
-    foreach ($db->query("SELECT section_id, subject_teachers FROM academic_sections WHERE subject_teachers IS NOT NULL")->fetchAll() as $section) {
-        $plan = json_decode($section['subject_teachers'], true, 512, JSON_THROW_ON_ERROR);
-        $before = $plan;
-        foreach ($before as $key => $teacher) {
+    rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'subjects_json',
+        fn(array $subjects) => array_values(array_unique(array_map(fn($item) => $matches($item) ? $code : $item, $subjects))));
+    rewriteJsonColumn($db, 'academic_sections', 'section_id', 'subject_teachers', function(array $plan) use ($matches, $code) {
+        foreach (array_keys($plan) as $key) {
             if ($key === $code || !$matches($key)) continue;
-            $plan[$code] ??= $teacher;
+            $plan[$code] ??= $plan[$key];
             unset($plan[$key]);
         }
-        if ($plan !== $before) $updatePlan->execute([json_encode($plan, JSON_THROW_ON_ERROR), $section['section_id']]);
-    }
-
-    $updateSet = $db->prepare("UPDATE subject_sets SET items_json = ? WHERE set_id = ?");
-    foreach ($db->query("SELECT set_id, items_json FROM subject_sets")->fetchAll() as $set) {
-        $items = json_decode($set['items_json'], true, 512, JSON_THROW_ON_ERROR);
-        $before = $items;
+        return $plan;
+    }, 'subject_teachers IS NOT NULL');
+    rewriteJsonColumn($db, 'subject_sets', 'set_id', 'items_json', function(array $items) use ($matches, $code) {
         foreach ($items as &$item) {
             if ($matches($item['code'])) $item['code'] = $code;
         }
-        unset($item);
-        if ($items !== $before) $updateSet->execute([json_encode($items, JSON_THROW_ON_ERROR), $set['set_id']]);
-    }
-
+        return $items;
+    });
     foreach (['schedule_snapshots', 'schedule_publications'] as $table) {
-        $save = $db->prepare("UPDATE {$table} SET schedule_json = ? WHERE term_id = ?");
-        foreach ($db->query("SELECT term_id, schedule_json FROM {$table}")->fetchAll() as $saved) {
-            $rows = json_decode($saved['schedule_json'], true, 512, JSON_THROW_ON_ERROR);
-            $before = $rows;
+        rewriteJsonColumn($db, $table, 'term_id', 'schedule_json', function(array $rows) use ($matches, $code) {
             foreach ($rows as &$row) {
                 if ($matches($row['subject_code'])) $row['subject_code'] = $code;
             }
-            unset($row);
-            if ($rows !== $before) $save->execute([json_encode($rows, JSON_THROW_ON_ERROR), $saved['term_id']]);
-        }
+            return $rows;
+        });
     }
 }
 
 if ($action === 'import_catalog') {
-    requireAdminRole();
     $rows = $input['rows'] ?? null;
     $mode = ($input['mode'] ?? 'check') === 'save' ? 'save' : 'check';
     if (!is_array($rows) || !$rows) {
@@ -161,7 +142,6 @@ if ($action === 'import_catalog') {
 }
 
 if ($action === 'save_catalog_subject') {
-    requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
     $original = array_key_exists('original_code', $input) ? trim($input['original_code']) : null;
     $title = trim($input['subject_title'] ?? '');
@@ -231,7 +211,6 @@ if ($action === 'save_catalog_subject') {
 }
 
 if ($action === 'delete_catalog_subject') {
-    requireAdminRole();
     $code = strtoupper(trim($input['subject_code'] ?? ''));
     $db->beginTransaction();
     $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
@@ -239,21 +218,14 @@ if ($action === 'delete_catalog_subject') {
         $db->rollBack();
         jsonResponse(['success' => false, 'message' => "Some {$code} classes are taught through an FCC certificate, which only covers catalog subjects. Reassign them before removing {$code}. No changes were made."], 409);
     }
-    $updateCert = $db->prepare("UPDATE fcc_certificates SET subjects_json = ? WHERE cert_id = ?");
-    foreach ($db->query("SELECT cert_id, subjects_json FROM fcc_certificates")->fetchAll() as $cert) {
-        $codes = json_decode((string)$cert['subjects_json'], true) ?: [];
-        $kept = array_values(array_filter($codes, fn($c) => strtoupper((string)$c) !== $code));
-        if (count($kept) !== count($codes)) {
-            $updateCert->execute([json_encode($kept), (int)$cert['cert_id']]);
-        }
-    }
+    rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'subjects_json',
+        fn(array $codes) => array_values(array_filter($codes, fn($c) => strtoupper((string)$c) !== $code)));
     $db->prepare("DELETE FROM subject_catalog WHERE subject_code = ?")->execute([$code]);
     $db->commit();
     jsonResponse(['success' => true, 'message' => 'Subject removed']);
 }
 
 if ($action === 'save_departments') {
-    requireAdminRole();
     $names = array_values(array_unique(array_filter(array_map('trim', is_array($input['departments'] ?? null) ? $input['departments'] : []))));
     if (!$names) {
         jsonResponse(['success' => false, 'message' => 'At least one department must remain.'], 400);
@@ -279,12 +251,8 @@ if ($action === 'save_departments') {
         $remove->execute([$removed]);
     }
     if ($removedDepartments) {
-        $updateCert = $db->prepare("UPDATE fcc_certificates SET areas_json = ? WHERE cert_id = ?");
-        foreach ($db->query("SELECT cert_id, areas_json FROM fcc_certificates")->fetchAll() as $cert) {
-            $areas = json_decode((string)$cert['areas_json'], true) ?: [];
-            $moved = array_values(array_unique(array_map(fn($a) => in_array($a, $removedDepartments, true) ? $names[0] : $a, $areas)));
-            if ($moved !== $areas) $updateCert->execute([json_encode($moved), (int)$cert['cert_id']]);
-        }
+        rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'areas_json',
+            fn(array $areas) => array_values(array_unique(array_map(fn($a) => in_array($a, $removedDepartments, true) ? $names[0] : $a, $areas))));
     }
     $add = $db->prepare("INSERT INTO departments (department_name) VALUES (?) ON CONFLICT DO NOTHING");
     foreach ($names as $name) {
@@ -295,7 +263,6 @@ if ($action === 'save_departments') {
 }
 
 if ($action === 'save_subject_set') {
-    requireAdminRole();
     $setId = (int)($input['set_id'] ?? 0);
     $setName = preg_replace('/\s+/', ' ', trim((string)($input['set_name'] ?? '')));
     $items = is_array($input['items'] ?? null) ? $input['items'] : [];
@@ -331,7 +298,6 @@ if ($action === 'save_subject_set') {
 }
 
 if ($action === 'delete_subject_set') {
-    requireAdminRole();
     $db->prepare("DELETE FROM subject_sets WHERE set_id = ?")->execute([(int)($input['set_id'] ?? 0)]);
     jsonResponse(['success' => true, 'message' => 'Subject set removed']);
 }

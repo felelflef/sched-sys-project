@@ -63,12 +63,6 @@ window.openOverviewTimetable = function(mode, value) {
   switchPage('viewer');
 };
 
-function isoDate(d) {
-  return typeof localDateKey === 'function'
-    ? localDateKey(d)
-    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function utilizationTimeRange(startMin, endMin) {
   const start = formatTime12(minutesToTime(startMin));
   const end = formatTime12(minutesToTime(endMin));
@@ -87,7 +81,7 @@ function occupiedStretches(dayClasses) {
   return stretches;
 }
 
-function stretchMinutes(stretches) {
+function reportStretchMinutes(stretches) {
   let total = 0;
   let extended = 0;
   for (const [s, e] of stretches) {
@@ -121,7 +115,7 @@ function calendarBucketsForTerms(terms, clipStart = '', clipEnd = '') {
   for (const d = new Date(`${minStart}T00:00:00`); d <= end; d.setDate(d.getDate() + 1)) {
     const dow = d.getDay();
     if (dow === 0) continue;
-    const dateStr = isoDate(d);
+    const dateStr = localDateKey(d);
     const activeIds = [];
     for (const t of valid) {
       if (dateStr >= t.startDate && dateStr <= t.endDate) activeIds.push(t.id);
@@ -169,7 +163,7 @@ function dayMinutesForTermSet(termIds, roomCodes, fallbackTermId = null) {
   }
   return byDayRoom.map(roomMap => {
     let mins = 0;
-    roomMap.forEach(list => { mins += stretchMinutes(occupiedStretches(list)).total; });
+    roomMap.forEach(list => { mins += reportStretchMinutes(occupiedStretches(list)).total; });
     return mins;
   });
 }
@@ -224,14 +218,14 @@ function computeRoomUtilization(activeTerm, roomList) {
       const termList = termByRoomDay.get(k) || [];
       totalClasses += allList.length;
       if (allList.length) {
-        const st = stretchMinutes(occupiedStretches(allList));
+        const st = reportStretchMinutes(occupiedStretches(allList));
         totalMin += st.total;
         extendedMin += st.extended;
         dayTotals[di].minutes += st.total;
         dayTotals[di].extendedMinutes += st.extended;
       }
       if (termList.length) {
-        termMin += stretchMinutes(occupiedStretches(termList)).total;
+        termMin += reportStretchMinutes(occupiedStretches(termList)).total;
       }
     });
     const hours = totalMin / 60;
@@ -310,7 +304,7 @@ function renderUtilizationCard() {
     : { months: [], allBuckets: [], totalDays: 0 };
   const activeTermMonths = activeCal.months;
   const months = activeTermMonths.map(m => m.month);
-  const thisMonth = isoDate(new Date()).slice(0, 7);
+  const thisMonth = localDateKey(new Date()).slice(0, 7);
   if (!months.includes(utilizationMonth)) utilizationMonth = months.includes(thisMonth) ? thisMonth : (months[0] || '');
   const monthName = month => month ? new Date(`${month}-01T00:00:00`).toLocaleString('en-US', { month: 'long', year: 'numeric' }) : '';
 
@@ -362,7 +356,7 @@ function renderUtilizationCard() {
 
   const dayRooms = shown.map(room => {
     const stretches = occupiedStretches(allByRoomDay.get(`${room.code}|${utilizationDay}`) || []);
-    return { code: room.code, type: room.type, stretches, hours: stretchMinutes(stretches).total / 60 };
+    return { code: room.code, type: room.type, stretches, hours: reportStretchMinutes(stretches).total / 60 };
   });
   const usedToday = dayRooms.filter(r => r.hours > 0).sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code));
   const vacantToday = dayRooms.filter(r => r.hours === 0).sort((a, b) => a.code.localeCompare(b.code));

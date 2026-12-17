@@ -377,7 +377,7 @@ async function syncUsersFromDB() {
                 email: email,
                 dept: u.subject_role || DEPARTMENTS[0],
                 status: 'Full-time',
-                maxLoad: 30,
+                maxLoad: 39,
                 certificates: [],
                 bg: colors[Math.floor(Math.random() * colors.length)]
               });

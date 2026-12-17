@@ -30,6 +30,12 @@ window.alert = function(message) {
   setTimeout(() => toast.remove(), isProblem ? 12000 : 6000);
 };
 
+function requireManageData(action = 'do this') {
+  if (canManageData()) return true;
+  alert(`Access Denied: Only Academic Head / Admin or Program Head / Assistant Principal can ${action}.`);
+  return false;
+}
+
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.style.display = 'none';

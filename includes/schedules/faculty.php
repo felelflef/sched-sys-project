@@ -1,7 +1,6 @@
 <?php
 
 if ($action === 'save_faculty_qualifications') {
-    requireAdminRole();
 
     $findUser = $db->prepare("SELECT user_id FROM users WHERE email = ? AND role IN ('faculty', 'program-head')");
     $findUser->execute([trim($input['email'] ?? '')]);
@@ -41,7 +40,6 @@ if ($action === 'save_faculty_qualifications') {
 }
 
 if ($action === 'save_certificate') {
-    requireAdminRole();
     $certId = (int)($input['cert_id'] ?? 0);
     [$name, $areas, $subjects] = cleanCertificate($db, $input);
     $db->beginTransaction();
@@ -73,7 +71,6 @@ if ($action === 'save_certificate') {
 }
 
 if ($action === 'delete_certificate') {
-    requireAdminRole();
     $certId = (int)($input['cert_id'] ?? 0);
     $db->beginTransaction();
     $blocked = classesLosingQualification($db, ['certAreas' => [$certId => null]]);
@@ -88,7 +85,6 @@ if ($action === 'delete_certificate') {
 }
 
 if ($action === 'save_faculty_availability') {
-    requireAdminRole();
     $status = $input['status'] ?? '';
     if (!in_array($status, ['Full-time', 'Part-time'], true)) {
         rejectInput('Employment status must be Full-time or Part-time.');
@@ -120,7 +116,7 @@ if ($action === 'save_faculty_availability') {
         jsonResponse(['success' => false, 'message' => 'That teacher has no user account in the database.'], 404);
     }
 
-    $maxLoad = requireIntInRange('Maximum load', $input['max_load'] ?? 30, 3, 40);
+    $maxLoad = requireIntInRange('Maximum load', $input['max_load'] ?? 39, 3, 40);
     $minLoad = isset($input['min_load']) && $input['min_load'] !== '' ? requireIntInRange('Minimum load', $input['min_load'], 0, 40) : null;
     if ($minLoad !== null && $minLoad > $maxLoad) {
         rejectInput("The minimum load ({$minLoad} units) can't be more than the maximum ({$maxLoad} units).");
@@ -128,7 +124,7 @@ if ($action === 'save_faculty_availability') {
     $teachingLevel = in_array($input['teaching_level'] ?? '', TEACHING_LEVELS, true) ? $input['teaching_level'] : 'tertiary';
 
     $levelChanged = $teachingLevel !== ($current['teaching_level'] ?: 'tertiary');
-    $loadLowered = $maxLoad < ((int)$current['max_load'] ?: 30);
+    $loadLowered = $maxLoad < ((int)$current['max_load'] ?: 39);
     $problem = teacherChangeProblem($db, $userId, $days ? ['days' => $days, 'shifts' => $shifts] : null, $levelChanged ? $teachingLevel : null, $loadLowered ? $maxLoad : null);
     if ($problem !== null) {
         jsonResponse(['success' => false, 'message' => 'This teacher ' . lcfirst($problem) . ' Reassign those classes first. No changes were made.'], 409);

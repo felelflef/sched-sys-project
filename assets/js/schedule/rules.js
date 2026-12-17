@@ -163,10 +163,6 @@ function formatUnits(units) {
   return +Number(units || 0).toFixed(1);
 }
 
-function facultyWeeklyHours(name) {
-  return activeTermClasses().filter(c => c.instructor === name).reduce((sum, c) => sum + classMinutes(c), 0) / 60;
-}
-
 function sectionSubjectProgress(section) {
   const { activeTerm } = getActiveAcademicContext();
   const classes = activeTermClasses().filter(c => c.section === section.code);

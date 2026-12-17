@@ -134,15 +134,15 @@ let SUBJECTS = [
 let DEPARTMENTS = ["IT / Computing","Tourism","Hospitality & Culinary","Business & Entrepreneurship","Arts & Social Sciences","General Education","PE & NSTP"];
 
 let FACULTY = [
-  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [1], bg: '#25447A' },
-  { name: 'Program Head', email: 'proh@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 30, certificates: [1], bg: '#2E7D5B' },
-  { name: 'Faculty Member', email: 'faculty@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 30, certificates: [1], bg: '#6C3483' },
-  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', dept: 'Tourism', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [2], bg: '#0E7490' },
-  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', dept: 'Hospitality & Culinary', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [3], bg: '#D97706' },
-  { name: 'Prof. Business Faculty', email: 'business@sti.edu', dept: 'Business & Entrepreneurship', status: 'Full-time', maxLoad: 30, teachingLevel: 'shs', certificates: [4], bg: '#2563EB' },
+  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [1], bg: '#25447A' },
+  { name: 'Program Head', email: 'proh@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, certificates: [1], bg: '#2E7D5B' },
+  { name: 'Faculty Member', email: 'faculty@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, certificates: [1], bg: '#6C3483' },
+  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', dept: 'Tourism', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [2], bg: '#0E7490' },
+  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', dept: 'Hospitality & Culinary', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [3], bg: '#D97706' },
+  { name: 'Prof. Business Faculty', email: 'business@sti.edu', dept: 'Business & Entrepreneurship', status: 'Full-time', maxLoad: 39, teachingLevel: 'shs', certificates: [4], bg: '#2563EB' },
   { name: 'Prof. Arts & Humanities', email: 'arts@sti.edu', dept: 'Arts & Social Sciences', status: 'Part-time', maxLoad: 24, minLoad: 15, teachingLevel: 'shs', certificates: [5], bg: '#BE185D' },
-  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', dept: 'General Education', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [6], bg: '#0D9488' },
-  { name: 'Coach PE Instructor', email: 'pe@sti.edu', dept: 'PE & NSTP', status: 'Full-time', maxLoad: 30, teachingLevel: 'mixed', certificates: [7], bg: '#4B5563' }
+  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', dept: 'General Education', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [6], bg: '#0D9488' },
+  { name: 'Coach PE Instructor', email: 'pe@sti.edu', dept: 'PE & NSTP', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [7], bg: '#4B5563' }
 ];
 
 let FCC_CERTIFICATES = DEPARTMENTS.map((dept, i) => ({ id: i + 1, name: `FCC - ${dept}`, areas: [dept], subjects: [] }));

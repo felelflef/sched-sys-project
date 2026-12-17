@@ -1,6 +1,4 @@
 const AI_DRAFT_BATCH_SIZE = 8;
-const AI_DRAFT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 let aiDraftResult = null;
 
 function aiDraftSubjectsFor(section, termId) {
@@ -9,18 +7,10 @@ function aiDraftSubjectsFor(section, termId) {
   );
 }
 
-function aiDraftRoomFits(room, subject, section) {
-  return !roomFitProblem(room, subject, section);
-}
-
 function aiDraftPartHours(classes, cls, subject, section) {
   const part = classPart(cls, subject, section.program);
   return classes.filter(c => c.section === cls.section && c.subjectCode === cls.subjectCode && classPart(c, subject, section.program) === part)
-    .reduce((sum, c) => sum + aiDraftHours(c), 0);
-}
-
-function aiDraftHours(cls) {
-  return (timeToMinutes(cls.endTime) - timeToMinutes(cls.startTime)) / 60;
+    .reduce((sum, c) => sum + classMinutes(c) / 60, 0);
 }
 
 function aiDraftRejectReason(raw, accepted, sections, termId) {
@@ -32,14 +22,14 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
 
   const room = ROOMS.find(r => r.code === raw.room);
   if (!room) return 'Unknown room';
-  if (!aiDraftRoomFits(room, subject, section)) return 'Room is too small or the wrong type';
+  if (roomFitProblem(room, subject, section)) return 'Room is too small or the wrong type';
 
   const teacher = FACULTY.find(f => f.name === raw.teacher);
   if (!teacher) return 'Unknown teacher';
   const eligibility = checkFacultySubjectConflict(raw.teacher, raw.subject, raw.section);
   if (eligibility) return 'Teacher is not qualified for this subject';
 
-  if (!AI_DRAFT_DAYS.includes(raw.day)) return 'Invalid day';
+  if (!DAYS.includes(raw.day)) return 'Invalid day';
   const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   if (!clockTime.test(raw.start) || !clockTime.test(raw.end)) return 'Invalid time';
   const start = timeToMinutes(raw.start);
@@ -114,7 +104,7 @@ function aiDraftWarnings(schedules, sections, termId) {
     aiDraftSubjectsFor(section, termId).forEach(subject => {
       subjectParts(subject).forEach(({ part, minutes }) => {
         const scheduled = schedules.filter(c => c.section === section.code && c.subjectCode === subject.code && classPart(c, subject, section.program) === part)
-          .reduce((sum, c) => sum + aiDraftHours(c), 0);
+          .reduce((sum, c) => sum + classMinutes(c) / 60, 0);
         const required = minutes / 60;
         if (scheduled > 0 && scheduled < required) {
           warnings.push(`${section.code} ${subjectPartLabel(subject, part)}: ${scheduled} of ${required} required hours`);
@@ -325,7 +315,7 @@ function aiDraftRenderPreview(r) {
   const sectionTables = r.sections.map(section => {
     const rows = r.schedules
       .filter(c => c.section === section.code)
-      .sort((a, b) => AI_DRAFT_DAYS.indexOf(a.day) - AI_DRAFT_DAYS.indexOf(b.day) || timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
+      .sort((a, b) => DAYS.indexOf(a.day) - DAYS.indexOf(b.day) || timeToMinutes(a.startTime) - timeToMinutes(b.startTime))
       .map(c => `<tr>
         <td>${escapeHtml(c.day)}</td>
         <td>${formatTime12(c.startTime)} – ${formatTime12(c.endTime)}</td>
