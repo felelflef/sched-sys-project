@@ -402,7 +402,7 @@ function collegePairIssue(array $rows, array $subjects, array $labRooms): ?strin
         $area = trim($subject['department'] ?? '');
         $ge = preg_match('/^(ge|general education)$/i', $area) || preg_match('/^GE[ -]?\d/i', $r[3]);
         [$lec, $lab] = scheduleSubjectMinutes($subject);
-        $it = $lab && preg_match('~^it\s*/\s*computing$~i', $area);
+        $it = $lab && !preg_match('/^STIC[ -]?100[34]$/i', trim($r[3])) && preg_match('~^it\s*/\s*computing$~i', $area);
         if (!$ge && !$it) continue;
         $isLab = isset($labRooms[$r[1]]);
         $groups[$key . '|' . (int)$isLab][] = $r;
@@ -578,12 +578,12 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         $limit = (int)$t['max_load'] ?: 30;
         $total = max($newLoad[$id] ?? 0, $sameLevelMax[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
-        if ($allowOverload) {
+        if ($allowOverload && !$generated) {
             $warnings[] = ['teacher' => $t['name'], 'assigned' => $total, 'limit' => $limit];
-        } elseif ($newLoad[$id] > ($oldLoad[$id] ?? 0) + 0.001) {
+        } elseif ($generated || $newLoad[$id] > ($oldLoad[$id] ?? 0) + 0.001) {
             $loadUnits = round($total, 1);
             $counting = ($otherLoad[$id] ?? 0) > 0 || ($sameLevelMax[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
-            jsonResponse(['success' => false, 'message' => "{$t['name']} would teach {$loadUnits} units{$counting}, over their {$limit}-unit max load. No changes were made."], 409);
+            jsonResponse(['success' => false, 'error' => "{$t['name']} would teach {$loadUnits} units{$counting}, over their {$limit}-unit max load. No changes were made."], 409);
         }
     }
     return $warnings;
