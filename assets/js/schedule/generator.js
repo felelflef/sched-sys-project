@@ -189,7 +189,8 @@ function renderGenerateSummary(loadWarnings = null) {
       ${line(true, `${classes.length} classes placed; ${sections.length - short.length} of ${sections.length} sections fully scheduled`)}
       ${line(short.length === 0, short.length === 0 ? 'Every required hour is on the timetable' : `${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours; the list below says why`)}
       ${level === 'tertiary'
-        ? line(true, `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes (Wed–Sat pair)`)
+        ? line(true, 'Class hours by day: ' + DAYS.map(day => day + ' ' + formatUnits(
+          classes.filter(c => c.day === day).reduce((sum, c) => sum + classMinutes(c), 0) / 60)).join(' / '))
         : line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
       ${over.length ? over.map(warning => line(false, escapeHtml(generatedLoadMessage(warning, activeTerm.id)))).join('') : line(true, 'No teacher is over their maximum load')}
       ${gaps.length ? line(false, gaps.length + " unnecessary gaps (" + formatUnits(gaps.reduce((n, g) => n + g.to - g.from, 0) / 60) + " hours)") : line(true, "No unnecessary section gaps")}
@@ -500,10 +501,20 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
       return sum + Math.max(0, facultyMinUnits(f) - (loads.get(f.name) || 0) - prepared.otherLoad.get(f.name));
     }, 0);
     const usage = new Map();
-    const sectionDays = new Set();
+    const sectionDays = new Map();
+    const openingDays = new Set();
+    let concentration = 0;
     for (const c of classes) {
       usage.set(c.room, (usage.get(c.room) || 0) + classMinutes(c));
-      if (level === 'shs') sectionDays.add(c.section + '|' + c.day);
+      const key = c.section + '|' + c.day;
+      const before = sectionDays.get(key) || 0;
+      const after = before + classMinutes(c);
+      sectionDays.set(key, after);
+      if (level === 'tertiary') {
+        // At equal coverage, lower squared daily totals favor a balanced week.
+        concentration += after * after - before * before;
+        if (timeToMinutes(c.startTime) === CLASS_DAY_START) openingDays.add(c.day);
+      }
     }
     const [minHours, maxHours] = ROOM_WEEK_TARGET_HOURS;
     let roomOver = 0, roomUnder = 0;
@@ -516,7 +527,8 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
     return {
       incomplete: new Set(UNASSIGNED_CLASSES.map(u => u.section)).size, deficit,
       longest: gaps.reduce((max, g) => Math.max(max, g.to - g.from), 0),
-      saturday: new Set(classes.filter(c => c.day === 'Sat').map(c => c.section)).size,
+      concentration, openingDays: openingDays.size,
+      saturday: level === 'shs' ? new Set(classes.filter(c => c.day === 'Sat').map(c => c.section)).size : 0,
       classes, packRooms, unassigned: UNASSIGNED_CLASSES,
       missing: UNASSIGNED_CLASSES.reduce((sum, item) => sum + item.minutes, 0),
       gapMinutes: gaps.reduce((sum, g) => sum + (g.sectionBreak ? 0 : g.to - g.from), 0),
@@ -529,8 +541,11 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
     || (level === 'shs' ? Number(!!a.gapMinutes) - Number(!!b.gapMinutes) : 0)
     || a.missing - b.missing || a.gapMinutes - b.gapMinutes
     || a.incomplete - b.incomplete || a.longest - b.longest
+    || b.openingDays - a.openingDays || a.concentration - b.concentration
     || a.deficit - b.deficit || a.late - b.late || a.saturday - b.saturday
-    || a.roomOver - b.roomOver || a.days - b.days || a.rooms - b.rooms || a.roomUnder - b.roomUnder;
+    || a.roomOver - b.roomOver
+    || (level === 'tertiary' ? b.rooms - a.rooms : a.days - b.days || a.rooms - b.rooms)
+    || a.roomUnder - b.roomUnder;
   const runOnce = options => {
     // A repair supplies its own retained classes, including the original locks.
     const classes = generateSmartBaselineSchedules({ seed, prepared, ...options });
@@ -1405,12 +1420,12 @@ function collegePlacementSearch(sec, calendar, roomChoices, dayPlans, lengths, f
       const preferred = suggested.length > 0 && meetings.every(m => suggested.some(c =>
         c.day === m.day && c.startTime === m.start && c.endTime === m.end));
       const late = sec.shift === 'PM' ? 0 : Math.max(0, from + Math.max(...lengths) - NORMAL_DAY_END_MINUTE);
-      slots.push({ meetings, large, idle, from, preferred, late, saturday: Number(days.includes('Sat')),
-        newDays: blocks.filter(list => !list.length).length });
+      const load = blocks.reduce((total, list) => total + list.reduce((sum, [s, e]) => sum + e - s, 0), 0);
+      slots.push({ meetings, large, idle, from, preferred, late, load });
     }
   }
-  slots.sort((a, b) => a.idle - b.idle || a.late - b.late || a.saturday - b.saturday
-    || a.newDays - b.newDays || a.from - b.from || b.preferred - a.preferred);
+  slots.sort((a, b) => a.idle - b.idle || a.late - b.late || a.load - b.load
+    || a.from - b.from || b.preferred - a.preferred);
   // Preserve the home-room, capacity and overflow tiers from planGenerationRooms.
   const rooms = roomChoices.flat(2);
   return function findPairedPlacement(teachers, large) {
