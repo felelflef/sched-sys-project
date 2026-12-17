@@ -8,10 +8,11 @@
       <div id="catalogImportError" style="display:none; color:var(--danger); font-size:0.857rem; margin-bottom:14px; padding:9px 14px; background:#FFF5F5; border-radius:6px; border:1px solid #FADBD8;"></div>
 
       <div id="catalogImportStepFile">
-        <p style="font-size:0.929rem; margin:0 0 10px;">Add many subjects at once from an Excel (.xlsx, .xls) or CSV file. Every row is checked before anything is saved. Once a subject is in the catalog, typing or picking its code when loading a term fills in its title, units and subject area.</p>
+        <p>Choose a program curriculum or the catalog template in Excel or CSV format. Use the first sheet. Review the subjects and tick the ones you want to add.</p>
         <ul style="font-size:0.857rem; color:var(--text-secondary); margin:0 0 14px 18px; padding:0; line-height:1.6;">
-          <li><strong>Required:</strong> Course Code, Subject Title, Subject Area and Units (1 to 6).</li>
-          <li><strong>Optional:</strong> Level (College, SHS or Both; blank means Both).</li>
+          <li><strong>Program curriculum</strong> uses Subject Area + Catalog No, Description and Unit/s. Review the suggested teaching departments. Subjects are added as College.</li>
+          <li><strong>Catalog template</strong> uses Course Code, Subject Title, Subject Area and Units. Level is optional and defaults to Both.</li>
+          <li>Enter 1 to 6 units. Year, term and component are for review only. Importing does not load a term.</li>
           <li>Codes already in the catalog, or repeated in the file, are skipped; existing subjects are never changed.</li>
         </ul>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
@@ -22,19 +23,25 @@
         </div>
       </div>
 
-      <div id="catalogImportStepCheck" style="display:none;">
-        <p id="catalogImportSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>
+      <fieldset id="catalogImportStepCheck" style="display:none;border:0;padding:0;margin:0;min-width:0">
+        <p id="catalogImportSummary" aria-live="polite" style="margin:0 0 10px"></p>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <select id="catalogImportGroup" aria-label="Year, term or elective group" onchange="renderCatalogImportCheck()"></select>
+          <label><input type="checkbox" id="catalogImportAll" onchange="selectCatalogRows(this.checked)"> Select all visible ready rows</label>
+          <button type="button" class="btn btn-outline btn-sm" onclick="selectCatalogRows(false,true)">Clear all</button>
+          <button type="button" class="btn btn-outline btn-sm" id="catalogImportRecheck" hidden onclick="recheckCatalogRows()">Check changes</button>
+        </div>
         <div class="data-table-wrapper" style="max-height:48vh; overflow:auto;">
           <table class="data-table">
-            <thead><tr><th>Row</th><th>Course Code</th><th>Subject Title</th><th>Units</th><th>Status</th><th>Notes</th></tr></thead>
+            <thead><tr><th>Add</th><th>Course</th><th>Subject title</th><th>Units</th><th>Teaching department</th><th>Status</th></tr></thead>
             <tbody id="catalogImportTableBody"></tbody>
           </table>
         </div>
         <div class="dialog-actions">
           <button class="btn btn-outline" onclick="backToCatalogImportFile()">Choose Another File</button>
-          <button class="btn btn-primary" id="btnCatalogImportSave" onclick="saveCatalogImport()">Import Ready Rows</button>
+          <button class="btn btn-primary" id="btnCatalogImportSave" disabled onclick="saveCatalogImport()">Import Selected</button>
         </div>
-      </div>
+      </fieldset>
 
       <div id="catalogImportStepDone" style="display:none;">
         <p id="catalogImportDoneSummary" style="font-size:0.929rem; margin:0 0 12px;"></p>

@@ -4,7 +4,7 @@ const ROOM_WEEKLY_HOURS = ROOM_DAY_HOURS * 6;
 function reportTable(headings, rows, emptyMessage) {
   if (rows.length === 0) return `<p class="report-empty">${escapeHtml(emptyMessage)}</p>`;
   return `<div class="data-table-wrapper"><table class="data-table">
-    <thead><tr>${headings.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+    <thead><tr>${headings.map(h => `<th scope="col">${escapeHtml(h)}</th>`).join('')}</tr></thead>
     <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody>
   </table></div>`;
 }
@@ -276,6 +276,11 @@ function roomFilterButtonsHtml() {
       data-type="${escapeHtml(t)}" onclick="setUtilizationTypeFilter(this.dataset.type)">${escapeHtml(t === 'All' ? 'All Rooms' : t)}</button>`).join('');
 }
 
+function roomHoursNote(target, concurrent) {
+  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours.</p>
+    <p>Mon-Sat, 7 AM-5 PM. Early and evening classes also count.${concurrent ? ' Includes overlapping terms.' : ''}</p>`;
+}
+
 function renderUtilizationCard() {
   const box = document.getElementById('utilizationCard');
   if (!box) return;
@@ -321,10 +326,10 @@ function renderUtilizationCard() {
 
   const pickedDay = days.find(d => d.day === utilizationDay) || days[0];
   const periodTiles = [
-    [pct(pickedDay.percent), `Day: ${utilizationDay}`, `${hrs(Math.round(pickedDay.hours * 10) / 10)} of ${hrs(pickedDay.available)} room-hours`],
+    [pct(pickedDay.percent), `${utilizationDay}`, `${hrs(Math.round(pickedDay.hours * 10) / 10)} of ${hrs(pickedDay.available)} room-hours`],
     [pct(overall), 'Week', `${hrs(Math.round(occupied * 10) / 10)} of ${hrs(available)} room-hours`],
-    [pct(pickedMonth.percent), `Month: ${monthName(utilizationMonth) || '—'}`, `${hrs(Math.round(pickedMonth.used))} of ${hrs(pickedMonth.available)} room-hours · ${pickedMonth.days} class days`],
-    [pct(yearTotals.percent), `School year: ${activeSy.yearCode}`, `${hrs(Math.round(yearTotals.used))} of ${hrs(yearTotals.available)} room-hours · ${yearTotals.days} class days in ${yearTerms.length} term${yearTerms.length === 1 ? '' : 's'}`]
+    [pct(pickedMonth.percent), `${monthName(utilizationMonth) || '—'}`, `${hrs(Math.round(pickedMonth.used))} of ${hrs(pickedMonth.available)} room-hours · ${pickedMonth.days} class days`],
+    [pct(yearTotals.percent), `${activeSy.yearCode}`, `${hrs(Math.round(yearTotals.used))} of ${hrs(yearTotals.available)} room-hours · ${yearTotals.days} class days in ${yearTerms.length} term${yearTerms.length === 1 ? '' : 's'}`]
   ];
   const monthColumns = monthTotals.map(m => `
     <button type="button" class="util-day${m.month === utilizationMonth ? ' is-selected' : ''}" aria-pressed="${m.month === utilizationMonth}"
@@ -338,11 +343,11 @@ function renderUtilizationCard() {
   const inUseHours = inUse.reduce((sum, r) => sum + r.hours, 0);
   const inUseAverage = inUse.length ? inUseHours / (inUse.length * ROOM_WEEKLY_HOURS) * 100 : 0;
   const tiles = [
-    [pct(inUseAverage), `Rooms in use (${inUse.length}): average use`],
-    [pct(overall), `All ${shown.length} rooms, counting free ones`],
+    [pct(inUseAverage), `Average use of ${inUse.length} active rooms`],
+    [pct(overall), `Across all ${shown.length} rooms`],
     [`${hrs(Math.round(occupied * 10) / 10)} <span class="util-tile-of">of ${hrs(available)} hrs</span>`, 'Hours occupied vs available'],
-    [`${inTarget} <span class="util-tile-of">of ${inUse.length}</span>`, `Rooms in use at ${targetHoursLabel} hrs a week`],
-    [belowTarget, `Rooms in use under ${minRoomHours} hrs`]
+    [`${inTarget} <span class="util-tile-of">of ${inUse.length}</span>`, `At target`],
+    [belowTarget, `Active rooms below target`]
   ];
 
   const dayColumns = days.map(d => `
@@ -385,24 +390,25 @@ function renderUtilizationCard() {
       </div>`;
   }).join('');
 
-  const overlapCopy = hasConcurrent ? ', including overlapping College/SHS terms' : '';
   box.innerHTML = `
     <div class="card-header util-header">
-      <div><h3>Classroom Utilization</h3><p>Hours each room is occupied against the ${ROOM_WEEKLY_HOURS}-hour core week (Mon–Sat, 7:00 AM–5:00 PM; early/evening classes also count)${overlapCopy}; target ${targetHoursLabel} hrs for each room in use</p></div>
+      <div><h3>Classroom Utilization</h3>${roomHoursNote(targetHoursLabel, hasConcurrent)}</div>
       <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
     </div>
     <div class="util-body">
       ${shown.length === 0 ? '<p class="report-empty">No rooms of this type yet.</p>' : `
-      <div class="util-tiles">${tiles.map(([value, label]) => `<div class="util-tile"><div class="util-tile-value">${value}</div><div class="util-tile-label">${escapeHtml(label)}</div></div>`).join('')}</div>
-      <h4 class="util-subtitle">By period <small>the weekly timetable repeated over the term's class days (Mon–Sat); breaks between terms are left out</small></h4>
+      <h4 class="util-subtitle">By period <small>Class days only, excluding breaks between terms</small></h4>
       <div class="util-tiles util-period-tiles">${periodTiles.map(([value, label, note]) => `<div class="util-tile"><div class="util-tile-label util-period-label">${escapeHtml(label)}</div><div class="util-tile-value">${value}</div><div class="util-tile-label">${escapeHtml(note)}</div></div>`).join('')}</div>
-      ${months.length ? `<h4 class="util-subtitle">By month <small>${escapeHtml(activeTerm.termName)}, ${escapeHtml(activeSy.yearCode)}; pick a month</small></h4>
+      <div class="util-tiles">${tiles.map(([value, label]) => `<div class="util-tile"><div class="util-tile-value">${value}</div><div class="util-tile-label">${escapeHtml(label)}</div></div>`).join('')}</div>
+      <div class="report-charts"><div>
+      ${months.length ? `<h4 class="util-subtitle">By month <small>Select a month</small></h4>
       <div class="util-days util-months" role="group" aria-label="Month">${monthColumns}</div>` : '<p class="util-none">Set the term\'s start and end dates in Step 2 to see the month and year figures.</p>'}
-      <h4 class="util-subtitle">Busiest days <small>room-hours used out of room-hours available that day; pick a day to see its rooms</small></h4>
+      </div><div><h4 class="util-subtitle">By day <small>Select a day to see room availability</small></h4>
       <div class="util-days" role="group" aria-label="Day">${dayColumns}</div>
+      </div></div>
       <div class="util-day-rooms">
         <div class="util-day-col">
-          <h4 class="util-subtitle">Utilized on ${escapeHtml(utilizationDay)} <span class="util-count">${usedToday.length}</span></h4>
+          <h4 class="util-subtitle">In use on ${escapeHtml(utilizationDay)} <span class="util-count">${usedToday.length}</span></h4>
           ${usedList}
         </div>
         <div class="util-day-col">
@@ -410,7 +416,7 @@ function renderUtilizationCard() {
           ${vacantList}
         </div>
       </div>
-      <h4 class="util-subtitle">By room <small>busiest first; click a room to open its timetable</small></h4>
+      <h4 class="util-subtitle">Weekly hours by room <small>Select a room to view its timetable</small></h4>
       <div class="util-rows">${roomRows}</div>`}
     </div>`;
 }
@@ -428,11 +434,11 @@ function renderRoomUseCard() {
 
   box.innerHTML = `
     <div class="card-header util-header">
-      <div><h3>Room Use</h3><p>Share of the ${ROOM_WEEKLY_HOURS}-hour core week (Mon–Sat, 7:00 AM–5:00 PM)${hasConcurrent ? ', including overlapping terms' : ''}; target ${targetHoursLabel} hrs</p></div>
+      <div><h3>Room Details</h3>${roomHoursNote(targetHoursLabel, hasConcurrent)}</div>
       <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
     </div>
     ${reportTable(
-      ['Room', 'Type', 'Classes', 'Hours', 'Use', 'Target Status'],
+      ['Room', 'Type', 'Classes', 'Hours', 'Weekly use', 'Target'],
       rooms.map(r => {
         const notes = [];
         if (r.otherHours > 0.01) notes.push(`incl. ${hrs(Math.round(r.otherHours * 10) / 10)} hrs overlapping`);
@@ -519,25 +525,24 @@ function renderScheduleReports() {
   const underMin = levelLoads.filter(l => !noClasses(l) && l.units < l.min - 0.001);
 
   const summary = [
-    ['Classes This Term', classes.length, 'utilization', 'View Classroom Utilization'],
-    ['Subjects Missing Hours', missing.length, 'missing', 'View Subjects Missing Hours'],
-    ['Teachers Over Max', overLimit.length, 'loads', 'View Teacher Loads'],
-    ['Teachers Under Min', underMin.length, 'loads', 'View Teacher Loads']
+    ['Classes this term', classes.length, 'utilization', 'View Classroom Utilization'],
+    ['Components missing hours', missing.length, 'missing', 'View Subjects Missing Hours'],
+    ['Faculty above maximum', overLimit.length, 'loads', 'View Faculty Loads'],
+    ['Faculty below minimum', underMin.length, 'loads', 'View Faculty Loads']
   ];
-  const loadBadge = l => l.units > l.max + 0.001 ? '<span class="badge badge-danger">Over max</span>'
+  const loadBadge = l => l.units > l.max + 0.001 ? '<span class="badge badge-danger">Above maximum</span>'
     : noClasses(l) ? '<span class="badge">No classes</span>'
-    : l.units < l.min - 0.001 ? '<span class="badge badge-warning">Under min</span>' : '<span class="badge badge-success">Within range</span>';
-  const levelBadge = lvl => {
-    const style = lvl === 'shs' ? 'background:#F3E8FF; color:#6B21A8;' : lvl === 'mixed' ? 'background:#FEF3C7; color:#92400E;' : 'background:#DBEAFE; color:#1E40AF;';
+    : l.units < l.min - 0.001 ? '<span class="badge badge-warning">Below minimum</span>' : '<span class="badge badge-success">Within range</span>';
+  const levelLabel = lvl => {
     const shortLabel = lvl === 'shs' ? 'SHS' : lvl === 'mixed' ? 'Both' : 'College';
-    return `<span class="badge" style="${style}" title="${escapeHtml(TEACHING_LEVEL_NAMES[lvl] || shortLabel)}">${shortLabel}</span>`;
+    return `<small class="report-level" title="${escapeHtml(TEACHING_LEVEL_NAMES[lvl] || shortLabel)}">${shortLabel}</small>`;
   };
 
   const tabs = [
-    ['utilization', 'Utilization'],
+    ['utilization', 'Classroom Utilization'],
     ['missing', `Missing Hours${missing.length ? ` (${missing.length})` : ''}`],
-    ['loads', 'Teacher Loads'],
-    ['rooms', 'Room Use']
+    ['loads', 'Faculty Loads'],
+    ['rooms', 'Room Details']
   ];
   if (!tabs.some(([key]) => key === reportsTab)) reportsTab = 'utilization';
   const panel = (key, html) => `<div class="report-tab-panel" id="reportPanel-${key}" role="tabpanel" aria-labelledby="reportTab-${key}" ${key === reportsTab ? '' : 'hidden'}>${html}</div>`;
@@ -549,7 +554,7 @@ function renderScheduleReports() {
       ${reportsTermSwitcherHtml(activeSy, activeTerm)}
     </div>
     <div class="stats-row">${summary.map(([label, value, tabKey, title]) => `
-      <button type="button" class="stat-card report-kpi-btn" onclick="setReportsTab('${tabKey}')" title="${escapeHtml(title)}">
+      <button type="button" class="stat-card report-kpi-btn${value && tabKey !== 'utilization' ? ' report-attention' : ''}" onclick="setReportsTab('${tabKey}')" title="${escapeHtml(title)}">
         <div><div class="stat-value">${value}</div><div class="stat-label">${escapeHtml(label)}</div></div>
       </button>`).join('')}
     </div>
@@ -558,7 +563,7 @@ function renderScheduleReports() {
         aria-selected="${key === reportsTab}" aria-controls="reportPanel-${key}" data-tab="${key}" onclick="setReportsTab(this.dataset.tab)">${escapeHtml(label)}</button>`).join('')}
     </div>
     ${panel('utilization', '<div class="card report-card" id="utilizationCard"></div>')}
-    ${panel('missing', `<div class="card report-card"><div class="card-header"><div><h3>Subjects Missing Hours</h3><p>Included subjects that don't have their full weekly hours yet; click a section to open its timetable</p></div></div>
+    ${panel('missing', `<div class="card report-card"><div class="card-header"><div><h3>Missing Hours</h3><p>Each row shows a subject or component with missing weekly hours. Select a section to view its timetable.</p></div></div>
       ${reportTable(
         ['Section', 'Subject', 'Required', 'Scheduled', 'Remaining'],
         missing.map(m => [
@@ -571,21 +576,19 @@ function renderScheduleReports() {
         'Every subject has its full weekly hours.'
       )}
     </div>`)}
-    ${panel('loads', `<div class="card report-card"><div class="card-header util-header"><div><h3>Teacher Loads</h3><p>Teaching units against each teacher's minimum and maximum, counting overlapping College/SHS terms (SHS classes count 1 unit per teaching hour)</p></div>
+    ${panel('loads', `<div class="card report-card"><div class="card-header util-header"><div><h3>Faculty Loads</h3><p>Units include overlapping terms. Hours cover this term only. Each SHS teaching hour counts as one unit.</p></div>
       <div class="util-filter" role="group" aria-label="Teacher level filter">
         <button type="button" class="btn btn-sm ${teacherLoadScope === 'level' ? 'btn-primary' : 'btn-outline'}" aria-pressed="${teacherLoadScope === 'level'}" onclick="setTeacherLoadScope('level')">${termLevelLabel} Faculty (${levelLoads.length})</button>
         <button type="button" class="btn btn-sm ${teacherLoadScope === 'all' ? 'btn-primary' : 'btn-outline'}" aria-pressed="${teacherLoadScope === 'all'}" onclick="setTeacherLoadScope('all')">All Faculty (${allLoads.length})</button>
       </div></div>
       ${reportTable(
-        ['Teacher', 'Level', 'Status', 'Classes', 'Units', 'Hours this term', 'Min–Max', 'Load Status'],
+        ['Faculty', 'Employment', 'Classes', 'Units / range', 'Term hours', 'Load status'],
         shownLoads.map(l => [
-          `<button type="button" class="report-jump-link" onclick="openOverviewTimetable('teacher', ${jsArg(l.name)})" title="Open ${escapeHtml(l.name)} timetable"><strong>${escapeHtml(l.name)}</strong></button>`,
-          levelBadge(l.level),
+          `<button type="button" class="report-jump-link" onclick="openOverviewTimetable('teacher', ${jsArg(l.name)})" title="Open ${escapeHtml(l.name)} timetable"><strong>${escapeHtml(l.name)}</strong></button>${levelLabel(l.level)}`,
           escapeHtml(l.status),
           l.classes,
-          `${formatUnits(l.units)} units${l.otherUnits > 0 ? ` <span class="report-subnote" title="Their classes in overlapping terms">(incl. ${formatUnits(l.otherUnits)} overlapping)</span>` : ''}`,
-          `${l.hours.toFixed(1)} hrs`,
-          `${l.min}–${l.max} units`,
+          `${formatUnits(l.units)} / ${l.min}-${l.max}${l.otherUnits > 0 ? `<small class="report-level">Includes ${formatUnits(l.otherUnits)} overlapping units</small>` : ''}`,
+          l.hours.toFixed(1),
           loadBadge(l)
         ]),
         'No teachers match this filter.'
