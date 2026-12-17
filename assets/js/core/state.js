@@ -223,12 +223,21 @@ function isTourismLab(room) {
   return room.type === 'Special' && /tourism/i.test(room.code);
 }
 
-function isLabRoomFor(room, program, rooms = ROOMS) {
+// The catalog area overrides program defaults for computing lab hours only.
+function labKindFor(program, subject) {
+  if (subject && /^it\s*\/\s*computing$/i.test((subjectArea(subject.code) || '').trim())) return 'CompLab';
+  if (KITCHEN_PROGRAMS.includes(program)) return 'Kitchen';
+  if (TOURISM_LAB_PROGRAMS.includes(program)) return 'Tourism';
+  return 'CompLab';
+}
+
+function isLabRoomFor(room, program, subject, rooms = ROOMS) {
   if (!room) return false;
-  if (KITCHEN_PROGRAMS.includes(program)) {
+  const kind = labKindFor(program, subject);
+  if (kind === 'Kitchen') {
     return room.type === 'Kitchen' || (room.type === 'Special' && /kitchen/i.test(room.code));
   }
-  if (TOURISM_LAB_PROGRAMS.includes(program)) {
+  if (kind === 'Tourism') {
     return isTourismLab(room) || (room.type === 'CompLab' && !rooms.some(isTourismLab));
   }
   return room.type === 'CompLab';
@@ -244,7 +253,7 @@ function roomKindOf(roomCode) {
 }
 function classPart(cls, subj, program) {
   const room = ROOMS.find(r => r.code === cls.room);
-  return subjectPartMinutes(subj).lab > 0 && isLabRoomFor(room, program) ? 'lab' : 'lec';
+  return subjectPartMinutes(subj).lab > 0 && isLabRoomFor(room, program, subj) ? 'lab' : 'lec';
 }
 function subjectPartLabel(subj, part) {
   return subjectParts(subj).length > 1 ? `${subj.code} ${part === 'lab' ? 'lab' : 'lecture'}` : subj.code;

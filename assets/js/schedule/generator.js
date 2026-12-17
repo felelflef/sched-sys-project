@@ -744,7 +744,7 @@ function hasLimitedTeachingHours(teacher) {
 function suitableGenerationRooms(sec, subj, part) {
   let rooms;
   if (part === 'lab') {
-    rooms = ROOMS.filter(r => isLabRoomFor(r, sec.program));
+    rooms = ROOMS.filter(r => isLabRoomFor(r, sec.program, subj));
   } else if (subj.type === 'pe') {
     rooms = ROOMS.filter(r => r.code === 'LR-103' || r.type === 'Lecture');
   } else {

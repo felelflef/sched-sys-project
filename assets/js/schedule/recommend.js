@@ -32,7 +32,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   const { activeTerm, termClasses, isFree, roomMinutes, hasBreak } = recommendContext(ignoreIds, classes);
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program) : r.type === 'Lecture'));
+  const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
   const addedUnits = meetings.reduce((sum, m) => sum + subjectLoadUnits(subj, activeTerm.id) * m / (subjectWeeklyMinutes(subj) || m), 0);
   const teachers = FACULTY.filter(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level))
@@ -212,7 +212,7 @@ function findRoomMergeSuggestions() {
       const start = timeToMinutes(c.startTime);
       const end = timeToMinutes(c.endTime);
       const to = ROOMS.filter(r => r.code !== from && (planned[r.code] || 0) > 0 && !under.includes(r.code)
-          && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program) : r.type === 'Lecture')
+          && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture')
           && (planned[r.code] + end - start) / 60 <= maxRoomHours + 0.001
           && isFree('room', c.day, r.code, start, end) && !(plannedTaken.get(`${r.code}|${c.day}`) || []).some(([s, e]) => start < e && end > s))
         .sort((a, b) => (planned[b.code] || 0) - (planned[a.code] || 0))[0];

@@ -131,11 +131,16 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
     if ($draft === null) {
         $termRows = $db->query("SELECT term_id FROM school_terms")->fetchAll();
         $sectionRows = $db->query("SELECT term_id, section_code, program, year_level, student_count, shift FROM academic_sections")->fetchAll();
-        $subjectRows = $db->query("SELECT term_id, subject_code, program, year_level, units, lecture_hours, lab_hours, subject_type, is_included FROM term_subjects")->fetchAll();
+        $subjectRows = $db->query("SELECT t.term_id, t.subject_code, t.program, t.year_level, t.units, t.lecture_hours, t.lab_hours, t.subject_type, t.is_included, c.department
+            FROM term_subjects t LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))")->fetchAll();
     } else {
         $termRows = array_map(fn($t) => ['term_id' => (int)$t['id']], $draft['terms'] ?? []);
         $sectionRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'section_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'student_count' => (int)$s['studentCount'], 'shift' => $s['shift'] ?? 'AM'], $draft['sections'] ?? []);
-        $subjectRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'subject_code' => $s['code'], 'program' => $s['program'], 'year_level' => (int)$s['year'], 'units' => $s['units'] ?? 3, 'lecture_hours' => $s['lecHours'] ?? 3, 'lab_hours' => $s['labHours'] ?? 0, 'subject_type' => $s['type'] ?? 'lecture', 'is_included' => ($s['isIncluded'] ?? true) ? 1 : 0], $draft['subjects'] ?? []);
+        $areas = [];
+        foreach ($draft['catalog'] ?? [] as $entry) {
+            $areas[strtoupper(trim($entry['code']))] = $entry['dept'] ?? '';
+        }
+        $subjectRows = array_map(fn($s) => ['term_id' => (int)$s['termId'], 'subject_code' => $s['code'], 'department' => $areas[strtoupper(trim($s['code']))] ?? '', 'program' => $s['program'], 'year_level' => (int)$s['year'], 'units' => $s['units'] ?? 3, 'lecture_hours' => $s['lecHours'] ?? 3, 'lab_hours' => $s['labHours'] ?? 0, 'subject_type' => $s['type'] ?? 'lecture', 'is_included' => ($s['isIncluded'] ?? true) ? 1 : 0], $draft['subjects'] ?? []);
     }
     foreach ($termRows as $t) $terms[(int)$t['term_id']] = true;
     foreach ($sectionRows as $s) $sections[(int)$s['term_id'] . '|' . strtoupper($s['section_code'])] = $s;
@@ -163,7 +168,7 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
 
         // A draft can be incomplete, but extra minutes in one part cannot cover another.
         $required = scheduleSubjectMinutes($subject);
-        $part = $required[1] && scheduleRoomIsLab($room, $section['program'], $hasTourismLab) ? 1 : 0;
+        $part = $required[1] && scheduleRoomIsLab($room, $section['program'], $hasTourismLab, $subject) ? 1 : 0;
         $key = [(int)$r[0], strtoupper($r[5]), strtoupper($r[3]), $part];
         $bucket = json_encode($key, JSON_THROW_ON_ERROR);
         $scheduled[$bucket] = ($scheduled[$bucket] ?? 0) + strtotime($r[8]) - strtotime($r[7]);
@@ -187,13 +192,22 @@ function scheduleSubjectMinutes(array $subject): array {
     return [(int)round($lec * 60), (int)round($lab * 60)];
 }
 
-function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab): bool {
+// Mirror labKindFor in state.js. Lectures are checked separately.
+function scheduleLabKind(string $program, array $subject): string {
+    if (preg_match('~^it\s*/\s*computing$~i', trim($subject['department'] ?? ''))) return 'CompLab';
+    if (in_array($program, ['HRS', 'HTCUA'], true)) return 'Kitchen';
+    if (in_array($program, ['BSTM', 'HTTO'], true)) return 'Tourism';
+    return 'CompLab';
+}
+
+function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab, array $subject): bool {
     $name = $room['room_name_number'];
     $type = $room['room_type'];
-    if (in_array($program, ['HRS', 'HTCUA'], true)) {
+    $kind = scheduleLabKind($program, $subject);
+    if ($kind === 'Kitchen') {
         return $type === 'Kitchen' || ($type === 'Special' && preg_match('/kitchen/i', $name));
     }
-    if (in_array($program, ['BSTM', 'HTTO'], true)) {
+    if ($kind === 'Tourism') {
         return scheduleIsTourismLab($room) || ($type === 'CompLab' && !$hasTourismLab);
     }
     return $type === 'CompLab';
@@ -206,8 +220,12 @@ function scheduleRoomProblem(array $room, array $subject, array $section, bool $
         return "{$name} seats {$room['capacity']}, but {$section['section_code']} has {$section['student_count']} students.";
     }
     [$lec, $lab] = scheduleSubjectMinutes($subject);
-    if ($lab > 0 && scheduleRoomIsLab($room, $section['program'], $hasTourismLab)) return null;
-    if ($lec == 0) return "{$subject['subject_code']} requires a suitable lab; {$name} does not match its program.";
+    if ($lab > 0 && scheduleRoomIsLab($room, $section['program'], $hasTourismLab, $subject)) return null;
+    if ($lec == 0) {
+        $kind = scheduleLabKind($section['program'], $subject);
+        $needed = $kind === 'Kitchen' ? 'a kitchen lab' : ($kind === 'Tourism' && $hasTourismLab ? 'a tourism lab' : 'a computer lab');
+        return "{$subject['subject_code']} requires {$needed}. Choose another room instead of {$name}.";
+    }
     if ($room['room_type'] !== 'Lecture' || preg_match('/kitchen|tourism/i', $name)) {
         return "{$name} cannot be used for {$subject['subject_code']}. Choose a lecture room or a suitable lab.";
     }
@@ -752,9 +770,10 @@ function publishedScheduleRows(PDO $db, int $termId): ?array {
 }
 
 function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
-    $find = $db->prepare("SELECT a.section_code, a.program, a.shift, a.student_count, t.subject_code, t.units, t.lecture_hours, t.lab_hours, t.subject_type
+    $find = $db->prepare("SELECT a.section_code, a.program, a.shift, a.student_count, t.subject_code, t.units, t.lecture_hours, t.lab_hours, t.subject_type, c.department
         FROM academic_sections a LEFT JOIN term_subjects t ON t.term_id = a.term_id
             AND t.program = a.program AND t.year_level = a.year_level AND t.is_included = 1
+        LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
         WHERE a.term_id = ? ORDER BY a.section_code, t.subject_code");
     $find->execute([$termId]);
     $requirements = $find->fetchAll();
@@ -810,7 +829,7 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
         foreach ($meetings[strtoupper($section)][strtoupper($code)] ?? [] as $row) {
             $room = $rooms[(int)$row['room_id']] ?? null;
             if ($room === null) continue;
-            $part = $lab > 0 && scheduleRoomIsLab($room, $subject['program'], $hasTourismLab) ? 1 : 0;
+            $part = $lab > 0 && scheduleRoomIsLab($room, $subject['program'], $hasTourismLab, $subject) ? 1 : 0;
             $scheduled[$part] += max(0, strtotime($row['end_time']) - strtotime($row['start_time']));
         }
         foreach ([$lecture, $lab] as $part => $required) {

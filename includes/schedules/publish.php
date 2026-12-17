@@ -24,7 +24,7 @@ if ($action === 'publish_state') {
         jsonResponse(['success' => false, 'message' => 'School years and terms are required.'], 400);
     }
 
-    $rows = resolveScheduleRows($db, $items, 0, null, ['terms' => $terms, 'subjects' => $subjects, 'sections' => $sections]);
+    $rows = resolveScheduleRows($db, $items, 0, null, ['terms' => $terms, 'subjects' => $subjects, 'sections' => $sections, 'catalog' => $catalog]);
 
     $db->beginTransaction();
     try {

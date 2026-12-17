@@ -107,18 +107,19 @@ if ($action === 'add') {
                     AS m(room_id int, section_name text, subject_code text)
                 WHERE m.room_id = ?
             )
-            SELECT a.section_code, a.program, a.student_count, s.subject_code, t.subject_type,
+            SELECT a.section_code, a.program, a.student_count, s.subject_code, cat.department, t.subject_type,
                 t.units, t.lecture_hours, t.lab_hours
             FROM assigned s JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
             LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
-                AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)");
+                AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
+            LEFT JOIN subject_catalog cat ON cat.subject_code = UPPER(TRIM(s.subject_code))");
         $assigned->execute([$room_id, $room_id]);
         foreach ($assigned->fetchAll() as $class) {
             $problem = scheduleRoomProblem($newRoom, $class, $class, $hasTourismRoom);
             // Do not reinterpret an assigned lecture as a lab (or the reverse).
             if (!$problem && scheduleSubjectMinutes($class)[1] > 0
-                && scheduleRoomIsLab($oldRoom, $class['program'], $hadTourismRoom)
-                    !== scheduleRoomIsLab($newRoom, $class['program'], $hasTourismRoom)) {
+                && scheduleRoomIsLab($oldRoom, $class['program'], $hadTourismRoom, $class)
+                    !== scheduleRoomIsLab($newRoom, $class['program'], $hasTourismRoom, $class)) {
                 $problem = "{$class['section_code']} {$class['subject_code']} would switch between lecture and lab.";
             }
             if ($problem !== null) {
@@ -136,20 +137,21 @@ if ($action === 'add') {
                     WHERE m.room_id <> ?
                 )
                 SELECT c.room_name_number, c.room_type, c.capacity, a.section_code, a.program, a.student_count,
-                    s.subject_code, t.subject_type, t.units, t.lecture_hours, t.lab_hours
+                    s.subject_code, cat.department, t.subject_type, t.units, t.lecture_hours, t.lab_hours
                 FROM assigned s
                 JOIN classrooms c ON c.room_id = s.room_id
                 JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
                 LEFT JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program
                     AND t.year_level = a.year_level AND UPPER(t.subject_code) = UPPER(s.subject_code)
+                LEFT JOIN subject_catalog cat ON cat.subject_code = UPPER(TRIM(s.subject_code))
                 WHERE a.program IN ('BSTM', 'HTTO')");
             $otherTourism->execute([$room_id, $room_id]);
             foreach ($otherTourism->fetchAll() as $class) {
                 $otherRoom = ['room_name_number' => $class['room_name_number'], 'room_type' => $class['room_type'], 'capacity' => (int)$class['capacity']];
                 $problem = scheduleRoomProblem($otherRoom, $class, $class, $hasTourismRoom);
                 if (!$problem && scheduleSubjectMinutes($class)[1] > 0
-                    && scheduleRoomIsLab($otherRoom, $class['program'], $hadTourismRoom)
-                        !== scheduleRoomIsLab($otherRoom, $class['program'], $hasTourismRoom)) {
+                    && scheduleRoomIsLab($otherRoom, $class['program'], $hadTourismRoom, $class)
+                        !== scheduleRoomIsLab($otherRoom, $class['program'], $hasTourismRoom, $class)) {
                     $problem = "{$class['section_code']} {$class['subject_code']} in {$otherRoom['room_name_number']} would switch between lecture and lab.";
                 }
                 if ($problem !== null) {
