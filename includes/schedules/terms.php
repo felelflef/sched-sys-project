@@ -348,9 +348,7 @@ if ($action === 'save_term_subject') {
         $stmt->execute([$subject_code, $subject_name, $units, $lab_units, $lecture_hours, $lab_hours, $subject_type, $program, $year_level, $curriculum, $is_included, $subject_id]);
         $schedChanged = false;
         if (!$is_included || $existingSubject['program'] !== $program || (int)$existingSubject['year_level'] !== $year_level) {
-            $delSched = $db->prepare("DELETE FROM schedules WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
-            $delSched->execute([$term_id, $existingSubject['subject_code'], $term_id, $existingSubject['program'], (int)$existingSubject['year_level']]);
-            $schedChanged = $delSched->rowCount() > 0;
+            $schedChanged = deleteSubjectSchedules($db, $term_id, $existingSubject['subject_code'], $existingSubject['program'], (int)$existingSubject['year_level']);
         } elseif (strcasecmp($existingSubject['subject_code'], $subject_code) !== 0) {
             $renSched = $db->prepare("UPDATE schedules SET subject_code = ? WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
             $renSched->execute([$subject_code, $term_id, $existingSubject['subject_code'], $term_id, $program, $year_level]);
@@ -366,6 +364,12 @@ if ($action === 'save_term_subject') {
     }
 }
 
+function deleteSubjectSchedules(PDO $db, int $termId, string $code, string $program, int $yearLevel): bool {
+    $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
+    $del->execute([$termId, $code, $termId, $program, $yearLevel]);
+    return $del->rowCount() > 0;
+}
+
 if ($action === 'toggle_term_subject') {
     $subject_id = (int)($input['subject_id'] ?? 0);
     $db->beginTransaction();
@@ -375,10 +379,8 @@ if ($action === 'toggle_term_subject') {
     if ($subj) {
         $nextIncluded = isset($input['is_included']) ? ($input['is_included'] ? 1 : 0) : (1 - (int)$subj['is_included']);
         $db->prepare("UPDATE term_subjects SET is_included = ? WHERE subject_id = ?")->execute([$nextIncluded, $subject_id]);
-        if (!$nextIncluded) {
-            $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
-            $del->execute([(int)$subj['term_id'], $subj['subject_code'], (int)$subj['term_id'], $subj['program'], (int)$subj['year_level']]);
-            if ($del->rowCount() > 0) bumpScheduleVersion($db, (int)$subj['term_id']);
+        if (!$nextIncluded && deleteSubjectSchedules($db, (int)$subj['term_id'], $subj['subject_code'], $subj['program'], (int)$subj['year_level'])) {
+            bumpScheduleVersion($db, (int)$subj['term_id']);
         }
     }
     $db->commit();
@@ -415,9 +417,9 @@ if ($action === 'delete_term_subject') {
     $find = $db->prepare("SELECT term_id, subject_code, program, year_level FROM term_subjects WHERE subject_id = ? FOR UPDATE");
     $find->execute([$subject_id]);
     if ($subj = $find->fetch()) {
-        $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
-        $del->execute([(int)$subj['term_id'], $subj['subject_code'], (int)$subj['term_id'], $subj['program'], (int)$subj['year_level']]);
-        if ($del->rowCount() > 0) bumpScheduleVersion($db, (int)$subj['term_id']);
+        if (deleteSubjectSchedules($db, (int)$subj['term_id'], $subj['subject_code'], $subj['program'], (int)$subj['year_level'])) {
+            bumpScheduleVersion($db, (int)$subj['term_id']);
+        }
         $db->prepare("DELETE FROM term_subjects WHERE subject_id = ?")->execute([$subject_id]);
     }
     $db->commit();

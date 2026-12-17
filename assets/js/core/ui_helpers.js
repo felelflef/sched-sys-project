@@ -30,6 +30,12 @@ window.alert = function(message) {
   setTimeout(() => toast.remove(), isProblem ? 12000 : 6000);
 };
 
+function requireManageData(action = 'do this') {
+  if (canManageData()) return true;
+  alert(`Access Denied: Only Academic Head / Admin or Program Head / Assistant Principal can ${action}.`);
+  return false;
+}
+
 function closeModal(id) {
   const modal = document.getElementById(id);
   if (modal) modal.style.display = 'none';
@@ -181,6 +187,11 @@ function clearTableSort(bodyId) {
 const SORTABLE_HEADINGS = '#page-rooms .data-table th, #page-faculty .data-table th, #page-subjects .data-table th, #page-users .data-table th, #page-reports .data-table th, #stepPanel-5 .lifecycle-table th';
 const tableSorts = new WeakMap();
 
+function leadingNumber(text) {
+  const m = text.match(/^-?\d+(?:\.\d+)?(?=\s|%|$|[–-])/);
+  return m ? parseFloat(m[0]) : null;
+}
+
 function applyTableSort(table) {
   const sort = tableSorts.get(table);
   const body = table.tBodies[0];
@@ -188,7 +199,14 @@ function applyTableSort(table) {
   const rows = [...body.rows];
   if (rows.length < 2 || rows.some(row => row.cells.length <= sort.column)) return;
   const text = row => row.cells[sort.column].innerText.trim();
-  rows.sort((a, b) => text(a).localeCompare(text(b), undefined, { numeric: true, sensitivity: 'base' }) * sort.direction);
+  rows.sort((a, b) => {
+    const ta = text(a);
+    const tb = text(b);
+    const na = leadingNumber(ta);
+    const nb = leadingNumber(tb);
+    if (na !== null && nb !== null && na !== nb) return (na - nb) * sort.direction;
+    return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: 'base' }) * sort.direction;
+  });
   sort.observer.disconnect();
   rows.forEach(row => body.appendChild(row));
   sort.observer.observe(body, { childList: true });

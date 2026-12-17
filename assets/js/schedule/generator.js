@@ -9,8 +9,7 @@ function closeConfirmRegenerateModal() { closeModal('confirmRegenerateModal'); }
 async function executeGenerateBaseline() {
   closeConfirmRegenerateModal();
   const { activeTerm: termToGenerate } = getActiveAcademicContext();
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = localDateKey(new Date());
   if (termToGenerate.startDate && termToGenerate.startDate <= today && activeTermClasses().length > 0) {
     const started = new Date(`${termToGenerate.startDate}T00:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
     const ok = await askConfirm(`${termToGenerate.termName} started on ${started}, so teachers and students may already be following its timetable. Generate replaces all of its classes (locked classes stay where they are).\n\nTo change only some classes, for example when a teacher is away, open those classes and edit them instead.`,
@@ -109,6 +108,20 @@ async function executeGenerateBaseline() {
   }
 }
 
+function jumpSummaryToGrid(mode, value) {
+  if (typeof setGridMode === 'function') setGridMode(mode);
+  if (mode === 'section') {
+    ['programFilter', 'yearFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'all'; });
+    currentSelectedSection = value;
+    if (typeof updateSectionDropdown === 'function') updateSectionDropdown();
+  } else if (typeof gridSelection === 'object') {
+    gridSelection[mode] = value;
+    if (typeof updateGridPickers === 'function') updateGridPickers();
+  }
+  if (typeof renderGrid === 'function') renderGrid();
+  document.getElementById('sectionGridBody')?.closest('.timetable-table-container')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 function renderGenerateSummary(loadWarnings = null) {
   const box = document.getElementById('generateSummary');
   if (!box) return;
@@ -120,60 +133,106 @@ function renderGenerateSummary(loadWarnings = null) {
   const loadOf = f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id);
   const teaching = FACULTY.filter(f => classes.some(c => c.instructor === f.name));
   const over = loadWarnings ?? generatedLoadWarnings(classes, activeTerm.id);
-  const under = teaching.filter(f => loadOf(f) < facultyMinUnits(f) - 0.001);
+  const under = teaching
+    .filter(f => loadOf(f) < facultyMinUnits(f) - 0.001)
+    .sort((a, b) => loadOf(a) - loadOf(b) || a.name.localeCompare(b.name));
   const level = termSchoolLevel(activeTerm.id);
-  const idle = FACULTY.filter(f => facultyTeachesLevel(f, level) && !teaching.includes(f)).length;
+  const idleTeachers = FACULTY
+    .filter(f => facultyTeachesLevel(f, level) && !teaching.includes(f))
+    .sort((a, b) => (a.dept || '').localeCompare(b.dept || '') || a.name.localeCompare(b.name));
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
   const roomHours = {};
-  classes.forEach(c => { roomHours[c.room] = (roomHours[c.room] || 0) + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)) / 60; });
+  const dayHours = Object.fromEntries(DAYS.map(d => [d, 0]));
+  classes.forEach(c => {
+    const hrs = (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)) / 60;
+    roomHours[c.room] = (roomHours[c.room] || 0) + hrs;
+    if (dayHours[c.day] !== undefined) dayHours[c.day] += hrs;
+  });
   const usedRooms = Object.keys(roomHours).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours - 0.001 && roomHours[r] <= maxRoomHours + 0.001);
-  const roomsUnder = usedRooms.filter(r => roomHours[r] < minRoomHours - 0.001);
-  const roomsOver = usedRooms.filter(r => roomHours[r] > maxRoomHours + 0.001);
+  const roomsUnder = usedRooms
+    .filter(r => roomHours[r] < minRoomHours - 0.001)
+    .sort((a, b) => roomHours[b] - roomHours[a] || a.localeCompare(b, undefined, { numeric: true }));
+  const roomsOver = usedRooms
+    .filter(r => roomHours[r] > maxRoomHours + 0.001)
+    .sort((a, b) => roomHours[b] - roomHours[a] || a.localeCompare(b, undefined, { numeric: true }));
   const freeRooms = ROOMS.length - usedRooms.length;
-  const roomList = list => list.map(r => `${escapeHtml(r)} (${formatUnits(roomHours[r])} hrs)`).join(', ');
   const pmSectionCodes = new Set(sections.filter(s => s.shift === 'PM').map(s => s.code));
-  const hoursAfterFive = list => list.reduce((sum, c) => sum + Math.max(0, timeToMinutes(c.endTime) - Math.max(timeToMinutes(c.startTime), NORMAL_DAY_END_MINUTE)) / 60, 0);
-  const lateHours = hoursAfterFive(classes.filter(c => !pmSectionCodes.has(c.section)));
-  const pmEveningHours = hoursAfterFive(classes.filter(c => pmSectionCodes.has(c.section)));
-  const names = list => list.slice(0, 3).map(f => escapeHtml(f.name)).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
-  const line = (ok, text) => `<li class="${ok ? 'ok' : 'warn'}"><span aria-hidden="true">${ok ? '✓' : '!'}</span> ${text}</li>`;
+  const afterFiveMins = c => Math.max(0, timeToMinutes(c.endTime) - Math.max(timeToMinutes(c.startTime), NORMAL_DAY_END_MINUTE));
+  const lateClasses = classes.filter(c => !pmSectionCodes.has(c.section) && afterFiveMins(c) > 0);
+  const lateHours = lateClasses.reduce((sum, c) => sum + afterFiveMins(c) / 60, 0);
+  const pmEveningHours = classes.filter(c => pmSectionCodes.has(c.section)).reduce((sum, c) => sum + afterFiveMins(c) / 60, 0);
+  const okLine = text => `<li class="ok"><span aria-hidden="true">✓</span> <div>${text}</div></li>`;
+  const warnCard = (title, bodyHtml = '') => `<li class="warn gs-warn-card"><div class="gs-warn-title"><span aria-hidden="true">!</span> ${title}</div>${bodyHtml}</li>`;
+  const roomChip = r => `<button type="button" class="gs-chip" onclick="jumpSummaryToGrid('room', ${jsArg(r)})" title="Open ${escapeHtml(r)} timetable">${escapeHtml(r)} <strong>${formatUnits(roomHours[r])}h</strong></button>`;
+  const teacherChip = (f, detail) => `<button type="button" class="gs-chip" onclick="jumpSummaryToGrid('teacher', ${jsArg(f.name)})" title="Open ${escapeHtml(f.name)} timetable">${escapeHtml(f.name)} <strong>${escapeHtml(detail)}</strong></button>`;
   const report = LAST_GENERATE_REPORT && LAST_GENERATE_REPORT.termId === activeTerm.id ? LAST_GENERATE_REPORT : null;
   LAST_GENERATE_REPORT = null;
-  const reportHtml = !report ? '' : (report.tries > 1 ? line(true, `Built the timetable ${report.tries} ways and kept the best one`) : '')
-    + report.repairs.map(text => line(true, `Moved a class: ${escapeHtml(text)}`)).join('');
+  const reportHtml = !report ? '' : (report.tries > 1 ? okLine(`Compared ${report.tries} drafts and kept the best one`) : '')
+    + report.repairs.map(text => okLine(`Moved a class: ${escapeHtml(text)}`)).join('');
   const gaps = level === 'shs' ? shsSectionGaps(classes, concurrentClasses(activeTerm.id)) : [];
-  const listHtml = `
-      ${line(true, `${classes.length} classes placed; ${sections.length - short.length} of ${sections.length} sections fully scheduled`)}
-      ${line(short.length === 0, short.length === 0 ? 'Every required hour is on the timetable' : `${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours; the list below says why`)}
-      ${reportHtml}
-      ${level === 'tertiary'
-        ? line(true, `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes (Wed–Sat pair)`)
-        : line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
-      ${over.length ? over.map(warning => line(false, escapeHtml(generatedLoadMessage(warning, activeTerm.id)))).join('') : line(true, 'No teacher is over their maximum load')}
-      ${gaps.map(gap => line(gap.teacherBreak, escapeHtml(shsGapMessage(gap)))).join('')}
-      ${line(under.length === 0, under.length === 0 ? 'Every teacher with classes reaches their minimum load' : `Under their minimum load: ${under.length} teacher${under.length === 1 ? '' : 's'} (${names(under)})`)}
-      ${idle > 0 ? line(false, `${idle} ${level === 'shs' ? 'SHS' : 'College'} teacher${idle === 1 ? ' has' : 's have'} no classes this term`) : ''}
-      ${line(roomsUnder.length === 0 && roomsOver.length === 0, `${roomsInTarget.length} of ${usedRooms.length} rooms in use have ${targetHoursLabel} class hours a week${freeRooms > 0 ? `; ${freeRooms} ${freeRooms === 1 ? 'room is' : 'rooms are'} free all week` : ''}`)}
-      ${roomsUnder.length ? line(false, `Under ${minRoomHours} hours: ${roomList(roomsUnder)}`) : ''}
-      ${roomsUnder.length && level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? roomMergeLinesHtml() : ''}
-      ${roomsOver.length ? line(false, `Over ${maxRoomHours} weekly hours: ${roomList(roomsOver)}`) : ''}
-      ${level === 'tertiary' ? line(lateHours === 0, lateHours === 0 ? 'Every AM and MIDSHIFT class ends by 5:00 PM' : `${formatUnits(lateHours)} AM or MIDSHIFT class hours run after 5:00 PM`) : ''}
-      ${level === 'tertiary' && pmEveningHours > 0 ? line(true, `${formatUnits(pmEveningHours)} PM-section class hours use 5:00 to 7:00 PM, inside their shift`) : ''}`;
-  const toCheck = (listHtml.match(/class="warn"/g) || []).length;
+  const dayPillsHtml = `<div class="gs-day-pills">${DAYS.map(d => `<span class="gs-day-pill"><span>${d}</span><strong>${formatUnits(dayHours[d])}h</strong></span>`).join('')}</div>`;
+
+  const okItems = [
+    okLine(`${classes.length} classes placed · ${sections.length - short.length} of ${sections.length} sections fully scheduled`),
+    short.length === 0 ? okLine('Every required hour is on the timetable') : '',
+    okLine(`Class hours by day:${dayPillsHtml}`),
+    over.length === 0 ? okLine('No teacher is over their maximum load') : '',
+    under.length === 0 ? okLine('Every teacher with classes reaches their minimum load') : '',
+    roomsUnder.length === 0 && roomsOver.length === 0 ? okLine(`All ${usedRooms.length} rooms in use hit ${targetHoursLabel} hrs/week${freeRooms > 0 ? ` (${freeRooms} free all week)` : ''}`) : '',
+    level === 'tertiary' && lateHours === 0 ? okLine('Every AM and MIDSHIFT class ends by 5:00 PM') : '',
+    level === 'tertiary' && pmEveningHours > 0 ? okLine(`${formatUnits(pmEveningHours)} PM-section class hours use 5:00–7:00 PM (inside shift)`) : '',
+    level === 'shs' && saturday.size === 0 ? okLine('No Saturday classes') : '',
+    reportHtml
+  ].filter(Boolean).join('');
+
+  const warnItems = [
+    short.length > 0 ? warnCard(`${short.length} section${short.length === 1 ? ' is' : 's are'} still missing hours`, `<div class="gs-chips">${short.map(s => `<button type="button" class="gs-chip" onclick="jumpSummaryToGrid('section', ${jsArg(s.code)})">${escapeHtml(s.code)}</button>`).join('')}</div>`) : '',
+    ...over.map(w => warnCard(escapeHtml(generatedLoadMessage(w, activeTerm.id)), `<div class="gs-chips"><button type="button" class="gs-chip" onclick="jumpSummaryToGrid('teacher', ${jsArg(w.teacher)})">Open ${escapeHtml(w.teacher)}'s timetable</button></div>`)),
+    ...gaps.map(g => g.teacherBreak ? '' : warnCard(escapeHtml(shsGapMessage(g)))),
+    level === 'shs' && saturday.size > 0 ? warnCard(`${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`) : '',
+    lateClasses.length > 0 ? warnCard(
+      `${formatUnits(lateHours)} AM or MIDSHIFT class hour${lateHours === 1 ? '' : 's'} run after 5:00 PM (${lateClasses.length} class${lateClasses.length === 1 ? '' : 'es'})`,
+      `<div class="gs-chips">${lateClasses.map(c => `<button type="button" class="gs-chip gs-chip-warn" onclick="openEditClassScheduleModal(${Number(c.id)})" title="Click to edit or move this class">${escapeHtml(c.section)} · ${escapeHtml(c.subjectCode)} (${escapeHtml(c.day)} ${escapeHtml(formatTime12(c.startTime))}–${escapeHtml(formatTime12(c.endTime))} · ${escapeHtml(c.room)} · ${escapeHtml(c.instructor)})</button>`).join('')}</div>`
+    ) : '',
+    under.length > 0 ? warnCard(
+      `Under minimum load: ${under.length} teacher${under.length === 1 ? '' : 's'}`,
+      `<details class="gs-subdetails"><summary>Show all ${under.length} teachers (${under.slice(0, 3).map(f => `${escapeHtml(f.name)} ${formatUnits(loadOf(f))}/${facultyMinUnits(f)}u`).join(', ')}${under.length > 3 ? '…' : ''})</summary><div class="gs-chips">${under.map(f => teacherChip(f, `${formatUnits(loadOf(f))}/${facultyMinUnits(f)}u`)).join('')}</div></details>`
+    ) : '',
+    idleTeachers.length > 0 ? warnCard(
+      `${idleTeachers.length} ${level === 'shs' ? 'SHS' : 'College'} teacher${idleTeachers.length === 1 ? ' has' : 's have'} no classes this term`,
+      `<details class="gs-subdetails"><summary>Show all ${idleTeachers.length} unassigned teachers</summary><div class="gs-chips">${idleTeachers.map(f => teacherChip(f, f.dept || 'No dept')).join('')}</div></details>`
+    ) : '',
+    roomsOver.length > 0 ? warnCard(`Over ${maxRoomHours} weekly hours (${roomsOver.length} room${roomsOver.length === 1 ? '' : 's'})`, `<div class="gs-chips">${roomsOver.map(roomChip).join('')}</div>`) : '',
+    roomsUnder.length > 0 ? warnCard(
+      `Rooms under ${minRoomHours} hrs/week: ${roomsUnder.length} of ${usedRooms.length} in use (${roomsInTarget.length} at ${targetHoursLabel}h${freeRooms > 0 ? `, ${freeRooms} free` : ''})`,
+      `<details class="gs-subdetails"><summary>Show ${roomsUnder.length} rooms (${roomsUnder.slice(0, 4).map(r => `${escapeHtml(r)} ${formatUnits(roomHours[r])}h`).join(', ')}${roomsUnder.length > 4 ? '…' : ''})</summary><div class="gs-chips">${roomsUnder.map(roomChip).join('')}</div></details>${level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? `<ul class="generate-summary-list gs-merge-list">${roomMergeLinesHtml()}</ul>` : ''}`
+    ) : ''
+  ].filter(Boolean).join('');
+
+  const toCheck = (warnItems.match(/class="warn /g) || []).length;
   box.innerHTML = `
     <div class="generate-summary-head">
-      <div><strong>Results for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}:</strong>
-        ${classes.length} classes placed, ${sections.length - short.length} of ${sections.length} sections fully scheduled${toCheck ? `, <span class="generate-summary-warn">${toCheck} thing${toCheck === 1 ? '' : 's'} to check</span>` : ''}</div>
-      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('generateSummary').hidden = true" aria-label="Close the results">Close</button></div>
-    <details class="generate-summary-details" ontoggle="this.querySelector('summary').textContent = this.open ? 'Hide details' : 'Show details'">
-      <summary>Show details</summary>
-      <ul class="generate-summary-list">${listHtml}
-      </ul>
+      <div class="gs-head-left">
+        <strong>Results for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}</strong>
+        <div class="gs-kpi-pills">
+          <span class="gs-kpi-pill">${classes.length} classes</span>
+          <span class="gs-kpi-pill gs-kpi-ok">${sections.length - short.length}/${sections.length} sections</span>
+          <span class="gs-kpi-pill ${over.length ? 'gs-kpi-warn' : 'gs-kpi-ok'}">${over.length} over max</span>
+          <span class="gs-kpi-pill ${toCheck ? 'gs-kpi-warn' : 'gs-kpi-ok'}">${toCheck ? `${toCheck} to check` : 'All clear'}</span>
+        </div>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('generateSummary').hidden = true" aria-label="Close the results">Close</button>
+    </div>
+    <details class="generate-summary-details" ${toCheck ? 'open' : ''} ontoggle="this.querySelector('summary').textContent = this.open ? 'Hide details' : 'Show details'">
+      <summary>${toCheck ? 'Hide details' : 'Show details'}</summary>
+      ${warnItems ? `<div class="gs-section-label">Things to check (click any item to inspect or fix)</div><ul class="generate-summary-list gs-warn-grid">${warnItems}</ul>` : ''}
+      <div class="gs-section-label">Passed checks</div>
+      <ul class="generate-summary-list gs-ok-list">${okItems}</ul>
       <div class="generate-summary-actions">
-        <button type="button" class="btn btn-outline" onclick="switchPage('reports')">Open Schedule Overview</button>
-        <button type="button" class="btn btn-outline" onclick="switchPage('viewer')">View Timetables</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="switchPage('reports')">Open Schedule Overview</button>
+        <button type="button" class="btn btn-outline btn-sm" onclick="switchPage('viewer')">View Timetables</button>
       </div>
     </details>`;
   box.dataset.termId = String(activeTerm.id);
@@ -744,7 +803,7 @@ function hasLimitedTeachingHours(teacher) {
 function suitableGenerationRooms(sec, subj, part) {
   let rooms;
   if (part === 'lab') {
-    rooms = ROOMS.filter(r => isLabRoomFor(r, sec.program));
+    rooms = ROOMS.filter(r => isLabRoomFor(r, sec.program, ROOMS, subj?.code || ''));
   } else if (subj.type === 'pe') {
     rooms = ROOMS.filter(r => r.code === 'LR-103' || r.type === 'Lecture');
   } else {

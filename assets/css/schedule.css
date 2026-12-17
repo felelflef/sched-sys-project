@@ -347,13 +347,13 @@ select:focus, input:focus {
 }
 
 .section-spreadsheet-table {
-  --tt-line: #D5DCE6;
-  --tt-line-soft: #E9EDF3;
+  --tt-line: #94A3B8;
+  --tt-line-soft: #CBD5E1;
   --slot-row-h: 36px;
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  border: 1px solid var(--tt-line);
+  border: 2px solid var(--tt-line);
   border-radius: 10px;
   background: #FFFFFF;
   table-layout: fixed;
@@ -394,7 +394,7 @@ select:focus, input:focus {
   box-sizing: border-box;
 }
 .section-spreadsheet-table tbody tr.slot-hour > td {
-  border-top: 1px solid var(--tt-line);
+  border-top: 1.5px solid var(--tt-line);
 }
 .section-spreadsheet-table tbody tr.slot-half > td {
   border-top: 1px dashed var(--tt-line-soft);
@@ -411,6 +411,7 @@ select:focus, input:focus {
   color: #1F2937;
   font-weight: 700;
   font-size: 0.786rem;
+  font-variant-numeric: tabular-nums;
   text-align: right;
   vertical-align: top;
   width: 82px;
@@ -418,9 +419,6 @@ select:focus, input:focus {
   padding: 4px 10px 0 4px;
   white-space: nowrap;
   user-select: none;
-}
-.section-spreadsheet-table tbody tr.slot-half > td.time-col-cell {
-  border-top-color: transparent;
 }
 .time-half-label {
   color: #526178;
@@ -434,6 +432,9 @@ select:focus, input:focus {
   height: var(--slot-row-h);
   cursor: pointer;
   transition: background 0.15s ease;
+}
+.section-spreadsheet-table tbody tr.slot-half > td.empty-cell {
+  background: #FAFCFF;
 }
 .section-spreadsheet-table td.empty-cell:hover {
   background: #F1F5FB;
@@ -465,7 +466,7 @@ select:focus, input:focus {
   --block-bg: #EFF6FF;
   --block-accent: #1D4ED8;
   --block-text: #1E3A8A;
-  --block-edge: #1D4ED8;
+  --block-edge: #60A5FA;
   padding: 0 !important;
   vertical-align: top;
   cursor: grab;
@@ -478,29 +479,23 @@ select:focus, input:focus {
   cursor: grabbing;
 }
 
-.section-spreadsheet-table td.class-block-cell.room-lecture {
-  --block-bg: #EFF6FF;
-  --block-accent: #1D4ED8;
-  --block-text: #1E3A8A;
-  --block-edge: #1D4ED8;
-}
 .section-spreadsheet-table td.class-block-cell.room-lab {
   --block-bg: #ECFDF5;
   --block-accent: #047857;
   --block-text: #064E3B;
-  --block-edge: #047857;
+  --block-edge: #34D399;
 }
 .section-spreadsheet-table td.class-block-cell.room-special {
   --block-bg: #FFF7ED;
   --block-accent: #C2410C;
   --block-text: #7C2D12;
-  --block-edge: #C2410C;
+  --block-edge: #FB923C;
 }
 .section-spreadsheet-table td.class-block-cell.has-conflict {
   --block-bg: #FEF2F2;
   --block-accent: #B91C1C;
   --block-text: #7F1D1D;
-  --block-edge: #B91C1C;
+  --block-edge: #DC2626;
 }
 
 /* Fill the full rowspan duration so top/bottom edges align with start/end gridlines. */
@@ -518,17 +513,16 @@ select:focus, input:focus {
   gap: 3px;
   padding: 5px 6px;
   background: var(--block-bg);
-  border: 1px solid var(--block-edge);
-  border-left: 4px solid var(--block-accent);
+  border: 2px solid var(--block-edge);
   border-radius: 7px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   overflow: hidden;
   box-sizing: border-box;
   transition: box-shadow 0.12s ease, transform 0.12s ease;
 }
 .section-spreadsheet-table td.class-block-cell:hover .class-cell-inner,
 .section-spreadsheet-table td.class-block-cell:focus-visible .class-cell-inner {
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
   transform: translateY(-1px);
 }
 .section-spreadsheet-table td.class-block-cell:focus-visible { outline: none; }
@@ -537,7 +531,7 @@ select:focus, input:focus {
   outline-offset: 1px;
 }
 .section-spreadsheet-table td.class-block-cell.has-conflict .class-cell-inner {
-  border-width: 2px 2px 2px 5px;
+  border: 2.5px solid var(--block-accent);
   animation: conflict-border-pulse 2s infinite ease-in-out;
 }
 
@@ -550,16 +544,35 @@ select:focus, input:focus {
   width: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 3px;
   text-align: center;
-  font-size: .857rem;
+  font-size: 0.857rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
-.class-section { font-weight: 800; color: var(--block-accent, var(--accent-primary)); }
-.class-subject { font-weight: 600; text-wrap: pretty; }
-.class-room { font-weight: 700; }
-.class-professor { font-size: .95em; font-weight: 500; }
+.class-section {
+  font-size: 0.786rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--block-accent, var(--accent-primary));
+}
+.class-subject {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #0F172A;
+  text-wrap: pretty;
+}
+.class-room {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--block-text);
+}
+.class-professor {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #334155;
+}
 .class-status {
   display: flex;
   align-items: center;
@@ -915,8 +928,8 @@ select:focus, input:focus {
     margin: 0 !important;
   }
   .section-spreadsheet-table {
-    --tt-line: #B8C2D0;
-    --tt-line-soft: #DCE2EA;
+    --tt-line: #94A3B8;
+    --tt-line-soft: #CBD5E1;
   }
   .section-spreadsheet-table,
   .section-spreadsheet-table th,

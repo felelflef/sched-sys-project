@@ -2,7 +2,7 @@
   <div class="stats-row">
     <div class="stat-card">
       <div class="stat-icon blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
-      <div><div class="stat-value" id="activeUsersCount">3</div><div class="stat-label">Active Accounts</div></div>
+      <div><div class="stat-value" id="activeUsersCount">0</div><div class="stat-label">Active Accounts</div></div>
     </div>
     <div class="stat-card">
       <div class="stat-icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
@@ -18,6 +18,32 @@
         <button class="btn btn-primary" id="btnAddAccount" onclick="openAddUserModal()">+ Add Account</button>
       </div>
     </div>
+    <div class="card-body card-filters">
+      <div class="grid-controls">
+        <div class="filter-group">
+          <label for="userSearchInput">Search:</label>
+          <input type="search" id="userSearchInput" class="form-input filter-search" placeholder="Name, email, or department..." oninput="renderUserTable()" />
+        </div>
+        <div class="filter-group">
+          <label for="userRoleFilter">Role:</label>
+          <select id="userRoleFilter" onchange="renderUserTable()">
+            <option value="all">All Roles</option>
+            <option value="admin">Academic Head/Admin</option>
+            <option value="program-head">Program Head</option>
+            <option value="faculty">Faculty</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="userStatusFilter">Status:</label>
+          <select id="userStatusFilter" onchange="renderUserTable()">
+            <option value="all">All Statuses</option>
+            <option value="Full-time">Full-time</option>
+            <option value="Part-time">Part-time</option>
+          </select>
+        </div>
+        <span id="userFilterCount" class="text-hint" style="margin-left:auto;"></span>
+      </div>
+    </div>
     <div class="card-body" style="padding:0;">
       <div class="data-table-wrapper">
         <table class="data-table" id="userTable">
@@ -28,6 +54,23 @@
           </tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+  <div class="card" id="backupRecoveryCard" style="display:none; margin-bottom:20px;">
+    <div class="card-header">
+      <div>
+        <h3>Database Backup &amp; Recovery</h3>
+        <p>Export a complete snapshot of all school years, terms, rooms, faculty, subjects, FCCs, sections, and timetables, or restore from a saved backup file.</p>
+      </div>
+      <div class="card-header-tools">
+        <button type="button" class="btn btn-primary" id="btnDownloadBackup" onclick="downloadDatabaseBackup()">Download Full Backup (.json)</button>
+        <button type="button" class="btn btn-outline" id="btnRestoreBackup" onclick="document.getElementById('backupRestoreInput').click()">Restore from Backup…</button>
+        <input type="file" id="backupRestoreInput" accept=".json,application/json" style="display:none;" onchange="restoreDatabaseBackup(this)" />
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="text-hint" id="backupStatusHint">Backups include all scheduling data and accounts (session tokens and login-attempt logs are excluded). Restoring replaces current data inside a single transaction—if anything fails, nothing is changed.</div>
     </div>
   </div>
 

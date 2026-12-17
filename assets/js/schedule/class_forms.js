@@ -145,6 +145,15 @@ function showClassDetails(classId) {
   modal.style.display = 'flex';
 }
 
+function classTimeSlotOptions() {
+  const list = [];
+  for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
+    const value = minutesToTime(m);
+    list.push({ value, label: formatTime12(value) });
+  }
+  return list;
+}
+
 function openEditClassScheduleModal(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item) return;
@@ -157,11 +166,7 @@ function openEditClassScheduleModal(classId) {
 
   if (title) title.textContent = 'Edit Class Schedule';
 
-  const timeOptions = [];
-  for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
-    const tStr = minutesToTime(m);
-    timeOptions.push({ value: tStr, label: formatTime12(tStr) });
-  }
+  const timeOptions = classTimeSlotOptions();
 
   const itemTermId = item.termId || getActiveAcademicContext().activeTerm.id;
   const itemSection = ACADEMIC_SECTIONS.find(s => s.termId === itemTermId && s.code.toUpperCase() === (item.section || '').toUpperCase());
@@ -439,11 +444,7 @@ function openManualSlotModal(day, timeStr) {
   const startMin = timeToMinutes(timeStr);
   const endTimeStr = minutesToTime(Math.min(CLASS_DAY_END, startMin + 90));
 
-  const timeOptions = [];
-  for (let m = CLASS_DAY_START; m <= CLASS_DAY_END; m += 30) {
-    const value = minutesToTime(m);
-    timeOptions.push(`<option value="${value}">${formatTime12(value)}</option>`);
-  }
+  const timeOptions = classTimeSlotOptions().map(t => `<option value="${t.value}">${t.label}</option>`);
   document.getElementById('slotDaySelect').innerHTML = DAYS.map(d => `<option value="${d}">${d}</option>`).join('');
   document.getElementById('slotDaySelect').value = day;
   document.getElementById('slotStartSelect').innerHTML = timeOptions.join('');
@@ -484,7 +485,6 @@ function closeSlotModal() { closeModal('slotModal'); }
 function submitSlotAssignment() {
   const facSel = document.getElementById('slotFacultySelect');
   const subInput = document.getElementById('slotSubjectInput');
-  const progSel = document.getElementById('slotProgramSelect');
   const secInput = document.getElementById('slotSectionInput');
   const errDiv = document.getElementById('slotModalError');
 

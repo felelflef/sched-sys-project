@@ -80,11 +80,13 @@ function addSheetToPdf(pdf, canvas, isFirstPage) {
 }
 
 const PDF_ROOM_COLORS = {
-  lecture: [[239, 246, 255], [29, 78, 216]],
-  lab: [[236, 253, 245], [4, 120, 87]],
-  special: [[255, 247, 237], [194, 65, 12]]
+  lecture: [[239, 246, 255], [96, 165, 250], [29, 78, 216], [30, 58, 138]],
+  lab:     [[236, 253, 245], [52, 211, 153], [4, 120, 87],  [6, 78, 59]],
+  special: [[255, 247, 237], [251, 146, 60], [194, 65, 12], [124, 45, 18]]
 };
 const PDF_NAVY = [28, 54, 100];
+const PDF_DARK = [15, 23, 42];
+const PDF_SLATE = [51, 65, 85];
 const PDF_GREY = [92, 99, 117];
 
 function pdfText(value) {
@@ -102,13 +104,6 @@ function sheetHeaderFor(card) {
       .map(pill => [pdfText(pill.querySelector('.sheet-stat-label')?.textContent), pdfText(pill.querySelector('.sheet-stat-value')?.textContent)])
       .filter(([label, value]) => label || value)
   };
-}
-
-function pdfClassDetail(c, mode) {
-  const room = `${c.room} (${ROOM_KIND_LABELS[roomKindOf(c.room)]})`;
-  if (mode === 'teacher') return `${c.section} \u00B7 ${room}`;
-  if (mode === 'room') return `${c.section} \u00B7 ${c.instructor}`;
-  return `${room} \u00B7 ${c.instructor}`;
 }
 
 function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
@@ -167,56 +162,81 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   pdf.text('TIME', margin + timeW / 2, top + 4.8, { align: 'center' });
   DAYS.forEach((day, i) => pdf.text(day.toUpperCase(), margin + timeW + colW * i + colW / 2, top + 4.8, { align: 'center' }));
 
-  pdf.setFillColor(241, 243, 247);
+  pdf.setFillColor(247, 249, 252);
   pdf.rect(margin, gridTop, timeW, slots * rowH, 'F');
-  pdf.setDrawColor(214, 221, 232);
-  pdf.setLineWidth(0.2);
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7);
-  pdf.setTextColor(...PDF_GREY);
   for (let i = 0; i < slots; i++) {
+    const slotMin = dayStart + i * 30;
+    const onHour = slotMin % 60 === 0;
     const y = gridTop + i * rowH;
+    if (!onHour) {
+      pdf.setFillColor(250, 252, 255);
+      pdf.rect(margin + timeW, y, gridW - timeW, rowH, 'F');
+    }
+    pdf.setDrawColor(...(onHour ? [148, 163, 184] : [203, 213, 225]));
+    pdf.setLineWidth(onHour ? 0.35 : 0.2);
     pdf.line(margin, y, margin + gridW, y);
-    pdf.text(formatTime12(minutesToTime(dayStart + i * 30)), margin + timeW / 2, y + Math.min(4, rowH - 1.5), { align: 'center' });
+    pdf.setFont('helvetica', onHour ? 'bold' : 'normal');
+    pdf.setFontSize(onHour ? 7 : 6.5);
+    pdf.setTextColor(...(onHour ? [31, 41, 55] : [82, 97, 120]));
+    pdf.text(formatTime12(minutesToTime(slotMin)), margin + timeW - 2, y + Math.min(4, rowH - 1.5), { align: 'right' });
   }
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.25);
   for (let i = 0; i <= DAYS.length; i++) {
     const x = margin + timeW + colW * i;
     pdf.line(x, gridTop, x, gridBottom + footH);
   }
 
-  const lineGap = size => size * 0.42;
+  const lineGap = size => size * 0.4;
   classes.forEach(c => {
     const col = DAYS.indexOf(c.day);
     if (col < 0) return;
     const y1 = gridTop + ((timeToMinutes(c.startTime) - dayStart) / 30) * rowH;
     const y2 = gridTop + ((timeToMinutes(c.endTime) - dayStart) / 30) * rowH;
     const x1 = margin + timeW + colW * col;
-    const [fill, stripe] = PDF_ROOM_COLORS[roomKindOf(c.room)];
+    const [fill, edge, accent, textCol] = PDF_ROOM_COLORS[roomKindOf(c.room)] || PDF_ROOM_COLORS.lecture;
+    const boxX = x1 + 0.6;
+    const boxY = y1 + 0.5;
+    const boxW = colW - 1.2;
+    const boxH = Math.max(2, y2 - y1 - 1.0);
     pdf.setFillColor(...fill);
-    pdf.setDrawColor(...stripe);
-    pdf.setLineWidth(0.25);
-    pdf.rect(x1 + 0.4, y1 + 0.4, colW - 0.8, y2 - y1 - 0.8, 'FD');
-    pdf.setFillColor(...stripe);
-    pdf.rect(x1 + 0.4, y1 + 0.4, 1.1, y2 - y1 - 0.8, 'F');
+    pdf.setDrawColor(...edge);
+    pdf.setLineWidth(0.5);
+    pdf.roundedRect(boxX, boxY, boxW, boxH, 1.4, 1.4, 'FD');
 
-    const lines = [
-      [pdfText(c.subjectCode), 'bold', 8, PDF_NAVY],
-      [pdfText(c.subjectTitle), 'normal', 6.8, [31, 41, 55]],
-      [pdfText(pdfClassDetail(c, mode)), 'normal', 6.3, PDF_GREY],
-      [`${formatTime12(c.startTime)} - ${formatTime12(c.endTime)}`, 'normal', 6.3, PDF_GREY]
-    ];
-    let textY = y1 + 3.6;
-    const textX = x1 + 2.6;
-    const textW = colW - 4;
-    for (const [text, weight, size, color] of lines) {
+    const title = pdfText(c.subjectTitle || c.subjectCode || '');
+    const rawLines = [
+      [pdfText(c.section || ''), 'bold', 7.2, accent],
+      [title, 'bold', 7.8, PDF_DARK],
+      [pdfText(c.room || ''), 'bold', 7.0, textCol],
+      [pdfText(c.instructor || ''), 'normal', 6.8, PDF_SLATE]
+    ].filter(([txt]) => txt !== '');
+
+    const textW = boxW - 3;
+    const wrapped = [];
+    for (const [text, weight, size, color] of rawLines) {
+      pdf.setFont('helvetica', weight);
+      pdf.setFontSize(size);
+      for (const part of pdf.splitTextToSize(text, textW)) {
+        wrapped.push([part, weight, size, color, lineGap(size) + 0.55]);
+      }
+    }
+    const maxH = boxH - 2;
+    let usedH = 0;
+    const fitted = [];
+    for (const item of wrapped) {
+      if (usedH + item[4] > maxH && fitted.length > 0) break;
+      fitted.push(item);
+      usedH += item[4];
+    }
+    let textY = boxY + (boxH - usedH) / 2 + (fitted[0] ? fitted[0][2] * 0.32 : 2.5);
+    const centerX = boxX + boxW / 2;
+    for (const [part, weight, size, color, step] of fitted) {
       pdf.setFont('helvetica', weight);
       pdf.setFontSize(size);
       pdf.setTextColor(...color);
-      for (const part of pdf.splitTextToSize(text, textW)) {
-        if (textY > y2 - 1.2) return;
-        pdf.text(part, textX, textY);
-        textY += lineGap(size) + 0.6;
-      }
+      pdf.text(part, centerX, textY, { align: 'center' });
+      textY += step;
     }
   });
 
@@ -235,8 +255,8 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
     weekMinutes += minutes;
     pdf.text(`${(minutes / 60).toFixed(1)} hrs`, margin + timeW + colW * i + colW / 2, gridBottom + 4.7, { align: 'center' });
   });
-  pdf.setDrawColor(150, 160, 178);
-  pdf.setLineWidth(0.3);
+  pdf.setDrawColor(148, 163, 184);
+  pdf.setLineWidth(0.5);
   pdf.rect(margin, top, gridW, gridBottom + footH - top);
 
   const legendY = gridBottom + footH + 6;
@@ -245,13 +265,11 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   let legendX = margin;
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.5);
-  [['Lecture room', PDF_ROOM_COLORS.lecture], ['Computer lab', PDF_ROOM_COLORS.lab], ['Specialized lab (Kitchen, Bar, Tourism)', PDF_ROOM_COLORS.special]].forEach(([name, [fill, stripe]]) => {
+  [['Lecture room', PDF_ROOM_COLORS.lecture], ['Computer lab', PDF_ROOM_COLORS.lab], ['Specialized lab (Kitchen, Bar, Tourism)', PDF_ROOM_COLORS.special]].forEach(([name, [fill, edge]]) => {
     pdf.setFillColor(...fill);
-    pdf.setDrawColor(...stripe);
-    pdf.setLineWidth(0.25);
-    pdf.rect(legendX, legendY - 3, 4, 4, 'FD');
-    pdf.setFillColor(...stripe);
-    pdf.rect(legendX, legendY - 3, 1, 4, 'F');
+    pdf.setDrawColor(...edge);
+    pdf.setLineWidth(0.45);
+    pdf.roundedRect(legendX, legendY - 3, 4, 4, 0.8, 0.8, 'FD');
     pdf.setTextColor(...PDF_GREY);
     pdf.text(name, legendX + 5.5, legendY);
     legendX += pdf.getTextWidth(name) + 12;

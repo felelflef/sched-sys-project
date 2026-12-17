@@ -136,10 +136,6 @@ function formatUnits(units) {
   return +Number(units || 0).toFixed(1);
 }
 
-function facultyWeeklyHours(name) {
-  return activeTermClasses().filter(c => c.instructor === name).reduce((sum, c) => sum + classMinutes(c), 0) / 60;
-}
-
 function sectionSubjectProgress(section) {
   const { activeTerm } = getActiveAcademicContext();
   const classes = activeTermClasses().filter(c => c.section === section.code);
@@ -303,10 +299,11 @@ function retainedClassProblem(classes, sections) {
 function roomFitProblem(room, subj, sec, rooms = ROOMS) {
   if (room.cap < sec.studentCount) return `${room.code} seats ${room.cap}, but ${sec.code} has ${sec.studentCount} students.`;
   const { lec, lab } = subjectPartMinutes(subj);
-  if (lab > 0 && isLabRoomFor(room, sec.program, rooms)) return null;
+  if (lab > 0 && isLabRoomFor(room, sec.program, rooms, subj?.code || '')) return null;
   const isLecture = room.type === 'Lecture' && !/kitchen|tourism/i.test(room.code);
   if (lec === 0) {
-    const needed = KITCHEN_PROGRAMS.includes(sec.program) ? 'the Kitchen Lab' : TOURISM_LAB_PROGRAMS.includes(sec.program) ? (rooms.some(isTourismLab) ? 'the Tourism Lab' : 'a computer lab') : 'a computer lab';
+    const isItLab = subj?.code && typeof subjectArea === 'function' && subjectArea(subj.code) === 'IT / Computing';
+    const needed = isItLab ? 'a computer lab' : KITCHEN_PROGRAMS.includes(sec.program) ? 'the Kitchen Lab' : TOURISM_LAB_PROGRAMS.includes(sec.program) ? (rooms.some(isTourismLab) ? 'the Tourism Lab' : 'a computer lab') : 'a computer lab';
     return `${subj.code} only has lab hours, so it needs ${needed}. ${room.code} is a ${room.type} room.`;
   }
   if (!isLecture) return `${room.code} cannot be used for ${subj.code}. Choose a lecture room${lab ? ' or a suitable lab' : ''}.`;

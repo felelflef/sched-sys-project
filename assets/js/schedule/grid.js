@@ -231,7 +231,7 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
     const timeStr = minutesToTime(slotMin);
     const onHour = slotMin % 60 === 0;
     rowsHtml += `<tr class="${onHour ? 'slot-hour' : 'slot-half'}">`;
-    rowsHtml += `<td class="time-col-cell">${onHour ? formatTime12(timeStr) : `<span class="time-half-label">${formatTime12(timeStr).slice(0, -3)}</span>`}</td>`;
+    rowsHtml += `<td class="time-col-cell">${onHour ? formatTime12(timeStr) : `<span class="time-half-label">${formatTime12(timeStr)}</span>`}</td>`;
 
     DAYS.forEach(day => {
       const cell = gridMatrix[day][slotMin];

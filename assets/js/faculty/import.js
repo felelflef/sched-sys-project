@@ -32,7 +32,7 @@ window.closeFacultyImportModal = function() {
 window.downloadFacultyImportTemplate = function() {
   const header = FACULTY_IMPORT_COLUMNS.map(c => c[1]);
   const examples = [
-    ['Maria', 'Santos', 'maria.santos@sti.edu', 'General Education', 'Faculty', 'Full-time', '', '', '', '24', '30', 'Both', 'FCC - General Education'],
+    ['Maria', 'Santos', 'maria.santos@sti.edu', 'English', 'Faculty', 'Full-time', '', '', '', '24', '39', 'Both', 'FCC - English'],
     ['Carlo', 'Navarro', 'carlo.navarro@sti.edu', 'Tourism', 'Faculty', 'Part-time', 'Mon, Wed, Fri', '1:00 PM', '5:00 PM', '15', '24', 'College', 'FCC - Tourism']
   ];
   downloadTextFile('faculty-import-template.csv', [header, ...examples].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');

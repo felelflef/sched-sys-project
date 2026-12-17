@@ -1,7 +1,6 @@
 <?php
 
 if ($action === 'publish_state') {
-    requireAdminRole();
 
     $years = is_array($input['years'] ?? null) ? $input['years'] : [];
     $terms = is_array($input['terms'] ?? null) ? $input['terms'] : [];

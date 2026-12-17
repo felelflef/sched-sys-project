@@ -219,12 +219,10 @@ if ($action === 'add') {
                 jsonResponse(['success' => false, 'message' => 'This user is still in a published timetable. Publish the updated timetable before removing this account.'], 409);
             }
             $db->prepare("UPDATE academic_sections SET adviser = NULL WHERE LOWER(adviser) = LOWER(?)")->execute([$email]);
-            $updatePlan = $db->prepare("UPDATE academic_sections SET subject_teachers = ? WHERE section_id = ?");
-            foreach ($db->query("SELECT section_id, subject_teachers FROM academic_sections WHERE subject_teachers IS NOT NULL")->fetchAll() as $section) {
-                $plan = json_decode((string)$section['subject_teachers'], true) ?: [];
+            rewriteJsonColumn($db, 'academic_sections', 'section_id', 'subject_teachers', function(array $plan) use ($email) {
                 $kept = array_filter($plan, fn($teacher) => strcasecmp((string)$teacher, $email) !== 0);
-                if (count($kept) !== count($plan)) $updatePlan->execute([$kept ? json_encode($kept) : null, (int)$section['section_id']]);
-            }
+                return $kept ?: null;
+            }, 'subject_teachers IS NOT NULL');
             $stmt = $db->prepare("DELETE FROM users WHERE email = ?");
             $stmt->execute([$email]);
         } else {

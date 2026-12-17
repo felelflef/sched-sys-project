@@ -72,10 +72,7 @@ function renderRoomTable() {
 }
 
 function openRoomModal(room = null) {
-  if (!canManageData()) {
-    alert(`Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can ${room ? 'edit' : 'add'} rooms.`);
-    return;
-  }
+  if (!requireManageData(`${room ? 'edit' : 'add'} rooms`)) return;
   document.getElementById('roomModalTitle').textContent = room ? `Edit Room (${room.code})` : 'Add Room';
   document.getElementById('roomEditOriginalCode').value = room ? room.code : '';
   document.getElementById('roomCodeInput').value = room ? room.code : '';
@@ -99,11 +96,7 @@ window.closeRoomModal = () => closeModal('roomModal');
 let roomSubmitBusy = false;
 window.submitRoomForm = async function() {
   if (roomSubmitBusy) return;
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can save room changes.');
-    closeRoomModal();
-    return;
-  }
+  if (!requireManageData('save room changes')) { closeRoomModal(); return; }
   const origCode = document.getElementById('roomEditOriginalCode').value;
   const typedCode = document.getElementById('roomCodeInput').value.trim();
   const code = typedCode === origCode ? origCode : typedCode.toUpperCase();
@@ -147,7 +140,7 @@ window.submitRoomForm = async function() {
           if (!sec || !subj) continue;
           const problem = roomFitProblem(updated, subj, sec, proposedRooms);
           const changesPart = subjectPartMinutes(subj).lab > 0
-            && isLabRoomFor(room, sec.program) !== isLabRoomFor(updated, sec.program, proposedRooms);
+            && isLabRoomFor(room, sec.program, ROOMS, subj?.code || '') !== isLabRoomFor(updated, sec.program, proposedRooms, subj?.code || '');
           if (problem || changesPart) {
             alert((problem || 'This change would switch a class between lecture and lab.')
               + ` Move ${c.section} ${c.subjectCode} before changing this room.`);
@@ -184,10 +177,7 @@ window.submitRoomForm = async function() {
 };
 
 window.promptDeleteRoom = function(code) {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove rooms.');
-    return;
-  }
+  if (!requireManageData('remove rooms')) return;
   const room = ROOMS.find(r => r.code === code);
   if (!room) return;
   const roomClasses = MASTER_SCHEDULE_DATA.filter(c => c.room === code);
@@ -206,10 +196,7 @@ window.promptDeleteRoom = function(code) {
 window.closeDeleteRoomModal = () => closeModal('deleteRoomModal');
 
 window.confirmDeleteRoom = function() {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove rooms.');
-    return;
-  }
+  if (!requireManageData('remove rooms')) return;
   const code = document.getElementById('deleteRoomTargetCode').value;
   const deletedRoom = ROOMS.find(r => r.code === code);
   if (!IS_STANDALONE && MASTER_SCHEDULE_DATA.some(c => c.room === code)) {

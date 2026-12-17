@@ -83,7 +83,7 @@ $teacherLines = [];
 foreach (array_values($teachers) as $index => $teacher) {
     $id = 'T' . ($index + 1);
     $teacherNames[$id] = $teacher['name'];
-    $maxUnits = (int)($limits[$teacher['name']] ?? 30);
+    $maxUnits = (int)($limits[$teacher['name']] ?? 39);
     $tags = $teacher['tags'] !== '' ? ", {$teacher['tags']}" : '';
     $teacherLines[] = "{$id} = {$teacher['name']} (max {$maxUnits} units{$tags}){$teacher['availability']}: " . implode(', ', $teacher['subjects']);
 }
@@ -143,7 +143,7 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "- A teacher may only be given subjects listed for them, and must stay within their maximum units. A subject's meetings carry its units in proportion to their hours.\n"
     . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"
     . "- A teacher marked [only ...] may only teach on those days and within their listed hours or shift windows.\n"
-    . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Lab hours use CompLab rooms, except HRS and HTCUA use the Kitchen Lab and BSTM and HTTO use the Tourism Lab. A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
+    . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Lab hours use CompLab rooms, except HRS and HTCUA use the Kitchen Lab and BSTM and HTTO use the Tourism Lab (however, IT / Computing lab subjects such as STIC 1003 and STIC 1004 always use CompLab rooms even for BSTM and HRS). A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
     . "- Every meeting must start and end within its section's shift hours.\n"
     . "- Keep each section in one room per room type as much as possible: use its home room when the room type fits, otherwise reuse the same room for its other classes.\n"
     . "- Give part-time teachers their classes first, since their available times are limited.\n"

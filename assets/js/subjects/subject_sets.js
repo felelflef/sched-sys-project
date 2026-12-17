@@ -81,10 +81,7 @@ function showSubjectSetError(message) {
 }
 
 function openSubjectSetModal(id, preset) {
-  if (!canManageData()) {
-    alert('Only the Academic Head/Admin or a Program Head/Assistant Principal can make or edit subject sets.');
-    return;
-  }
+  if (!requireManageData('make or edit subject sets')) return;
   const set = id ? SUBJECT_SETS.find(s => s.id === id) : null;
   const source = preset ? preset.items : (set ? set.items : []);
   subjectSetDraft = { id: set ? set.id : null, items: sortSubjectSetItems(source.map(item => ({ ...item }))) };
