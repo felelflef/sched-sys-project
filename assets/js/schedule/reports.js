@@ -276,8 +276,9 @@ function roomFilterButtonsHtml() {
       data-type="${escapeHtml(t)}" onclick="setUtilizationTypeFilter(this.dataset.type)">${escapeHtml(t === 'All' ? 'All Rooms' : t)}</button>`).join('');
 }
 
-function roomHoursNote(target, concurrent) {
-  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours.</p>
+function roomHoursNote(concurrent) {
+  const [target, maximum] = ROOM_WEEK_TARGET_HOURS;
+  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours.</p>
     <p>Mon-Sat, 7 AM-5 PM. Early and evening classes also count.${concurrent ? ' Includes overlapping terms.' : ''}</p>`;
 }
 
@@ -294,7 +295,6 @@ function renderUtilizationCard() {
   const available = shown.length * ROOM_WEEKLY_HOURS;
   const overall = available ? occupied / available * 100 : 0;
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
   const inUse = rooms.filter(r => r.hours > 0.001);
   const inTarget = inUse.filter(r => r.hours >= minRoomHours - 0.001 && r.hours <= maxRoomHours + 0.001).length;
   const belowTarget = inUse.filter(r => r.hours < minRoomHours - 0.001).length;
@@ -392,7 +392,7 @@ function renderUtilizationCard() {
 
   box.innerHTML = `
     <div class="card-header util-header">
-      <div><h3>Classroom Utilization</h3>${roomHoursNote(targetHoursLabel, hasConcurrent)}</div>
+      <div><h3>Classroom Utilization</h3>${roomHoursNote(hasConcurrent)}</div>
       <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
     </div>
     <div class="util-body">
@@ -428,13 +428,11 @@ function renderRoomUseCard() {
   const filterButtons = roomFilterButtonsHtml();
   const shown = ROOMS.filter(r => utilizationTypeFilter === 'All' || r.type === utilizationTypeFilter);
   const { rooms, hasConcurrent } = computeRoomUtilization(activeTerm, shown);
-  const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
   const hrs = h => h.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
   box.innerHTML = `
     <div class="card-header util-header">
-      <div><h3>Room Details</h3>${roomHoursNote(targetHoursLabel, hasConcurrent)}</div>
+      <div><h3>Room Details</h3>${roomHoursNote(hasConcurrent)}</div>
       <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
     </div>
     ${reportTable(
