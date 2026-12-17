@@ -158,7 +158,7 @@ function renderGenerateSummary(loadWarnings = null) {
         ? line(true, `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes (Wed–Sat pair)`)
         : line(saturday.size === 0, saturday.size === 0 ? 'No Saturday classes' : `${saturday.size} section${saturday.size === 1 ? ' has' : 's have'} Saturday classes`)}
       ${over.length ? over.map(warning => line(false, escapeHtml(generatedLoadMessage(warning, activeTerm.id)))).join('') : line(true, 'No teacher is over their maximum load')}
-      ${gaps.map(gap => line(gap.teacherBreak, escapeHtml(shsGapMessage(gap)))).join('')}
+      ${gaps.map(gap => line(gap.sectionBreak, escapeHtml(shsGapMessage(gap)))).join('')}
       ${line(under.length === 0, under.length === 0 ? 'Every teacher with classes reaches their minimum load' : `Under their minimum load: ${under.length} teacher${under.length === 1 ? '' : 's'} (${names(under)})`)}
       ${idle > 0 ? line(false, `${idle} ${level === 'shs' ? 'SHS' : 'College'} teacher${idle === 1 ? ' has' : 's have'} no classes this term`) : ''}
       ${line(roomsUnder.length === 0 && roomsOver.length === 0, `${roomsInTarget.length} of ${usedRooms.length} rooms in use have ${targetHoursLabel} class hours a week${freeRooms > 0 ? `; ${freeRooms} ${freeRooms === 1 ? 'room is' : 'rooms are'} free all week` : ''}`)}
@@ -203,55 +203,52 @@ function generatedLoadMessage({ teacher, assigned, limit }, termId) {
   return `${teacher}: ${fmt(assigned)} of ${fmt(limit)} ${unit} (${fmt(over)} over)`;
 }
 
-function shsGapMessage({ section, day, from, to, teacherBreak, betweenLocked }) {
+function shsGapMessage({ section, day, from, to, sectionBreak, betweenLocked }) {
   const time = `${formatTime12(minutesToTime(from))} to ${formatTime12(minutesToTime(to))}`;
-  const reason = teacherBreak ? 'required teacher break' : `gap between classes${betweenLocked ? ' (both locked)' : ''}`;
+  const reason = sectionBreak ? 'required section break' : `gap between classes${betweenLocked ? ' (both locked)' : ''}`;
   return `${section} on ${day}, ${time}: ${reason}`;
 }
 
 // Unassigned hours can be reviewed as a draft. A broken block cannot be saved.
 function generatedDraftProblem(classes, termId) {
-  const alongside = concurrentClasses(termId);
-  const rest = draftBreakIssue(classes, alongside);
+  const rest = draftBreakIssue(classes);
   if (rest || termSchoolLevel(termId) !== 'shs') return rest;
-  const gap = shsSectionGaps(classes, alongside).find(g => !g.teacherBreak);
+  const gap = shsSectionGaps(classes).find(g => !g.sectionBreak);
   if (!gap) return null;
   const advice = gap.betweenLocked ? 'Review the locked classes.' : 'Review teacher availability, rooms and locked classes.';
   return `${shsGapMessage(gap)}. ${advice} The current timetable was kept.`;
 }
 
-function draftBreakIssue(classes, alongside) {
-  const byTeacherDay = new Map();
-  for (const c of [...classes, ...alongside]) {
-    const key = `${c.instructor}|${c.day}`;
-    if (!byTeacherDay.has(key)) byTeacherDay.set(key, []);
-    byTeacherDay.get(key).push([timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
+function draftBreakIssue(classes) {
+  const bySectionDay = new Map();
+  for (const c of classes) {
+    const key = `${c.section}|${c.day}`;
+    if (!bySectionDay.has(key)) bySectionDay.set(key, []);
+    bySectionDay.get(key).push([timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
   }
   for (const c of classes) {
-    if (!teacherGetsBreakIn(byTeacherDay.get(`${c.instructor}|${c.day}`), timeToMinutes(c.startTime), timeToMinutes(c.endTime))) {
-      return `${c.instructor} on ${c.day} has a teaching stretch over 6 hours without a 1-hour break. Review locked classes and overlapping terms before generating again.`;
+    if (!sectionGetsBreakIn(bySectionDay.get(`${c.section}|${c.day}`), timeToMinutes(c.startTime), timeToMinutes(c.endTime))) {
+      return `${c.section} on ${c.day} exceeds 6 hours without a 1-hour break. Review locked classes before generating again.`;
     }
   }
   return null;
 }
 
 // A one-hour gap is justified only if the next lesson would exceed the limit
-// when moved directly after the previous one, and the teacher is free to rest.
-function needsTeacherPause(blocks, from, nextLength) {
+// when moved directly after the previous one.
+function needsSectionPause(blocks, from, nextLength) {
   if (blocks.some(([s, e]) => s < from + BREAK_MINUTES && e > from)) return false;
   const earlier = blocks.filter(([, end]) => end <= from);
-  return !teacherGetsBreakIn(earlier, from, from + nextLength);
+  return !sectionGetsBreakIn(earlier, from, from + nextLength);
 }
 
 function shsSectionGaps(classes, alongside = []) {
   const sections = new Map();
-  const teachers = new Map();
   const add = (map, key, cls) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(cls);
   };
   for (const cls of classes) add(sections, `${cls.section}|${cls.day}`, cls);
-  for (const cls of [...classes, ...alongside]) add(teachers, `${cls.instructor}|${cls.day}`, cls);
   const gaps = [];
   for (const meetings of sections.values()) {
     meetings.sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
@@ -260,13 +257,13 @@ function shsSectionGaps(classes, alongside = []) {
       const from = timeToMinutes(left.endTime);
       const to = timeToMinutes(right.startTime);
       if (to > from) {
-        let teacherBreak = false;
-        if (left.instructor === right.instructor && to - from === BREAK_MINUTES) {
-          const blocks = teachers.get(`${right.instructor}|${right.day}`).filter(c => c !== right)
+        let sectionBreak = false;
+        if (to - from === BREAK_MINUTES) {
+          const blocks = meetings.filter(c => c !== right)
             .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
-          teacherBreak = needsTeacherPause(blocks, from, classMinutes(right));
+          sectionBreak = needsSectionPause(blocks, from, classMinutes(right));
         }
-        gaps.push({ section: right.section, day: right.day, from, to, teacherBreak, betweenLocked: left.locked && right.locked });
+        gaps.push({ section: right.section, day: right.day, from, to, sectionBreak, betweenLocked: left.locked && right.locked });
       }
       if (timeToMinutes(right.endTime) > from) left = right;
     }
@@ -475,7 +472,7 @@ function generateBestSchedules({ seed = [], preferred = [] } = {}) {
       largeGaps: level === 'shs' ? 0 : gaps.filter(g => g.to - g.from > 60).length,
       classes, packRooms, unassigned: UNASSIGNED_CLASSES,
       missing: UNASSIGNED_CLASSES.reduce((sum, item) => sum + item.minutes, 0),
-      gapMinutes: gaps.reduce((sum, g) => sum + (g.teacherBreak ? 0 : g.to - g.from), 0),
+      gapMinutes: gaps.reduce((sum, g) => sum + (g.sectionBreak ? 0 : g.to - g.from), 0),
       overload: generatedLoadWarnings(classes, activeTerm.id).reduce((sum, row) => sum + row.assigned - row.limit, 0),
       roomOver, roomUnder, rooms: usage.size, days: sectionDays.size, late: lateTimetableMinutes(classes, level)
     };
@@ -522,7 +519,7 @@ function generateBestSchedules({ seed = [], preferred = [] } = {}) {
   // Repairs reuse the same task definitions and fixed availability as the initial runs.
   const replan = (rest, first) => runOnce({ seed: rest, packRooms: best.packRooms, first: [first] });
   const repairs = repairUnplacedClasses(best, seed, activeTerm, replan, compare);
-  if (level === 'shs' && best.gapMinutes) repairShsSectionGaps(best, seed, activeTerm, alongside, replan, compare, repairs);
+  if (best.gapMinutes) repairSectionGaps(best, seed, activeTerm, replan, compare, repairs);
   const kept = new Set(seed);
   const usedIds = new Set([...MASTER_SCHEDULE_DATA, ...seed].map(c => c.id));
   let nextId = 101;
@@ -587,28 +584,53 @@ function repairUnplacedClasses(best, seed, activeTerm, replan, compare) {
   return repairs;
 }
 
-function repairShsSectionGaps(best, seed, activeTerm, alongside, replan, compare, repairs) {
+function repairSectionGaps(best, seed, activeTerm, replan, compare, repairs) {
   const until = performance.now() + GENERATE_REPAIR_MS;
   const kept = new Set(seed);
-  for (const gap of shsSectionGaps(best.classes, alongside).filter(g => !g.teacherBreak)) {
-    if (performance.now() >= until || !best.gapMinutes) break;
-    const movable = best.classes.filter(c => c.section === gap.section && !kept.has(c));
-    const nearGap = movable.filter(c => c.day === gap.day && (timeToMinutes(c.endTime) === gap.from || timeToMinutes(c.startTime) === gap.to));
-    const fillers = movable.filter(c => c.day !== gap.day && classMinutes(c) === gap.to - gap.from);
-    for (const cls of [...nearGap, ...fillers].slice(0, REPAIR_MOVES_PER_CLASS)) {
-      if (performance.now() >= until) break;
-      const section = ACADEMIC_SECTIONS.find(s => s.termId === activeTerm.id && s.code === cls.section);
-      const subject = section && curriculumSubjectFor(section, cls.subjectCode, activeTerm.id);
-      if (!subject) continue;
-      const part = classPart(cls, subject, section.program);
-      const rest = best.classes.filter(c => c !== cls);
-      const candidate = replan(rest, { section: cls.section, subjectCode: cls.subjectCode, part });
-      if (candidate.missing <= best.missing && candidate.gapMinutes < best.gapMinutes && compare(candidate, best) < 0) {
+  const college = termSchoolLevel(activeTerm.id) !== 'shs';
+  const sections = new Map(ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => [s.code, s]));
+  // Interleave sections so one difficult gap cannot consume all retries.
+  while (best.gapMinutes && performance.now() < until) {
+    const queues = new Map();
+    for (const gap of shsSectionGaps(best.classes)) {
+      if (gap.sectionBreak) continue;
+      const section = sections.get(gap.section);
+      if (!section) continue;
+      const movable = best.classes.filter(c => c.section === gap.section && !kept.has(c) && !c.locked);
+      const edges = movable.filter(c => c.day === gap.day &&
+        (timeToMinutes(c.endTime) === gap.from || timeToMinutes(c.startTime) === gap.to));
+      const fillers = movable.filter(c => c.day !== gap.day && classMinutes(c) === gap.to - gap.from);
+      if (!queues.has(gap.section)) queues.set(gap.section, new Set());
+      for (const cls of [...edges, ...fillers]) queues.get(gap.section).add(cls);
+    }
+    const pending = [...queues.values()].map(q => [...q].slice(0, REPAIR_MOVES_PER_CLASS));
+    const tried = new Set();
+    let improved = false;
+    search: for (let i = 0; i < REPAIR_MOVES_PER_CLASS; i++) {
+      for (const queue of pending) {
+        if (performance.now() >= until) return;
+        const cls = queue[i];
+        if (!cls || tried.has(cls)) continue;
+        const section = sections.get(cls.section);
+        const subject = curriculumSubjectFor(section, cls.subjectCode, activeTerm.id);
+        if (!subject) continue;
+        const part = classPart(cls, subject, section.program);
+        const matches = c => c.section === cls.section && c.subjectCode === cls.subjectCode
+          && classPart(c, subject, section.program) === part;
+        // Replan a College pair together. Retained meetings constrain its partner.
+        const moving = new Set(college ? best.classes.filter(c => matches(c) && !kept.has(c) && !c.locked) : [cls]);
+        moving.forEach(c => tried.add(c));
+        const candidate = replan(best.classes.filter(c => !moving.has(c)), { section: cls.section, subjectCode: cls.subjectCode, part });
+        const minutes = rows => rows.filter(matches).reduce((sum, c) => sum + classMinutes(c), 0);
+        if (candidate.missing > best.missing || candidate.gapMinutes >= best.gapMinutes
+          || compare(candidate, best) >= 0 || minutes(candidate.classes) < minutes(best.classes)) continue;
         Object.assign(best, candidate);
-        repairs.push(`${cls.section} ${cls.subjectCode}: reduced gaps in the section's timetable`);
-        break;
+        repairs.push(cls.section + ' ' + cls.subjectCode + ': reduced gaps in the section timetable');
+        improved = true;
+        break search; // Recompute gaps after every accepted move.
       }
     }
+    if (!improved) return;
   }
 }
 
@@ -732,17 +754,12 @@ function createPlacementCalendar(termId, seed, prepared = null) {
     const otherTerms = Math.max(0, ...alongsideTermIds.map(minutesIn));
     return isHealthyTeacherDay(busy.get(busyKey('teacher', day, teacherName)) || [], start, end, minutesIn(termId) + otherTerms);
   }
-  function teacherGetsBreak(teacherName, day, start, end) {
-    const key = busyKey('teacher', day, teacherName);
-    return teacherGetsBreakIn(busy.get(key) || [], start, end);
-  }
-
-  function requiredPause(name, meeting) {
+  function requiredPause(section, meeting) {
     const { before, after } = meeting.pause;
-    const blocks = busy.get(busyKey('teacher', meeting.day, name)) || [];
-    if (before && before[2] === name && needsTeacherPause(blocks, before[1], meeting.to - meeting.from)) return true;
-    return after && after[2] === name
-      && needsTeacherPause([...blocks, [meeting.from, meeting.to]], meeting.to, after[1] - after[0]);
+    const blocks = sectionBlocks(section, meeting.day);
+    if (before && needsSectionPause(blocks, before[1], meeting.to - meeting.from)) return true;
+    return after
+      && needsSectionPause([...blocks, [meeting.from, meeting.to]], meeting.to, after[1] - after[0]);
   }
 
   const sectionBlocks = (section, day) => busy.get(busyKey('section', day, section)) || [];
@@ -756,7 +773,7 @@ function createPlacementCalendar(termId, seed, prepared = null) {
 
     const key = teacher.name + '|' + day + '|' + from + '|' + to;
     if (!availability.has(key)) availability.set(key, !facultyAvailabilityProblem(teacher.name, day, start, end));
-    return availability.get(key) && teacherGetsBreak(teacher.name, day, from, to)
+    return availability.get(key) && sectionGetsBreakIn(sectionBlocks(section, day), from, to)
       && (!healthyOnly || healthyTeacherDay(teacher.name, day, from, to));
   }
 
@@ -1068,7 +1085,7 @@ function shsPlacementSearch(sec, calendar, roomChoices, dayPlans, lengths, keptM
     const picked = cache.get(options);
     const key = room + '|' + teacher.name;
     if (!picked.has(key)) {
-      picked.set(key, options.find(m => (!m.pause || calendar.requiredPause(teacher.name, m))
+      picked.set(key, options.find(m => (!m.pause || calendar.requiredPause(sec.code, m))
         && calendar.canTeach(teacher, m, room, sec.code, false)));
     }
     return picked.get(key);
@@ -1187,5 +1204,5 @@ function explainUnplacedTask(task, teachers, weeklyMinutes, partLabel) {
   const clock = minutes => formatTime12(minutesToTime(minutes));
   const windowText = `${shift === 'MIDSHIFT' ? 'midshift' : shift} shift (${clock(from)} to ${clock(Math.min(to, LAST_GENERATED_MINUTE))})`;
   return `Cannot fit ${hours} weekly hours in the ${windowText}. `
-    + `Check rooms, teacher availability (${names(teachersToTry)}) and the 1-hour break after 6 hours.${blockHint}`;
+    + `Check rooms, teacher availability (${names(teachersToTry)}) and the required section 1-hour break after 6 hours.${blockHint}`;
 }

@@ -230,7 +230,7 @@ function isWithinAvailability(days, shifts, day, startTime, endTime) {
 
 const HEALTHY_DAY_MINUTES = 6 * 60;
 const HEALTHY_RUN_MINUTES = 3 * 60;
-// Both levels share a teaching stretch, including classes in overlapping terms.
+// Each section has its own daily break clock within its term.
 const MAX_STRETCH_MINUTES = 360;
 const BREAK_MINUTES = 60;
 
@@ -255,19 +255,18 @@ function stretchMinutes(blocks, start, end) {
   return to - from;
 }
 
-function teacherGetsBreakIn(blocks, start, end) {
+function sectionGetsBreakIn(blocks, start, end) {
   const [from, to] = teachingStretch(blocks, start, end, BREAK_MINUTES);
   return to - from <= MAX_STRETCH_MINUTES;
 }
 
-function teacherBreakProblem(cls, ignoreId = null) {
+function sectionBreakProblem(cls, ignoreId = null) {
   const termId = cls.termId || getActiveAcademicContext().activeTerm.id;
-  const blocks = [...MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId
-      && (ignoreId === null || c.id !== ignoreId)), ...concurrentClasses(termId)]
-    .filter(c => c.day === cls.day && c.instructor === cls.instructor)
+  const blocks = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId
+      && (ignoreId === null || c.id !== ignoreId) && c.day === cls.day && c.section === cls.section)
     .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
-  if (teacherGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
-  return `${cls.instructor} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
+  if (sectionGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
+  return `${cls.section} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
 }
 
 function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
@@ -395,7 +394,7 @@ function placementProblem(cls, ignoreId = null) {
       return `${fac.name} would teach ${formatUnits(units + otherUnits)} units${otherUnits > 0 ? ' a week, counting their classes in overlapping terms' : ''}, over their ${maxLoad}-unit max load.`;
     }
   }
-  return teacherBreakProblem(cls, ignoreId);
+  return sectionBreakProblem(cls, ignoreId);
 }
 
 function facultyAvailabilityProblem(instructorName, day, startTime, endTime) {
