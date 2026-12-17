@@ -400,6 +400,56 @@ function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionG
 }
 
 // refuses a save that adds a room, teacher or section clash or pushes a teacher over their maximum load
+// Check only generated additions. A retained lock can be one half of a pair.
+function collegePairIssue(array $rows, array $subjects, array $labRooms): ?string {
+    $partners = ['Mon'=>'Thu', 'Tue'=>'Fri', 'Wed'=>'Sat', 'Thu'=>'Mon', 'Fri'=>'Tue', 'Sat'=>'Wed'];
+    $groups = [];
+    foreach ($rows as $r) {
+        $key = $r[0] . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3]);
+        $subject = $subjects[$key] ?? null;
+        if (!$subject) continue;
+        $area = trim($subject['department'] ?? '');
+        $ge = preg_match('/^(ge|general education)$/i', $area) || preg_match('/^GE[ -]?\d/i', $r[3]);
+        [$lec, $lab] = scheduleSubjectMinutes($subject);
+        $it = $lab && preg_match('~^it\s*/\s*computing$~i', $area);
+        if (!$ge && !$it) continue;
+        $isLab = isset($labRooms[$r[1]]);
+        $groups[$key . '|' . (int)$isLab][] = $r;
+        if (!empty($r[10])) continue;
+        $minutes = (strtotime($r[8]) - strtotime($r[7])) / 60;
+        if (($ge && ($lec !== 180 || $lab !== 0)) || ($it && ($lec !== 120 || $lab !== 180))
+            || $minutes != ($ge || $isLab ? 90 : 60)) {
+            return "{$r[5]} {$r[3]} has incorrect meeting hours. Check the subject set.";
+        }
+    }
+    foreach ($groups as $group) {
+        if (!array_filter($group, fn($r) => empty($r[10]))) continue;
+        $a = $group[0];
+        if (count($group) !== 2 || ($partners[$a[6]] ?? null) !== $group[1][6]
+            || strtotime($a[7]) !== strtotime($group[1][7]) || strtotime($a[8]) !== strtotime($group[1][8])) {
+            return "{$a[5]} {$a[3]} needs two matching meetings on Mon/Thu, Tue/Fri or Wed/Sat.";
+        }
+    }
+    return null;
+}
+
+function collegeFacultyIssue(array $rows, array $otherRows, array $units, array $teachers): ?string {
+    $codes = $added = [];
+    foreach ($otherRows as $r) $codes[$r[2]][strtoupper(trim($r[3]))] = true;
+    foreach ($rows as $r) {
+        $codes[$r[2]][strtoupper(trim($r[3]))] = true;
+        if (empty($r[10])) $added[$r[2]] = true;
+    }
+    foreach ($teachers as $t) {
+        $id = $t['user_id'];
+        if (!isset($added[$id]) || ($t['employment_status'] ?? '') !== 'Full-time') continue;
+        if (($units[$id] ?? 0) > 39.001 || count($codes[$id]) > 4) {
+            return "{$t['name']} exceeds the PTFL limit of 39 units or four different courses across overlapping terms.";
+        }
+    }
+    return null;
+}
+
 function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool $allowOverload = false, bool $generated = false): array {
     $old = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, is_locked FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $old->execute([$termId]);
@@ -408,11 +458,20 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $sig = fn($r) => json_encode([$r[2], $r[1], strtoupper($r[5]), $r[6], $r[7], $r[8], strtoupper($r[3])], JSON_THROW_ON_ERROR);
     if ($generated) {
         $retained = [];
-        foreach ($rows as $row) {
-            if (!empty($row[10])) $retained[$sig($row)] = true;
-        }
+        $locked = [];
         foreach ($oldRows as $i => $row) {
-            if (!empty($existing[$i]['is_locked']) && !isset($retained[$sig($row)])) {
+            if (!empty($existing[$i]['is_locked'])) $locked[$sig($row)] = true;
+        }
+        foreach ($rows as $row) {
+            if (empty($row[10])) continue;
+            if (!isset($locked[$sig($row)])) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'error' => 'The locked classes changed. Reload before generating.'], 409);
+            }
+            $retained[$sig($row)] = true;
+        }
+        foreach ($oldRows as $row) {
+            if (isset($locked[$sig($row)]) && !isset($retained[$sig($row)])) {
                 $db->rollBack();
                 jsonResponse(['success' => false, 'error' => "{$row[5]} {$row[3]} on {$row[6]} is locked. Unlock it before moving or removing it."], 409);
             }
@@ -465,20 +524,25 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         jsonResponse(['success' => false, 'error' => $problem], 409);
     }
 
-    $subjectUnits = [];
+    $subjectUnits = $collegeSubjects = [];
+    $thisLevel = termSchoolLevel($db, $termId);
+    $collegeGeneration = $generated && $thisLevel === 'tertiary';
     try {
         $termIds = array_merge([$termId], array_keys($concurrent));
-        $find = $db->prepare("SELECT a.term_id, UPPER(a.section_code) AS sec, UPPER(t.subject_code) AS code, t.units, t.lecture_hours, t.lab_hours, st.level
+        $find = $db->prepare("SELECT a.term_id, UPPER(a.section_code) AS sec, UPPER(t.subject_code) AS code, t.units, t.lecture_hours, t.lab_hours, st.level, t.subject_type, c.department
             FROM academic_sections a JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program AND t.year_level = a.year_level
+            LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
             LEFT JOIN school_terms st ON st.term_id = a.term_id
             WHERE a.term_id IN (" . implode(',', array_fill(0, count($termIds), '?')) . ")");
         $find->execute($termIds);
         foreach ($find->fetchAll() as $s) {
+            if ($collegeGeneration) $collegeSubjects[$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
             $weeklyHours = (float)$s['lecture_hours'] + (float)$s['lab_hours'];
             $load = ($s['level'] ?? '') === 'shs' && $weeklyHours > 0 ? $weeklyHours : (float)$s['units'];
             $subjectUnits[(int)$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = [$load, ($weeklyHours > 0 ? $weeklyHours : (float)$s['units']) * 60];
         }
     } catch (\Throwable $e) {
+        if ($collegeGeneration) throw $e;
     }
     $units = function (array $list) use ($subjectUnits, $termId): array {
         $load = [];
@@ -492,7 +556,6 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     };
     $newLoad = $units($rows);
     $oldLoad = $units($oldRows);
-    $thisLevel = termSchoolLevel($db, $termId);
     $otherLoad = [];
     $sameLevelMax = [];
     $busiest = [];
@@ -508,7 +571,16 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             else $otherLoad[$facultyId] = ($otherLoad[$facultyId] ?? 0) + $u;
         }
     }
-    $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load FROM users")->fetchAll();
+    $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load, employment_status FROM users")->fetchAll();
+    if ($collegeGeneration) {
+        $labs = $db->query("SELECT room_id FROM classrooms WHERE room_type = 'CompLab'")->fetchAll(PDO::FETCH_COLUMN);
+        $issue = collegePairIssue($rows, $collegeSubjects, array_fill_keys($labs, true))
+            ?? collegeFacultyIssue($rows, $otherRows, $units(array_merge($rows, $otherRows)), $teachers);
+        if ($issue) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => $issue], 409);
+        }
+    }
     $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
