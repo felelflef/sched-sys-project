@@ -11,14 +11,14 @@
       <div class="form-row grid-2col">
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Program</label>
-          <select id="autoGenProgram" style="width:100%;">
+          <select id="autoGenProgram" style="width:100%;" onchange="calculateAutoGenPreview()">
             <option value="all">All Programs</option>
             <!-- @include shared/program_options.html -->
           </select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Year Level</label>
-          <select id="autoGenYear" style="width:100%;">
+          <select id="autoGenYear" style="width:100%;" onchange="calculateAutoGenPreview()">
             <option value="all">All Year Levels</option>
             <!-- @include shared/year_options.html -->
           </select>
@@ -65,6 +65,9 @@
         </div>
       </div>
 
+      <div id="autoGenShiftField" style="margin-bottom:14px">
+        <span class="field-hint-tight">Shifts rotate automatically: AM (A), Midshift (M), PM (P).</span>
+      </div>
       <div style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:10px 14px; margin-bottom:14px;">
         <div style="font-size:0.857rem; font-weight:700; color:#166534;" id="autoGenPreviewLabel">
           Preview: Will generate ~4 sections (38 students each) per selected program & year.
