@@ -35,6 +35,32 @@ function splitIntoMeetings(totalMinutes) {
   return lengths;
 }
 
+const COLLEGE_DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
+
+// A locked half of a pair fixes the other day and time.
+function collegeMeetingRule(subj, part, kept) {
+  const { lec, lab } = subjectPartMinutes(subj);
+  const area = subjectArea(subj.code).trim();
+  const ge = /^(ge|general education)$/i.test(area) || /^GE[ -]?\d/i.test(subj.code);
+  const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0;
+  if (ge && (lec !== 180 || lab !== 0)) {
+    return { problem: 'Check the subject set. GE requires three weekly lecture hours and no lab.' };
+  }
+  if (computing && (lec !== 120 || lab !== 180)) {
+    return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
+  }
+  const lengths = splitIntoPairMeetings(part === 'lec' ? lec : lab);
+  if (!kept.length || lengths.length !== 2) return null;
+  const [fixed] = kept;
+  const days = COLLEGE_DAY_PAIRS.find(pair => pair.includes(fixed.day));
+  const index = lengths.indexOf(classMinutes(fixed));
+  if (!days || index < 0 || kept.length !== 1) {
+    return { problem: 'Review the locked meeting. Its duration does not fit the required pair.' };
+  }
+  return { days: [days.filter(day => day !== fixed.day)], lengths: [lengths[1 - index]],
+    start: timeToMinutes(fixed.startTime) };
+}
+
 function splitIntoPairMeetings(totalMinutes) {
   if (totalMinutes < 120) return [totalMinutes];
   if (totalMinutes > 480) return splitIntoMeetings(totalMinutes);
