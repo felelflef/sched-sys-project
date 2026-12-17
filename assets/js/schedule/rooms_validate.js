@@ -169,11 +169,11 @@ function evaluateResourceReadiness() {
   const termLevel = termSchoolLevel(activeTerm.id);
 
   const includedSubjects = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.termId === activeTerm.id);
-  const culinarySubjects = includedSubjects.filter(s => KITCHEN_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0);
-  const tourismSubjects = includedSubjects.filter(s => TOURISM_LAB_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0);
-  const compLabSubjects = includedSubjects.filter(s =>
-    !KITCHEN_PROGRAMS.includes(s.program) && !TOURISM_LAB_PROGRAMS.includes(s.program) && subjectPartMinutes(s).lab > 0
-  );
+  const labs = { Kitchen: [], Tourism: [], CompLab: [] };
+  for (const subject of includedSubjects) {
+    if (subjectPartMinutes(subject).lab > 0) labs[labKindFor(subject.program, subject)].push(subject);
+  }
+  const { Kitchen: culinarySubjects, Tourism: tourismSubjects, CompLab: compLabSubjects } = labs;
 
   const eligibleFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
   const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) => sum + Math.max(0, facultyMaxUnits(f) - concurrentLoadUnits(f.name, activeTerm.id)), 0) * 10) / 10;

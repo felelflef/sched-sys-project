@@ -147,7 +147,7 @@ window.submitRoomForm = async function() {
           if (!sec || !subj) continue;
           const problem = roomFitProblem(updated, subj, sec, proposedRooms);
           const changesPart = subjectPartMinutes(subj).lab > 0
-            && isLabRoomFor(room, sec.program) !== isLabRoomFor(updated, sec.program, proposedRooms);
+            && isLabRoomFor(room, sec.program, subj) !== isLabRoomFor(updated, sec.program, subj, proposedRooms);
           if (problem || changesPart) {
             alert((problem || 'This change would switch a class between lecture and lab.')
               + ` Move ${c.section} ${c.subjectCode} before changing this room.`);
