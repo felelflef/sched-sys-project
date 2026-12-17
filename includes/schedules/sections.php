@@ -212,30 +212,58 @@ if ($action === 'auto_generate_sections') {
         $row['problem'] = "{$row['room_name_number']} cannot seat {$student_count} students.";
         $bySection[strtoupper($row['section_name'])][] = $row;
     }
-    $existingStmt = $db->prepare("SELECT section_id, UPPER(section_code) AS code_upper, home_room FROM academic_sections WHERE term_id = ?");
+    $termQuery = $db->prepare("SELECT term_name, level FROM school_terms WHERE term_id = ?");
+    $termQuery->execute([$term_id]);
+    $term = $termQuery->fetch(PDO::FETCH_ASSOC);
+    $termName = trim($term['term_name']);
+    $semester = preg_match('/^(2nd|second|2)\b/i', $termName) ? 2 : (preg_match('/^(1st|first|1)\b/i', $termName) ? 1 : 0);
+    $college = $term['level'] !== 'shs';
+    if ($college && !isset($input['sections_per_group'])) $sec_count = 3;
+    $shifts = ['AM', 'MIDSHIFT', 'PM'];
+    $shift = 'AM';
+    $existingStmt = $db->prepare("SELECT section_id, UPPER(section_code) AS code_upper, home_room, program, year_level, shift FROM academic_sections WHERE term_id = ?");
     $existingStmt->execute([$term_id]);
     $existingMap = [];
     foreach ($existingStmt->fetchAll() as $ex) {
-        $existingMap[$ex['code_upper']] = ['id' => (int)$ex['section_id'], 'home_room' => (string)($ex['home_room'] ?? '')];
+        $existingMap[$ex['code_upper']] = ['id' => (int)$ex['section_id'], 'home_room' => (string)($ex['home_room'] ?? '')] + $ex;
     }
     $roomCaps = [];
     foreach ($db->query("SELECT room_name_number, capacity FROM classrooms")->fetchAll() as $rm) {
         $roomCaps[$rm['room_name_number']] = (int)$rm['capacity'];
     }
     $upd = $db->prepare("UPDATE academic_sections SET student_count=?, section_name=? WHERE section_id=?");
-    $ins = $db->prepare("INSERT INTO academic_sections (term_id, section_code, section_name, program, year_level, student_count) VALUES (?, ?, ?, ?, ?, ?)");
+    $ins = $db->prepare("INSERT INTO academic_sections (term_id, section_code, section_name, program, year_level, student_count, shift) VALUES (?, ?, ?, ?, ?, ?, ?)");
     $affected = [];
+    $newCodes = [];
     foreach ($programs as $prog) {
         foreach ($years as $yr) {
             if (!$offers($prog, $yr)) continue;
+            if ($college) {
+                $prefix = sectionCodePrefix((string)$prog);
+                $block = $semester ? ((int)$yr - 1) * 2 + $semester : (int)$yr;
+                $groupCreated = 0;
+                for ($i = 0; $i < 99 * count($shifts) && $groupCreated < $sec_count; $i++) {
+                    $shift = $shifts[$i % count($shifts)];
+                    $number = sprintf('%d%02d', $block, intdiv($i, count($shifts)) + 1);
+                    $code = $prefix . $number . $shift[0];
+                    $upper = strtoupper($code);
+                    if (isset($existingMap[$upper])) continue;
+                    $ins->execute([$term_id, $code, $prog . $number, $prog, $yr, $student_count, $shift]);
+                    $existingMap[$upper] = ['id' => (int)$db->lastInsertId()];
+                    $newCodes[] = $code;
+                    $groupCreated++;
+                    $created++;
+                }
+                if ($groupCreated < $sec_count) {
+                    $db->rollBack();
+                    jsonResponse(['success' => false, 'message' => "Not enough available codes for {$prog} year {$yr}."], 409);
+                }
+                continue;
+            }
             for ($i = 0; $i < $sec_count; $i++) {
                 $letter = $letters[$i] ?? (string)($i + 1);
                 $prefix = sectionCodePrefix((string)$prog);
-                if ((int)$yr >= 11) {
-                    $code = "{$prefix}{$yr}-{$letter}";
-                } else {
-                    $code = "{$prefix}{$yr}" . str_pad((string)($i + 1), 2, "0", STR_PAD_LEFT) . "A";
-                }
+                $code = "{$prefix}{$yr}-{$letter}";
                 $name = "{$prog} {$yr}{$letter}";
                 $upper = strtoupper($code);
 
@@ -248,12 +276,16 @@ if ($action === 'auto_generate_sections') {
                     foreach ($bySection[$upper] ?? [] as $row) $affected[$row['schedule_id']] = $row;
                     $upd->execute([$student_count, $name, $existingMap[$upper]['id']]);
                 } else {
-                    $ins->execute([$term_id, $code, $name, $prog, $yr, $student_count]);
-                    $existingMap[$upper] = ['id' => (int)$db->lastInsertId(), 'home_room' => ''];
+                    $ins->execute([$term_id, $code, $name, $prog, $yr, $student_count, $shift]);
+                    $existingMap[$upper] = ['id' => (int)$db->lastInsertId(), 'home_room' => '', 'program' => $prog, 'year_level' => $yr, 'shift' => $shift];
                     $created++;
                 }
             }
         }
+    }
+    if ($college && isset($input['expected_codes']) && $input['expected_codes'] !== $newCodes) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'message' => 'The available section codes changed. Reload and review the preview before generating.'], 409);
     }
     removeConfirmedMeetings($db, $term_id, array_values($affected), $input);
     if (!empty($input['attach_curriculum'])) {
@@ -265,10 +297,11 @@ if ($action === 'auto_generate_sections') {
             }
         }
     }
-    if ($affected) bumpScheduleVersion($db, $term_id);
+    $changed = $affected || ($college && $created);
+    if ($changed) bumpScheduleVersion($db, $term_id);
     $db->commit();
     jsonResponse(['success' => true, 'message' => "Auto-generation completed ({$created} sections created)",
-        'schedule_version' => $affected ? $nextVersion : $nextVersion - 1]);
+        'schedule_version' => $changed ? $nextVersion : $nextVersion - 1]);
 }
 
 if ($action === 'delete_section') {

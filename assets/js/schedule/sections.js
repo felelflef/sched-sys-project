@@ -40,11 +40,55 @@ function addLocalSection(section) {
   ACADEMIC_SECTIONS.push({ id, ...section });
 }
 
-function sectionCodeFor(prog, yr, index) {
+function sectionCodeFor(prog, yr, index, shift = 'AM') {
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const prefix = prog.startsWith('BS') ? prog.substring(2) : prog.replace(/[^A-Za-z0-9-]/g, '');
   if (Number(yr) >= 11) return `${prefix}${yr}-${letters[index] || index + 1}`;
-  return `${prefix}${yr}${String(index + 1).padStart(2, '0')}A`;
+  const term = getActiveAcademicContext().activeTerm.termName.trim();
+  const semester = /^(2nd|second|2)\b/i.test(term) ? 2 : /^(1st|first|1)\b/i.test(term) ? 1 : 0;
+  const block = semester ? (Number(yr) - 1) * 2 + semester : yr;
+  return `${prefix}${block}${String(index + 1).padStart(2, '0')}${shift[0]}`;
+}
+
+function suggestSectionCode() {
+  if (activeSchoolLevel() !== 'tertiary' || document.getElementById('secEditId').value) return;
+  const program = document.getElementById('secProgramInput').value;
+  const year = document.getElementById('secYearInput').value;
+  const shift = document.getElementById('secShiftInput').value;
+  const { activeTerm } = getActiveAcademicContext();
+  const taken = new Set(ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => s.code.toUpperCase()));
+  const input = document.getElementById('secCodeInput');
+  input.value = '';
+  for (let i = 0; i < 99; i++) {
+    const code = sectionCodeFor(program, year, i, shift);
+    if (!taken.has(code.toUpperCase())) {
+      input.value = code;
+      break;
+    }
+  }
+}
+
+// Use the first available College code, cycling through all three shifts.
+function planCollegeSections(programs, years, count) {
+  const { activeTerm } = getActiveAcademicContext();
+  const taken = new Set(ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => s.code.toUpperCase()));
+  const shifts = ['AM', 'MIDSHIFT', 'PM'];
+  const result = [];
+  for (const program of programs) {
+    for (const year of years.filter(y => yearsForProgram(program, 'tertiary').includes(y))) {
+      let created = 0;
+      for (let i = 0; i < 99 * shifts.length && created < count; i++) {
+        const shift = shifts[i % shifts.length];
+        const code = sectionCodeFor(program, year, Math.floor(i / shifts.length), shift);
+        if (taken.has(code.toUpperCase())) continue;
+        taken.add(code.toUpperCase());
+        result.push({ code, name: program + code.slice(-4, -1), program, year, shift });
+        created++;
+      }
+      if (created < count) return null;
+    }
+  }
+  return result;
 }
 
 function refreshYearsForProgram(programId, yearId) {
@@ -60,7 +104,11 @@ function refreshYearsForProgram(programId, yearId) {
 function openAutoGenerateSectionsModal() {
   const modal = document.getElementById('autoGenerateSectionsModal');
   if (modal) {
-    calculateAutoGenPreview();
+    const college = activeSchoolLevel() === 'tertiary';
+    document.getElementById('autoGenShiftField').hidden = !college;
+    document.getElementById(college ? 'autoGenModeCount' : 'autoGenModeProj').checked = true;
+    if (college) document.getElementById('autoGenDirectCount').value = '3';
+    toggleAutoGenModeUI();
     modal.style.display = 'flex';
   }
 }
@@ -100,6 +148,18 @@ function calculateAutoGenPreview() {
   const progLabel = prog === 'all' ? 'All Programs' : prog;
   const yrLabel = yr === 'all' ? 'All Years' : yearLevelLabel(yr);
   label.textContent = `Preview: Will generate ${secCount} section${secCount > 1 ? 's' : ''} (~${stuPerSec} students each) for ${progLabel} (${yrLabel}).`;
+  if (activeSchoolLevel() === 'tertiary' && secCount > 0 && secCount <= 26) {
+    const programs = prog === 'all' ? LEVEL_PROGRAMS.tertiary : [prog];
+    const years = yr === 'all' ? LEVEL_YEARS.tertiary : [Number(yr)];
+    const plan = planCollegeSections(programs, years, secCount);
+    if (!plan?.length) {
+      label.textContent = 'No available section codes for this selection. Check the program, year and section count.';
+      return;
+    }
+    label.textContent = `Create ${plan.length} new sections (~${stuPerSec} students each). `
+      + plan.slice(0, 6).map(s => `${s.code} (${s.name})`).join(', ')
+      + (plan.length > 6 ? ', …' : '') + '. Existing sections will be kept.';
+  }
 }
 
 // The server rechecks the reviewed classes under the schedule version lock.
@@ -159,8 +219,15 @@ async function submitAutoGenerateSections() {
 
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
-  const resetCodeSet = new Set(targetProgs.flatMap(prog => targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).flatMap(yr =>
-    Array.from({ length: countPerGroup }, (_, i) => sectionCodeFor(prog, yr, i).toUpperCase()))));
+  const college = activeSchoolLevel() === 'tertiary';
+  const plan = college ? planCollegeSections(targetProgs, targetYears, countPerGroup) : null;
+  if (college && !plan?.length) {
+    alert('No available section codes for this selection. Check the program, year and section count.');
+    return;
+  }
+  const shift = 'AM';
+  const resetCodeSet = college ? new Set() : new Set(targetProgs.flatMap(prog => targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).flatMap(yr =>
+    Array.from({ length: countPerGroup }, (_, i) => sectionCodeFor(prog, yr, i, shift).toUpperCase()))));
   const resetSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && resetCodeSet.has(s.code.toUpperCase()));
   const tooSmall = MASTER_SCHEDULE_DATA.filter(c => {
     const sec = resetSections.find(s => s.code === c.section && (c.termId || s.termId) === s.termId);
@@ -173,8 +240,9 @@ async function submitAutoGenerateSections() {
   if (!(await askToUnscheduleBroken(tooSmall, 'Update existing sections?', `Existing sections will have ${studentsPerSec} students each, and some of their classes are in rooms that are too small.`))) return;
   const saved = await saveSectionChanges(activeTerm, {
     action: 'auto_generate_sections', programs: targetProgs, years: targetYears,
-    sections_per_group: countPerGroup, students_per_section: studentsPerSec,
-    attach_curriculum: attachSubjs ? 1 : 0
+    sections_per_group: countPerGroup, students_per_section: studentsPerSec, shift,
+    attach_curriculum: attachSubjs ? 1 : 0,
+    ...(college ? { expected_codes: plan.map(s => s.code) } : {})
   }, tooSmall);
   if (!saved) return;
   if (tooSmall.length) {
@@ -182,13 +250,29 @@ async function submitAutoGenerateSections() {
     clearEditUndo();
   }
 
+  if (college && !IS_STANDALONE) {
+    // Reload real database IDs instead of assigning temporary ones to saved sections.
+    await loadServerState();
+    closeAutoGenerateSectionsModal();
+    const visible = plan.every(s => ACADEMIC_SECTIONS.some(x => x.termId === activeTerm.id && x.code === s.code));
+    renderSectionsTable();
+    updateSectionDropdown();
+    renderGrid();
+    updateScheduleStats();
+    alert(visible ? `Academic sections generated (${plan.length} new sections created).`
+      : 'Academic sections were saved. Reload the page to see the new sections.');
+    return;
+  }
   let createdCount = 0;
 
-  targetProgs.forEach(prog => {
+  if (college) {
+    plan.forEach(s => addLocalSection({ ...s, termId: activeTerm.id, studentCount: studentsPerSec }));
+    createdCount = plan.length;
+  } else targetProgs.forEach(prog => {
     targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).forEach(yr => {
       for (let i = 0; i < countPerGroup; i++) {
         const letter = letters[i] || String(i + 1);
-        const code = sectionCodeFor(prog, yr, i);
+        const code = sectionCodeFor(prog, yr, i, shift);
         const name = `${prog} ${yr}${letter}`;
 
         let existing = ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === code.toUpperCase() && s.termId === activeTerm.id);
@@ -196,7 +280,7 @@ async function submitAutoGenerateSections() {
           existing.studentCount = studentsPerSec;
           existing.name = name;
         } else {
-          addLocalSection({ termId: activeTerm.id, code, name, program: prog, year: yr, studentCount: studentsPerSec, shift: 'AM' });
+          addLocalSection({ termId: activeTerm.id, code, name, program: prog, year: yr, studentCount: studentsPerSec, shift });
           createdCount++;
         }
       }
@@ -233,6 +317,7 @@ function openAddSectionModal() {
   document.getElementById('secYearInput').value = String(LEVEL_YEARS[activeSchoolLevel()][0]);
   document.getElementById('secStudentsInput').value = '35';
   if (document.getElementById('secShiftInput')) document.getElementById('secShiftInput').value = 'AM';
+  suggestSectionCode();
   fillHomeRoomSelect('');
   fillAdviserSelect(null);
   renderSectionSubjectsPreview();
