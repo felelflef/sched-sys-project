@@ -178,11 +178,11 @@ function isFacultyQualified(fac, subjectCode, certs = FCC_CERTIFICATES) {
   return !!coveringCertificate(fac, subjectCode, certs);
 }
 
-const DEFAULT_LOAD_UNITS = { 'Full-time': { min: 24, max: 30 }, 'Part-time': { min: 15, max: 24 } };
+const DEFAULT_LOAD_UNITS = { 'Full-time': { min: 24, max: 39 }, 'Part-time': { min: 15, max: 24 } };
 function setDefaultLoadUnits(loads) {
   ['Full-time', 'Part-time'].forEach(status => {
     const r = loads && loads[status];
-    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) DEFAULT_LOAD_UNITS[status] = { min: Number(r.min), max: Number(r.max) };
+    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) DEFAULT_LOAD_UNITS[status] = { min: Number(r.min), max: status === 'Full-time' ? 39 : Number(r.max) };
   });
 }
 function defaultLoadUnits(status) {
@@ -193,6 +193,7 @@ function facultyMinUnits(fac) {
   return saved === null || saved === undefined || saved === '' || !Number.isFinite(Number(saved)) ? defaultLoadUnits(fac?.status).min : Number(saved);
 }
 function facultyMaxUnits(fac) {
+  if (fac?.status === 'Full-time') return 39;
   return Number(fac?.maxLoad) > 0 ? Number(fac.maxLoad) : defaultLoadUnits(fac?.status).max;
 }
 
