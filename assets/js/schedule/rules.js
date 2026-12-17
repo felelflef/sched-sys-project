@@ -10,7 +10,7 @@ const SHIFT_WINDOWS = {
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
-const ROOM_WEEK_TARGET_HOURS = [50, 50];
+const ROOM_WEEK_TARGET_HOURS = [48, 60];
 
 function subjectWeeklyMinutes(subj) {
   const minutes = subjectPartMinutes(subj);
@@ -50,7 +50,10 @@ function collegeMeetingRule(subj, part, kept) {
   if (computing && (lec !== 120 || lab !== 180)) {
     return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
   }
-  const lengths = splitIntoPairMeetings(part === 'lec' ? lec : lab);
+  const minutes = part === 'lec' ? lec : lab;
+  const shortPair = minutes === 60 && /^STIC[ -]?100[45]$/i.test(subj.code.trim());
+  const lengths = shortPair ? [30, 30] : splitIntoPairMeetings(minutes);
+  if (shortPair && !kept.length) return { lengths };
   if (!kept.length || lengths.length !== 2) return null;
   const [fixed] = kept;
   const days = COLLEGE_DAY_PAIRS.find(pair => pair.includes(fixed.day));
