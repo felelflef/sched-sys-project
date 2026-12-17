@@ -575,7 +575,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
-        $limit = (int)$t['max_load'] ?: 30;
+        $limit = $t['employment_status'] === 'Full-time' ? 39 : ((int)$t['max_load'] ?: 24);
         $total = max($newLoad[$id] ?? 0, $sameLevelMax[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
         if ($allowOverload && !$generated) {
