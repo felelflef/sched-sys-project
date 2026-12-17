@@ -36,7 +36,7 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
             }
         }
         $generated = $action === 'generate_baseline';
-        $warnings = requireNoNewClashesOrOverloads($db, $rows, $term_id, allowOverload: $generated, generated: $generated);
+        $warnings = requireNoNewClashesOrOverloads($db, $rows, $term_id, generated: $generated);
         if ($generated) {
             saveScheduleSnapshot($db, $term_id);
         } else {

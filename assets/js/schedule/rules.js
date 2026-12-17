@@ -42,7 +42,8 @@ function collegeMeetingRule(subj, part, kept) {
   const { lec, lab } = subjectPartMinutes(subj);
   const area = subjectArea(subj.code).trim();
   const ge = /^(ge|general education)$/i.test(area) || /^GE[ -]?\d/i.test(subj.code);
-  const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0;
+  const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0
+    && !/^STIC[ -]?100[34]$/i.test(subj.code.trim());
   if (ge && (lec !== 180 || lab !== 0)) {
     return { problem: 'Check the subject set. GE requires three weekly lecture hours and no lab.' };
   }
