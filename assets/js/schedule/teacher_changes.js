@@ -41,7 +41,6 @@ function teacherChangeContext(work) {
         const blocks = [...mine, ...alongside].map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
         const start = timeToMinutes(m.startTime);
         const end = timeToMinutes(m.endTime);
-        if (!teacherGetsBreakIn(blocks, start, end)) return false;
         if (!healthy) return true;
         const byTerm = {};
         alongside.forEach(c => { byTerm[c.termId] = (byTerm[c.termId] || 0) + classMinutes(c); });

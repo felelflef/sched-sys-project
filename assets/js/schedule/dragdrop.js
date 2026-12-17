@@ -16,7 +16,7 @@ function moveTarget(item, day, startMin) {
   if (shiftProblem) return { problem: shiftProblem };
   const availability = facultyAvailabilityProblem(item.instructor, day, moved.startTime, moved.endTime);
   if (availability) return { problem: availability };
-  const restProblem = teacherBreakProblem(moved, item.id);
+  const restProblem = sectionBreakProblem(moved, item.id);
   if (restProblem) return { problem: restProblem };
   const conflict = checkGlobalClassConflict(moved);
   if (!conflict) return { day, start: moved.startTime, end: moved.endTime, room: item.room };
