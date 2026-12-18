@@ -260,8 +260,9 @@ function computeRoomUtilization(activeTerm, roomList) {
   return { rooms, days, allByRoomDay, hasConcurrent: otherClasses.length > 0 };
 }
 
-function roomTargetBadge(hours) {
-  const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
+function roomTargetBadge(hours, room = null) {
+  const [minRoomHours] = ROOM_WEEK_TARGET_HOURS;
+  const maxRoomHours = room ? roomWeekMaxHours(room) : ROOM_WEEK_TARGET_HOURS[1];
   if (hours <= 0.001) return '<span class="badge">Free all week</span>';
   if (hours < minRoomHours - 0.001) return `<span class="badge badge-warning">Under ${minRoomHours} hrs</span>`;
   if (hours > maxRoomHours + 0.001) return `<span class="badge badge-danger">Over ${maxRoomHours} hrs</span>`;
@@ -278,7 +279,7 @@ function roomFilterButtonsHtml() {
 
 function roomHoursNote(concurrent) {
   const [target, maximum] = ROOM_WEEK_TARGET_HOURS;
-  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours.</p>
+  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours (${COMPLAB_WEEK_MAX_HOURS} hours for CompLab).</p>
     <p>Mon-Sat, 7 AM-5 PM. Early and evening classes also count.${concurrent ? ' Includes overlapping terms.' : ''}</p>`;
 }
 
@@ -296,7 +297,7 @@ function renderUtilizationCard() {
   const overall = available ? occupied / available * 100 : 0;
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const inUse = rooms.filter(r => r.hours > 0.001);
-  const inTarget = inUse.filter(r => r.hours >= minRoomHours - 0.001 && r.hours <= maxRoomHours + 0.001).length;
+  const inTarget = inUse.filter(r => r.hours >= minRoomHours - 0.001 && r.hours <= roomWeekMaxHours(r) + 0.001).length;
   const belowTarget = inUse.filter(r => r.hours < minRoomHours - 0.001).length;
   const pct = p => `${Math.round(p)}%`;
   const hrs = h => h.toLocaleString('en-US', { maximumFractionDigits: 1 });
@@ -386,7 +387,7 @@ function renderUtilizationCard() {
         </span>
         <div class="util-track" role="img" aria-label="${escapeHtml(r.code)} ${pct(r.percent)} occupied"><div class="util-fill" style="width:${barWidth(r.percent)}"></div></div>
         <span class="util-value">${hrs(Math.round(r.hours * 10) / 10)} / ${ROOM_WEEKLY_HOURS} hrs <strong>${pct(r.percent)}</strong>${notes.length ? `<small class="util-note">${escapeHtml(notes.join(' · '))}</small>` : ''}</span>
-        <span class="util-flag">${roomTargetBadge(r.hours)}</span>
+        <span class="util-flag">${roomTargetBadge(r.hours, r)}</span>
       </div>`;
   }).join('');
 
@@ -447,7 +448,7 @@ function renderRoomUseCard() {
           r.allClasses,
           `${r.hours.toFixed(1)} hrs${notes.length ? ` <span class="report-subnote">(${escapeHtml(notes.join('; '))})</span>` : ''}`,
           `${r.percent}%`,
-          roomTargetBadge(r.hours)
+          roomTargetBadge(r.hours, r)
         ];
       }),
       'No rooms match this filter.'
