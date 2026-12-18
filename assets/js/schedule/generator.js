@@ -420,6 +420,98 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null, avoidS
       break;
     }
   }
+  const firstClasses = allocateFirstClasses(best.classes, protectedRows, prepared, activeTerm.id);
+  if (firstClasses) repairs.push('Assigned first classes to ' + firstClasses + ' instructors.');
+  if (level === 'tertiary' && !best.unassigned.length) {
+    let moves = refineCollegeDays(best.classes, protectedRows, prepared, activeTerm.id);
+    // Time changes can open new resource exchanges. Keep only validated
+    // improvements that retain coverage and the weekly room targets.
+    let before = verifyGeneratedSchedule(best.classes, prepared.tasks, activeTerm.id);
+    const copyDraft = () => best.classes.map(c=>protectedRows.has(c) || c.locked ? c : {...c});
+    function accept(trial, extra = 0) {
+      const covered = new Set(trial.map(c=>c.instructor));
+      if (!best.classes.every(c=>covered.has(c.instructor))) return;
+      const after = verifyGeneratedSchedule(trial, prepared.tasks, activeTerm.id);
+      if (!collegeDraftImproves(before,after)) return;
+      best.classes = trial;
+      before = after;
+      moves += extra;
+    }
+    for (const polish of [false,true]) {
+      const trial = copyDraft();
+      exchangeResourceGroups(trial, protectedRows, prepared, polish);
+      if (polish) accept(trial.map(c=>protectedRows.has(c)||c.locked ? c : {...c}));
+      const extra = refineCollegeDays(trial, protectedRows, prepared, activeTerm.id, polish);
+      accept(trial,extra);
+    }
+    const shifted = copyDraft();
+    slidePairedDays(shifted,protectedRows,prepared,activeTerm.id);
+    accept(shifted);
+    for (const order of [-1,1,0]) {
+      const trial = copyDraft();
+      consolidateCollegeRooms(trial,prepared,protectedRows,activeTerm.id,order);
+      if (trial.some((c,i)=>c.room!==best.classes[i].room)) accept(trial);
+    }
+    if (!before.problem && !before.unnecessarySectionGaps && !before.missingHours) {
+      for (const mode of ['fixed','flexible','retry','peak']) {
+        const flexible=mode!=='fixed';
+        if (mode==='peak' && before.instructorGaps.maxGap<=120) continue;
+        const trial = copyDraft();
+        rebuildCollegeBlocks(trial,protectedRows,prepared,activeTerm.id,flexible,mode==='peak');
+        function check(candidate) {
+          const after = verifyGeneratedSchedule(candidate,prepared.tasks,activeTerm.id);
+          if (flexible && after.roomsAtTarget < before.roomsAtTarget) {
+            for (const order of [0,1,-1]) {
+              const rooms=candidate.map(c=>protectedRows.has(c)||c.locked?c:{...c});
+              consolidateCollegeRooms(rooms,prepared,protectedRows,activeTerm.id,order);
+              const result=verifyGeneratedSchedule(rooms,prepared.tasks,activeTerm.id);
+              if (finalGapImproves(before,result)) {
+                best.classes=rooms;
+                before=result;
+                return;
+              }
+            }
+          }
+          if (!finalGapImproves(before,after)) return;
+          best.classes = candidate;
+          before = after;
+        }
+        check(trial);
+        const exchanged=trial.map(c=>protectedRows.has(c)||c.locked ? c : {...c});
+        exchangeResourceGroups(exchanged,protectedRows,prepared,true);
+        check(exchanged);
+      }
+      for (const allowTrade of [false,true]) {
+        if (before.instructorGaps.maxGap<=120) break;
+        const peak = copyDraft();
+        shortenPeakWait(peak,protectedRows,prepared,activeTerm.id,allowTrade);
+        const checked=verifyGeneratedSchedule(peak,prepared.tasks,activeTerm.id);
+        if (finalGapImproves(before,checked)) { best.classes=peak; before=checked; }
+      }
+      // Staffing changes can make previously blocked time orders feasible.
+      if (before.instructorGaps.maxGap>120 && before.instructorGaps.over60<=20) {
+        const last=copyDraft();
+        rebuildCollegeBlocks(last,protectedRows,prepared,activeTerm.id,true,true);
+        let result=verifyGeneratedSchedule(last,prepared.tasks,activeTerm.id);
+        if (result.roomsAtTarget<before.roomsAtTarget) {
+          consolidateCollegeRooms(last,prepared,protectedRows,activeTerm.id);
+          result=verifyGeneratedSchedule(last,prepared.tasks,activeTerm.id);
+        }
+        if (finalGapImproves(before,result)) { best.classes=last; before=result; }
+      }
+      // Retain the instructor assignments while compacting room bookings.
+      const rooms=copyDraft();
+      exchangeResourceGroups(rooms,protectedRows,prepared);
+      rooms.forEach((c,i)=>{if (c!==best.classes[i]) c.instructor=best.classes[i].instructor;});
+      const compact=verifyGeneratedSchedule(rooms,prepared.tasks,activeTerm.id);
+      if (!compact.problem && !compact.missingHours && !compact.unnecessarySectionGaps &&
+          compact.roomsAtTarget>=before.roomsAtTarget &&
+          compact.roomGaps.over60<before.roomGaps.over60 &&
+          compact.roomGaps.minutes<=before.roomGaps.minutes) best.classes=rooms;
+      else accept(rooms);
+    }
+    if (moves) repairs.push('Adjusted ' + moves + ' subject groups for coverage and balance.');
+  }
   const kept = new Set(seed);
   const usedIds = new Set([...MASTER_SCHEDULE_DATA, ...seed].map(c => c.id));
   let nextId = 101;

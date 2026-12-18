@@ -359,7 +359,7 @@ window.applyAiDraft = async function() {
   if (!aiDraftResult) return;
   const btn = document.getElementById('aiDraftApplyBtn');
   const { schedules, termId, expectedVersion } = aiDraftResult;
-  const problem = generatedDraftProblem(schedules, termId);
+  const problem = auditTimetable(schedules,termId).errors[0] || generatedDraftProblem(schedules, termId);
   if (problem) { aiDraftShowError(problem); return; }
   btn.disabled = true;
   try {
