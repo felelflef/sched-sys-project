@@ -106,8 +106,12 @@ async function executeGenerateBaseline() {
       alert(['No new College classes could be placed. The current timetable was kept.', ...reasons].join('\n'));
       return;
     }
-    const draftProblem = generatedDraftProblem(newSchedules, activeTerm.id);
+    const draftProblem = report.verification.problem;
     if (draftProblem) { alert(draftProblem); return; }
+    if (Math.abs(report.verification.missingHours*60 - unassigned.reduce((n,u)=>n+u.minutes,0)) > 0.001) {
+      alert('The curriculum and draft disagree on missing hours. The current timetable was kept.');
+      return;
+    }
 
     if (!newSchedules.length) { alert('No classes could be placed. The current timetable was kept.'); return; }
     const gaps = shsSectionGaps(newSchedules).filter(g => !g.sectionBreak);
@@ -417,19 +421,42 @@ function testActiveScheduleDraft() {
     const tasks = buildSchedulingTasks(activeTerm.id, sections);
     if (sections.some(s => !tasks.some(t => t.sec === s))) return alert('Check sections without a curriculum.');
     UNASSIGNED_CLASSES = [];
+    const started = performance.now();
     const draft = generateBestSchedules({seed, tasks});
     const v = verifyGeneratedSchedule(draft, tasks, activeTerm.id);
     const missingNotes = UNASSIGNED_CLASSES.slice(0, 8)
       .map(u => u.section + ' ' + u.code + ' (' + formatUnits(u.minutes / 60) + ' hrs) - ' + u.reason);
     if (UNASSIGNED_CLASSES.length > 8) missingNotes.push('And ' + (UNASSIGNED_CLASSES.length - 8) + ' more missing.');
     alert(['Test only — term ' + activeTerm.id + '. Nothing saved.',
-      sections.length + ' sections, ' + draft.length + ' meetings',
+      sections.length + ' sections, ' + draft.length + ' meetings in ' + ((performance.now()-started)/1000).toFixed(2) + 's',
+      'Daily spread above one hour, combined: ' + formatUnits(v.spreadExcess/60) + ' hrs',
+      ...sections.map(s=>{
+        const list=draft.filter(c=>c.section===s.code);
+        const hours=DAYS.map(d=>list.filter(c=>c.day===d).reduce((n,c)=>n+classMinutes(c),0)/60);
+        if (collegeDayBalance(list,hours.reduce((a,b)=>a+b,0)*60).spread<=60) return '';
+        const lengths=tasks.filter(t=>t.sec===s).map(t=>t.partMinutes);
+        return s.code+' '+hours.join('/')+' (floor '+minimumPairSpread(lengths)/60+'h)';
+      }).filter(Boolean),
       v.openingDays + ' days starting at 6:30 AM. ' + seed.length + ' retained meetings.',
       formatUnits(v.missingHours) + ' missing hours, ' + v.unnecessarySectionGaps + ' unnecessary section gaps, ' + v.unevenSections + ' uneven sections (>1 hr spread)',
       'Instructor gaps >30m: ' + v.instructorGaps.over30 + ' (>60m: ' + v.instructorGaps.over60 + ', max ' + v.instructorGaps.maxGap + 'm)',
       'Room gaps >30m: ' + v.roomGaps.over30 + ' (>60m: ' + v.roomGaps.over60 + ', max ' + v.roomGaps.maxGap + 'm) | Rooms at 48–60h: ' + v.roomsAtTarget,
       'PTFL below min: ' + v.ptflBelowMin + ' | PT zero-load: ' + v.ptZeroLoad + ' (PT range: ' + formatUnits(v.ptMinLoad) + '–' + formatUnits(v.ptMaxLoad) + ' units)',
+      ...FACULTY.flatMap(f=>DAYS.flatMap(day=>{
+        const rows=draft.filter(c=>c.instructor===f.name && c.day===day);
+        const peak=Math.max(0,...collectResourceGaps(rows,'instructor'));
+        return peak>120 ? [f.name+' '+day+' '+formatUnits(peak/60)+'h'] : [];
+      })),
       v.problem || (v.missingHours ? 'Placed meetings passed validation. Draft is incomplete.' : 'Independent verification passed.'),
+      ...FACULTY.filter(f=>facultyTeachesLevel(f,termSchoolLevel(activeTerm.id)) &&
+        !draft.some(c=>c.instructor===f.name)).map(f=>{
+          const eligible = tasks.filter(t=>isFacultyQualified(f,t.subj.code));
+          const days = (f.availableDays || []).join(', ');
+          const single = eligible.filter(t=>t.partMinutes===60);
+          return f.name + ' — no classes. ' + eligible.length + ' qualified components, ' +
+            single.length + ' one-hour options.' + (days ? ' Available days: '+days : '') +
+            (single.length ? '. Check ' + single.slice(0,4).map(t=>t.sec.code+' '+t.subj.code).join(', ') : '');
+        }),
       ...missingNotes, ...(LAST_GENERATE_REPORT.shortages || [])].join('\n'));
   } finally {
     UNASSIGNED_CLASSES = previous;

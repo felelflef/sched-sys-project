@@ -242,28 +242,175 @@ function resourceGapCost(classes, field) {
 }
 
 // Phase 10: Independent post-generation schedule verification.
+// Reconstruct demand directly from the curriculum, without placement tasks,
+// cached calendars, draft scores or the generator's meeting splitter.
+function auditTimetable(rows, termId) {
+  const level = termSchoolLevel(termId), college = level === 'tertiary';
+  const errors = new Set(), parts = new Map(), loads = new Map(), courses = new Map();
+  const rooms = new Map(ROOMS.map(r=>[r.code,r]));
+  const staff = new Map(FACULTY.map(f=>[f.name,f]));
+  const sections = ACADEMIC_SECTIONS.filter(s=>s.termId === termId);
+  const key = (sec,code) => JSON.stringify([sec,code.toUpperCase()]);
+  for (const sec of sections) {
+    const subjects = CURRICULUM_SUBJECTS.filter(s=>s.termId === termId && s.isIncluded !== false &&
+      s.program === sec.program && Number(s.year) === Number(sec.year));
+    if (!subjects.length) errors.add(sec.code+' has no curriculum.');
+    for (const s of subjects) {
+      const id = key(sec.code,s.code);
+      if (parts.has(id)) errors.add(sec.code+' duplicate subject '+s.code);
+      let lec = Number(s.lecHours)||0, lab = Number(s.labHours)||0;
+      const units = Number(s.units)||0;
+      if (s.type === 'lab' && !lab) { lab = lec || units || 3; lec = 0; }
+      if (!lec && !lab) lec = units || 3;
+      const credits = !lab ? 0 : !lec ? units : s.labUnits == null || s.labUnits === ''
+        ? Math.min(units,Math.max(1,units-Math.round(lec))) : Number(s.labUnits);
+      if (!(credits >= 0 && credits <= units)) errors.add(s.code+' invalid lab units.');
+      parts.set(id,{sec,s,lec:{minutes:Math.round(lec*60),units:units-credits,list:[]},
+        lab:{minutes:Math.round(lab*60),units:credits,list:[]}});
+    }
+  }
+  const external = concurrentClasses(termId), roomUse = concurrentRoomMinutes(external);
+  const slots = new Map(), days = new Map();
+  const clock = t => typeof t==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(t)
+    ? Number(t.slice(0,2))*60 + Number(t.slice(3,5)) : NaN;
+  const add = (map,k,v) => map.set(k,(map.get(k)||0)+v);
+  const signature = c=>JSON.stringify([c.section,c.subjectCode,c.day,c.startTime,c.endTime,c.room,c.instructor,!!c.locked]);
+  const present = new Set(rows.map(signature));
+  for (const c of MASTER_SCHEDULE_DATA) if (c.termId === termId && (!college || c.locked) && !present.has(signature(c)))
+    errors.add(c.section+' '+c.subjectCode+' retained meeting changed.');
+  function record(c,other) {
+    const start = clock(c.startTime), end = clock(c.endTime);
+    const label = c.section+' '+c.subjectCode;
+    if (!courses.has(c.instructor)) courses.set(c.instructor,new Set());
+    courses.get(c.instructor).add(c.subjectCode.trim().toUpperCase());
+    for (const field of other ? ['room','instructor'] : ['section','room','instructor']) {
+      const id = JSON.stringify([field,c[field],c.day]);
+      if (!slots.has(id)) slots.set(id,[]);
+      const list = slots.get(id);
+      if (!other && list.some(r=>r.start < end && start < r.end)) errors.add(c[field]+' conflict on '+c.day);
+      list.push({start,end});
+      if (field === 'section') days.set(id,list);
+    }
+    if (other) return;
+    const entry = parts.get(key(c.section,c.subjectCode)), room = rooms.get(c.room), f = staff.get(c.instructor);
+    if (!entry || !room || !f || !DAYS.includes(c.day) || !(end > start) || (c.termId && c.termId !== termId)) {
+      errors.add(label+' invalid meeting.'); return;
+    }
+    const {sec,s} = entry;
+    const [open,close] = SHIFT_WINDOWS[sec.shift] || SHIFT_WINDOWS.AM;
+    if (start < open || end > close) errors.add(label+' outside shift.');
+    const choice = sec.subjectTeachers?.[s.code.toUpperCase()];
+    if ((choice && choice.toLowerCase() !== f.email?.toLowerCase()) || !facultyTeachesLevel(f,level) ||
+        !isFacultyQualified(f,s.code) || facultyAvailabilityProblem(f.name,c.day,c.startTime,c.endTime))
+      errors.add(label+' unavailable or ineligible teacher.');
+    if (room.cap < sec.studentCount || roomFitProblem(room,s,sec)) errors.add(label+' unsuitable room.');
+    add(roomUse,c.room,end-start);
+    if (roomUse.get(c.room)>3600) errors.add(c.room+' exceeds 60 hours.');
+    const part = entry.lab.minutes && isLabRoomFor(room,sec.program,s) ? entry.lab : entry.lec;
+    part.list.push({c,start,end});
+    if (!part.minutes) { errors.add(label+' invalid component.'); return; }
+    const credit = college ? part.units*(end-start)/part.minutes : (end-start)/60;
+    if (college && Math.abs(2*credit-Math.round(2*credit))>0.001) errors.add(label+' invalid credit increment.');
+    add(loads,c.instructor,credit);
+  }
+  external.forEach(c=>record(c,true));
+  rows.forEach(c=>record(c,false));
+  let missingMinutes = 0, gaps = 0;
+  for (const {sec,s,lec,lab} of parts.values()) for (const {minutes,list} of [lec,lab]) {
+    const total = list.reduce((n,r)=>n+r.end-r.start,0);
+    const label = sec.code+' '+s.code;
+    missingMinutes += Math.max(0,minutes-total);
+    if (total>minutes) errors.add(label+' exceeds required hours.');
+    if (!college || !list.length) continue;
+    if (minutes===60 && (list.length!==1 || total!==60)) errors.add(label+' requires one hour.');
+    if (minutes>=120 && minutes<=480) {
+      const [a,b] = list;
+      if (list.length!==2 || total!==minutes || a.start!==b.start || a.end!==b.end ||
+          a.c.instructor!==b.c.instructor || Math.abs(DAYS.indexOf(a.c.day)-DAYS.indexOf(b.c.day))!==3)
+        errors.add(label+' invalid paired meetings.');
+    }
+  }
+  for (const [id,list] of days) {
+    list.sort((a,b)=>a.start-b.start);
+    let from=list[0].start, last=from;
+    for (const r of list) {
+      const gap=r.start-last;
+      if (gap>0 && !(gap===60 && last-from+r.end-r.start>360)) gaps++;
+      if (gap>=60) from=r.start;
+      if (r.end-from>360) errors.add(JSON.parse(id)[1]+' exceeds six continuous hours.');
+      last=r.end;
+    }
+  }
+  for (const [name,n] of loads) {
+    const f=staff.get(name);
+    if (n+concurrentLoadUnits(name,termId)>facultyMaxUnits(f)+0.001) errors.add(name+' exceeds maximum load.');
+    if (f.status==='Full-time' && courses.get(name).size>4) errors.add(name+' exceeds four preparations.');
+  }
+  return {errors:[...errors],missingMinutes,gaps,loads,roomUse};
+}
+// Lower bound ignoring rooms, staffing and shifts. Symmetric day pairs
+// share one total until a single one-hour meeting breaks that symmetry.
+function minimumPairSpread(lengths) {
+  if (lengths.some(n=>n!==60 && (n<120 || n>480)) || lengths.reduce((a,b)=>a+b,0)<1080) return 0;
+  let states=new Set(['0,0,0']);
+  for (const n of lengths.filter(n=>n!==60)) {
+    const next=new Set();
+    for (const key of states) for (let i=0;i<3;i++) {
+      const totals=key.split(',').map(Number);
+      totals[i]+=n/2;
+      next.add(totals.sort((a,b)=>a-b).join(','));
+    }
+    states=next;
+  }
+  let min=Infinity;
+  for (const key of states) {
+    const pair=key.split(',').map(Number), days=pair.concat(pair);
+    for (const n of lengths) if (n===60) days[days.indexOf(Math.min(...days))]+=60;
+    min=Math.min(min,Math.max(...days)-Math.min(...days));
+  }
+  return min;
+}
+function finalGapImproves(before, after) {
+  if (after.problem || after.missingHours || after.unnecessarySectionGaps ||
+      after.ptflBelowMin>before.ptflBelowMin || after.ptZeroLoad>before.ptZeroLoad ||
+      after.openingDays < before.openingDays || after.roomsAtTarget < before.roomsAtTarget ||
+      after.shortDays > before.shortDays || after.spreadExcess > before.spreadExcess ||
+      after.unevenSections > before.unevenSections) return false;
+  const a = before.instructorGaps, b = after.instructorGaps;
+  const withinBudget = b.over60<=a.over60 || (b.over60<=20 && a.maxGap>120 && b.maxGap<a.maxGap);
+  return b.maxGap <= a.maxGap && withinBudget &&
+    (b.maxGap < a.maxGap || b.over60 < a.over60 || after.unevenSections < before.unevenSections ||
+     after.spreadExcess < before.spreadExcess || b.excess < a.excess);
+}
+function collegeDraftImproves(before, after) {
+  if (after.problem || after.missingHours || after.unnecessarySectionGaps) return false;
+  if (before.problem || before.missingHours || before.unnecessarySectionGaps) return true;
+  const gains = [before.ptflBelowMin-after.ptflBelowMin, after.roomsAtTarget-before.roomsAtTarget,
+    before.unevenSections-after.unevenSections, after.openingDays-before.openingDays,
+    before.ptZeroLoad-after.ptZeroLoad, before.shortDays-after.shortDays,
+    before.spreadExcess-after.spreadExcess];
+  for (const key of ['roomGaps','instructorGaps']) for (const field of ['over30','over60','maxGap','minutes'])
+    gains.push(before[key][field]-after[key][field]);
+  return gains.every(n=>n>=0) && gains.some(n=>n>0);
+}
 function verifyGeneratedSchedule(classes, tasks, termId) {
   const level = termSchoolLevel(termId);
-  const problem = generatedDraftProblem(classes, termId);
-  const gaps = shsSectionGaps(classes).filter(g => !g.sectionBreak);
-  const missingMinutes = (tasks || []).reduce((sum, t) => {
-    const rows = classes.filter(c => c.section === t.sec.code && c.subjectCode === t.subj.code
-      && classPart(c, t.subj, t.sec.program) === t.part);
-    return sum + Math.max(0, t.partMinutes - rows.reduce((n, c) => n + classMinutes(c), 0));
-  }, 0);
+  const audit = auditTimetable(classes,termId);
+  const problem = audit.errors[0] || generatedDraftProblem(classes, termId);
   const gapStats = field => {
-    let over30 = 0, over60 = 0, maxGap = 0;
+    let over30 = 0, over60 = 0, maxGap = 0, minutes = 0, excess = 0;
     for (const idle of collectResourceGaps(classes, field)) {
+      minutes += idle;
+      excess += Math.max(0,idle-120);
       if (idle > 30) over30++;
       if (idle > 60) over60++;
       if (idle > maxGap) maxGap = idle;
     }
-    return { over30, over60, maxGap };
+    return { over30, over60, maxGap, minutes, excess };
   };
   const instructorGaps = gapStats('instructor');
   const roomGaps = gapStats('room');
-  const loads = new Map();
-  for (const c of classes) loads.set(c.instructor, (loads.get(c.instructor) || 0) + classUnits(c));
+  const loads = audit.loads;
   let ptflBelowMin = 0, ptZeroLoad = 0;
   const ptLoads = [];
   for (const f of FACULTY) {
@@ -272,26 +419,27 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
     if (f.status === 'Full-time') {
       if (total < facultyMinUnits(f, level) - 0.001) ptflBelowMin++;
     } else {
-      if (total < 0.001) ptZeroLoad++;
+      if (!loads.has(f.name)) ptZeroLoad++;
       ptLoads.push(total);
     }
   }
-  const roomTotals = concurrentRoomMinutes(concurrentClasses(termId));
-  for (const c of classes) roomTotals.set(c.room, (roomTotals.get(c.room) || 0) + classMinutes(c));
+  const roomTotals = audit.roomUse;
   const roomsAtTarget = [...roomTotals.entries()].filter(([code, m]) =>
     m >= ROOM_WEEK_TARGET_HOURS[0] * 60 && m <= roomWeekMaxHours(code) * 60).length;
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === termId);
   const weekly = new Map();
   for (const t of (tasks || [])) weekly.set(t.sec.code, (weekly.get(t.sec.code) || 0) + t.partMinutes);
-  const unevenSections = level === 'tertiary'
-    ? sections.filter(s => collegeDayBalance(classes.filter(c => c.section === s.code), weekly.get(s.code) || Infinity).spread > 60).length
-    : 0;
+  const balances = level === 'tertiary' ? sections.map(s =>
+    collegeDayBalance(classes.filter(c=>c.section===s.code),weekly.get(s.code)||Infinity)) : [];
+  const unevenSections = balances.filter(b=>b.spread>60).length;
+  const shortDays = balances.reduce((n,b)=>n+b.shortCount,0);
+  const spreadExcess = balances.reduce((n,b)=>n+Math.max(0,b.spread-60),0);
   const openingDays = new Set(classes.filter(c => timeToMinutes(c.startTime) === CLASS_DAY_START).map(c => c.day)).size;
   return {
-    problem, missingHours: missingMinutes / 60, unnecessarySectionGaps: gaps.length,
+    problem, errors: audit.errors, missingHours: audit.missingMinutes / 60, unnecessarySectionGaps: audit.gaps,
     instructorGaps, roomGaps, ptflBelowMin, ptZeroLoad,
     ptMinLoad: ptLoads.length ? Math.min(...ptLoads) : 0,
     ptMaxLoad: ptLoads.length ? Math.max(...ptLoads) : 0,
-    roomsAtTarget, unevenSections, openingDays
+    roomsAtTarget, unevenSections, openingDays, shortDays, spreadExcess
   };
 }
