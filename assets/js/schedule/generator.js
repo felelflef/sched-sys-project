@@ -188,12 +188,12 @@ function renderGenerateSummary(loadWarnings = null) {
     if (dayHours[c.day] !== undefined) dayHours[c.day] += hrs;
   });
   const usedRooms = Object.keys(roomHours).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours - 0.001 && roomHours[r] <= maxRoomHours + 0.001);
+  const roomsInTarget = usedRooms.filter(r => roomHours[r] >= minRoomHours - 0.001 && roomHours[r] <= roomWeekMaxHours(r) + 0.001);
   const roomsUnder = usedRooms
     .filter(r => roomHours[r] < minRoomHours - 0.001)
     .sort((a, b) => roomHours[b] - roomHours[a] || a.localeCompare(b, undefined, { numeric: true }));
   const roomsOver = usedRooms
-    .filter(r => roomHours[r] > maxRoomHours + 0.001)
+    .filter(r => roomHours[r] > roomWeekMaxHours(r) + 0.001)
     .sort((a, b) => roomHours[b] - roomHours[a] || a.localeCompare(b, undefined, { numeric: true }));
   const report = LAST_GENERATE_REPORT?.termId === activeTerm.id ? LAST_GENERATE_REPORT : null;
   LAST_GENERATE_REPORT = null;
@@ -583,12 +583,12 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
     }
     const balances = level === 'tertiary' ? sections.map(s =>
       collegeDayBalance(bySection.get(s.code) || [], prepared.weekly.get(s.code))) : [];
-    const [minHours, maxHours] = ROOM_WEEK_TARGET_HOURS;
+    const [minHours] = ROOM_WEEK_TARGET_HOURS;
     let roomOver = 0, roomUnder = 0;
     for (const [room, minutes] of usage) {
       const booked = prepared.otherRooms.get(room) || 0;
       // Only penalize excess added by this draft.
-      roomOver += Math.max(0, minutes - Math.max(0, maxHours * 60 - booked));
+      roomOver += Math.max(0, minutes - Math.max(0, roomWeekMaxHours(room) * 60 - booked));
       roomUnder += Math.max(0, minHours * 60 - booked - minutes);
     }
     return {
@@ -1002,7 +1002,7 @@ function rebuildBottlenecks(best, prepared, seed, measure, compare, random, unti
 // Transfer whole meetings together without changing any room or time.
 // Fill compatible rooms toward the target without moving times or emptying a room.
 function consolidateCollegeRooms(classes, prepared, fixed, termId, order = 0) {
-  const [goal, cap] = ROOM_WEEK_TARGET_HOURS.map(h => h * 60);
+  const goal = ROOM_WEEK_TARGET_HOURS[0] * 60;
   const other = concurrentClasses(termId);
   const peak = concurrentRoomMinutes(other);
   const used = new Map();
@@ -1021,7 +1021,7 @@ function consolidateCollegeRooms(classes, prepared, fixed, termId, order = 0) {
       const src = rows[0].room;
       const size = rows.reduce((n,c) => n + classMinutes(c), 0);
       if (src === dest || minutes(src) <= size || (minutes(src) >= goal && minutes(src) - size < goal)
-          || minutes(dest) + size + (peak.get(dest) || 0) > cap || !rooms.some(r => r.code === dest)) continue;
+          || minutes(dest) + size + (peak.get(dest) || 0) > roomWeekMaxHours(dest) * 60 || !rooms.some(r => r.code === dest)) continue;
       if (rows.some(c => bookings.some(o => o.room === dest && o.day === c.day &&
           o.startTime < c.endTime && o.endTime > c.startTime))) continue;
       moves.push({rows, src, size});
@@ -1266,8 +1266,10 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true, shuffle =
     const placement = tryTeacherLoads(teachers, search, rooms.length);
     if (!placement) {
       const code = subjectPartLabel(subj, part);
+      const maxH = task.rooms.length && task.rooms.every(r => r.type === 'CompLab')
+        ? COMPLAB_WEEK_MAX_HOURS : ROOM_WEEK_TARGET_HOURS[1];
       const reason = !rooms.length && task.rooms.length
-        ? 'No suitable room can fit these hours within the ' + ROOM_WEEK_TARGET_HOURS[1] + '-hour weekly maximum.'
+        ? 'No suitable room can fit these hours within the ' + maxH + '-hour weekly maximum.'
         : explainUnplacedTask(task, teachers, remaining, code);
       UNASSIGNED_CLASSES.push({ section: sec.code, code, reason, subjectCode: subj.code, part, minutes: remaining });
       continue;
@@ -1495,7 +1497,7 @@ function planGenerationRooms(termId, sectionsToSchedule, workItems, calendar, pa
     const preferred = homeRoom ? [homeRoom, ...ordered.filter(r => r !== homeRoom)] : ordered;
     // Include concurrent bookings when checking the entire meeting group.
     const used = room => roomMinutes.get(room.code) || 0;
-    const fits = room => used(room) + remaining <= ROOM_WEEK_TARGET_HOURS[1] * 60;
+    const fits = room => used(room) + remaining <= roomWeekMaxHours(room) * 60;
     const within = preferred.filter(fits);
     const reserve = extras.filter(fits);
     const groups = [];
@@ -1750,7 +1752,7 @@ function collegePlacementSearch(sec, calendar, roomChoices, dayPlans, lengths, f
   // Pair repairs can supply rooms directly, bypassing the initial room plan.
   const minutes = lengths.reduce((sum, n) => sum + n, 0);
   const rooms = roomChoices.flat(2).filter(r =>
-    (calendar.roomMinutes.get(r.code) || 0) + minutes <= ROOM_WEEK_TARGET_HOURS[1] * 60);
+    (calendar.roomMinutes.get(r.code) || 0) + minutes <= roomWeekMaxHours(r) * 60);
   if (!rooms.length) return () => null;
   return function findPairedPlacement(teachers, large) {
     for (const slot of slots) {
