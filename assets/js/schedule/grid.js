@@ -300,7 +300,8 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
 }
 
 function roomUsageSuffix(minutes, weekly = false) {
-  const hours = weekly ? ROOM_WEEKLY_HOURS : ROOM_DAY_HOURS;
+  // Daily rates use the entire booking window. Weekly rates use the policy cap.
+  const hours = weekly ? ROOM_WEEKLY_HOURS : ROOM_WINDOW_HOURS;
   return ' (' + Math.round(minutes / (60 * hours) * 100) + '%)';
 }
 

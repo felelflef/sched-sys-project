@@ -855,6 +855,26 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
     availability: new Map(), otherLoad: new Map(), alongside, otherRooms: concurrentRoomMinutes(alongside)
   };
   reserveScarceFaculty(prepared, seed, activeTerm.id);
+  const labs = prepared.tasks.filter(t => t.part === 'lab' && t.rooms.length);
+  const labDemand = new Map();
+  let labShortfall = 0;
+  for (const t of labs) {
+    labDemand.set(t.sec, (labDemand.get(t.sec) || 0) + t.partMinutes / t.rooms.length);
+  }
+  // Count each compatible room once, including demand with a narrower choice of rooms.
+  if (level === 'tertiary') {
+    for (const rooms of new Map(labs.map(t => [t.roomGroup, t.rooms])).values()) {
+      const codes = new Set(rooms.map(r => r.code));
+      const required = labs.filter(t => t.rooms.every(r => codes.has(r.code)))
+        .reduce((sum, t) => sum + t.partMinutes, 0);
+      const capacity = rooms.reduce((sum, r) => sum + Math.max(0,
+        roomWeekMaxHours(r) * 60 - (prepared.otherRooms.get(r.code) || 0)), 0);
+      labShortfall = Math.max(labShortfall, required - capacity);
+      if (required > capacity) prepared.shortages.push([...codes].join(', ') + ' need ' +
+        formatUnits(required / 60) + ' lab hours. Available: ' + formatUnits(capacity / 60) +
+        ' hours. Shortfall: ' + formatUnits((required - capacity) / 60) + ' hours.');
+    }
+  }
   const measure = (classes, packRooms) => {
     const gaps = shsSectionGaps(classes).filter(g => !g.sectionBreak);
     const loads = new Map();
@@ -921,15 +941,16 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
   };
   // SHS drafts with broken blocks cannot be saved. Rank feasible drafts by coverage first.
   const compare = (a, b) => a.overload - b.overload
+    || (labShortfall ? a.missing + Math.min(240, a.gapMinutes) - b.missing - Math.min(240, b.gapMinutes) : 0)
     || (level === 'shs' ? Number(!!a.gapMinutes) - Number(!!b.gapMinutes) : 0)
     || a.missing - b.missing || a.gapMinutes - b.gapMinutes
     || a.incomplete - b.incomplete || a.longest - b.longest
     || a.deficit - b.deficit || a.ptUnits - b.ptUnits
     || a.shortSections - b.shortSections || a.shortfall - b.shortfall || b.openingDays - a.openingDays
     || a.uneven - b.uneven || a.concentration - b.concentration
-    || b.earlyStarts - a.earlyStarts
-    || a.teacherGaps - b.teacherGaps || a.roomGaps - b.roomGaps
     || a.squaredShortfall - b.squaredShortfall
+    || a.teacherGaps - b.teacherGaps || a.roomGaps - b.roomGaps
+    || b.earlyStarts - a.earlyStarts
     || a.late - b.late || a.saturday - b.saturday
     || a.roomOver - b.roomOver
     || (level === 'tertiary' ? b.rooms - a.rooms : a.days - b.days || a.rooms - b.rooms)
@@ -971,9 +992,15 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
   }
 
   if (level === 'tertiary' && (best.missing || best.gapMinutes)) {
-    const until = performance.now() + 3200;
+    const until = performance.now() + (labShortfall ? 6200 : 3200);
     const random = seededRandom(31);
     const scarce = new Set(prepared.tasks.filter(t => t.sole).map(t => t.sec.code));
+    if (best.unassigned.some(u => u.part === 'lab')) {
+      const order = sections.slice().sort((a,b) => (labDemand.get(b) || 0) - (labDemand.get(a) || 0));
+      const draft = compactCollegeDraft({ ...prepared, labsFirst: true }, seed, seededRandom(73),
+        Math.min(until, performance.now() + 1600), order);
+      if (draft) consider(measure(draft, false));
+    }
     const critical = new Map();
     for (const task of prepared.tasks) {
       if (prepared.constrained.has(task.sole)) critical.set(task.sec, (critical.get(task.sec) || 0) + task.partMinutes);
@@ -989,7 +1016,7 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
         if (!prefix || compare(candidate, prefix) < 0) prefix = candidate;
       }
     }
-    for (let pass = 0; pass < 8 && performance.now() < until; pass++) {
+    for (let pass = 0; pass < (labShortfall ? 14 : 8) && performance.now() < until; pass++) {
       const difficult = new Set(shsSectionGaps(best.classes).filter(g => !g.sectionBreak).map(g => g.section));
       const priority = sections.map(sec => ({ sec, rank: (difficult.has(sec.code) ? -2 : 0)
         + (sec.shift === 'AM' ? 0 : 1) + random() })).sort((a, b) => a.rank - b.rank).map(x => x.sec);
@@ -1005,13 +1032,14 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
         rebuildBottlenecks(candidate, prepared, seed, measure, compare, seededRandom(31 + pass), Math.min(until, performance.now() + 450));
       }
       consider(candidate);
-      if (!best.missing && !best.gapMinutes && !best.shortfall &&
+      if (best.missing === labShortfall && !best.gapMinutes && !best.shortfall &&
           (!best.uneven || pass >= 3)) break;
     }
   }
   // Repairs reuse the same task definitions and fixed availability as the initial runs.
   const replan = (rest, first) => runOnce({ seed: rest, packRooms: best.packRooms, first: [first] });
-  const repairs = repairUnplacedClasses(best, seed, activeTerm, replan, compare);
+  const repairs = best.missing && best.missing === labShortfall ? [] :
+    repairUnplacedClasses(best, seed, activeTerm, replan, compare);
   if (level === 'tertiary' && best.gapMinutes) {
     const until = performance.now() + 1400;
     const random = seededRandom(734);
@@ -1196,6 +1224,8 @@ function generateBestSchedules({ seed = [], preferred = [], tasks = null } = {})
   if (balanced) repairs.push('Rebalanced ' + balanced + ' subject groups across instructors.');
   compactResourceSchedules(best.classes, protectedRows, prepared, activeTerm.id);
   exchangeResourceGroups(best.classes, protectedRows, prepared);
+  // An exchange can open a new gap-reducing transfer at the same times.
+  if (level === 'tertiary') compactResourceSchedules(best.classes, protectedRows, prepared, activeTerm.id);
   const kept = new Set(seed);
   const usedIds = new Set([...MASTER_SCHEDULE_DATA, ...seed].map(c => c.id));
   let nextId = 101;
@@ -1314,9 +1344,12 @@ function compactCollegeDraft(prepared, seed, random, until, order = null) {
       // Try long blocks first on alternating repair attempts, then fill with shorter pairs.
       const ordered = (k || prepared.varyFirst) ? tasks.map(t => ({ ...t,
         options: random() - (prepared.longFirst && k % 2 === 0 ? t.partMinutes : 0) })) : tasks;
+      const prioritizeLabs = prepared.labsFirst && k % 3 !== 2;
+      const attempt = prioritizeLabs ? ordered.map(t => t.part === 'lab'
+        ? { ...t, options: -1000 + t.rooms.length + t.options / 100 } : t) : ordered;
       // Vary the starting day pair across retries, even for the same section.
       const shuffle = prepared.balanceDays ? Math.floor(random() * 1000) : k;
-      const rows = generateSmartBaselineSchedules({ seed: classes, prepared: { ...prepared, tasks: ordered }, shuffle, packRooms: k % 2 === 0 });
+      const rows = generateSmartBaselineSchedules({ seed: classes, prepared: { ...prepared, tasks: attempt }, shuffle, packRooms: !prioritizeLabs && k % 2 === 0 });
       const gaps = shsSectionGaps(rows.filter(c => c.section === sec.code))
         .reduce((n, g) => n + (g.sectionBreak ? 0 : g.to - g.from), 0);
       const minutes = UNASSIGNED_CLASSES.reduce((n, u) => n + u.minutes, 0);
@@ -1908,6 +1941,9 @@ function rankGenerationTeachers(task, schedules, calendar, partUnits, pending = 
     return Number(new Set([...required, ...(calendar.preparations.get(t.name) || [])]).size >= 4);
   };
   teachersToTry.sort((a, b) => crowdsOutCourse(a) - crowdsOutCourse(b) || reserved(a) - reserved(b) || keepsTeacher(a) - keepsTeacher(b)
+    || (college ? Number(belowMinimum(b)) - Number(belowMinimum(a)) : 0)
+    || (college && a.status === 'Full-time' && b.status === 'Full-time' && belowMinimum(a) && belowMinimum(b)
+      ? loadBand(a) - loadBand(b) : 0)
     || newPrep(a) - newPrep(b) || Number(belowMinimum(b)) - Number(belowMinimum(a))
     || statusRank(a) - statusRank(b) || loadBand(a) - loadBand(b)
     || (b.seasoned ? 1 : 0) - (a.seasoned ? 1 : 0) || usedUnits(a) - usedUnits(b));
@@ -2210,7 +2246,8 @@ function testActiveScheduleDraft() {
     alert(['Test only — term ' + activeTerm.id + '. Nothing saved.',
       sections.length + ' sections, ' + draft.length + ' meetings',
       formatUnits(missing / 60) + ' missing hours, ' + gaps.length + ' unnecessary section gaps',
-      issue || 'Draft validation passed.', ...missingNotes, ...(LAST_GENERATE_REPORT.shortages || [])].join('\n'));
+      issue || (missing ? 'Placed meetings passed validation. Draft is incomplete.' : 'Draft validation passed.'),
+      ...missingNotes, ...(LAST_GENERATE_REPORT.shortages || [])].join('\n'));
   } finally {
     UNASSIGNED_CLASSES = previous;
     LAST_GENERATE_REPORT = report;

@@ -1,5 +1,6 @@
-const ROOM_DAY_HOURS = (NORMAL_DAY_END_MINUTE - NORMAL_DAY_START_MINUTE) / 60;
-const ROOM_WEEKLY_HOURS = ROOM_DAY_HOURS * 6;
+const ROOM_WINDOW_HOURS = (CLASS_DAY_END - CLASS_DAY_START) / 60;
+const ROOM_DAY_HOURS = roomWeekMaxHours() / 6;
+const ROOM_WEEKLY_HOURS = roomWeekMaxHours();
 
 function reportTable(headings, rows, emptyMessage) {
   if (rows.length === 0) return `<p class="report-empty">${escapeHtml(emptyMessage)}</p>`;
@@ -247,7 +248,7 @@ function computeRoomUtilization(activeTerm, roomList) {
 
   const days = dayTotals.map(d => {
     const hours = d.minutes / 60;
-    const available = roomList.length * ROOM_DAY_HOURS;
+    const available = roomList.length * ROOM_WINDOW_HOURS;
     return {
       day: d.day,
       hours,
