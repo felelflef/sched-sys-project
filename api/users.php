@@ -18,18 +18,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     }
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    jsonResponse(['success' => false, 'message' => 'Invalid request method'], 405);
-}
-
+requireMethod('POST');
 requireAnyRole(['admin', 'program-head']);
 requireCSRF();
 
-$input = json_decode(file_get_contents('php://input'), true);
-if (!$input || !isset($input['action'])) {
-    jsonResponse(['success' => false, 'message' => 'Missing action parameter'], 400);
-}
-
+$input = readJsonInput(true);
 $action = $input['action'];
 
 if (($_SESSION['role'] ?? '') !== 'admin') {
@@ -148,6 +141,7 @@ if ($action === 'add') {
     }
 } elseif ($action === 'edit_user') {
     $subjectRole = isset($input['subject_role']) ? trim($input['subject_role']) : null;
+    $newRole = isset($input['role']) ? trim((string)$input['role']) : null;
 
     if (empty($email) || empty($firstName)) {
         jsonResponse(['success' => false, 'message' => 'Email and first name are required'], 400);
@@ -157,19 +151,46 @@ if ($action === 'add') {
     }
     requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Department' => [$subjectRole, 50]]);
     requireValidUserName($firstName, $lastName);
+
+    $currentStmt = $db->prepare("SELECT user_id, role, subject_role FROM users WHERE email = ?");
+    $currentStmt->execute([$email]);
+    $currentUser = $currentStmt->fetch();
+    if (!$currentUser) {
+        jsonResponse(['success' => false, 'message' => 'User account not found'], 404);
+    }
     if ($subjectRole !== null) {
-        $current = $db->prepare("SELECT subject_role FROM users WHERE email = ?");
-        $current->execute([$email]);
-        requireKnownDepartment($db, $subjectRole, [(string)$current->fetchColumn()]);
+        requireKnownDepartment($db, $subjectRole, [(string)$currentUser['subject_role']]);
+    }
+    $roleChanged = false;
+    if ($newRole !== null && $newRole !== $currentUser['role']) {
+        if (($_SESSION['role'] ?? '') !== 'admin') {
+            jsonResponse(['success' => false, 'message' => 'Only the Academic Head/Admin can change user roles.'], 403);
+        }
+        if ($currentUser['role'] === 'admin' || strtolower($email) === 'admin@sti.edu') {
+            jsonResponse(['success' => false, 'message' => 'Cannot change the role of an administrator account.'], 400);
+        }
+        if (!in_array($newRole, ['faculty', 'program-head'], true)) {
+            jsonResponse(['success' => false, 'message' => 'Role can only be changed between Faculty Member and Program Head/Assistant Principal.'], 400);
+        }
+        $roleChanged = true;
     }
 
     try {
+        $sets = ['first_name = ?', 'last_name = ?'];
+        $params = [$firstName, $lastName];
         if ($subjectRole !== null) {
-            $stmt = $db->prepare("UPDATE users SET first_name = ?, last_name = ?, subject_role = ? WHERE email = ?");
-            $stmt->execute([$firstName, $lastName, $subjectRole, $email]);
-        } else {
-            $stmt = $db->prepare("UPDATE users SET first_name = ?, last_name = ? WHERE email = ?");
-            $stmt->execute([$firstName, $lastName, $email]);
+            $sets[] = 'subject_role = ?';
+            $params[] = $subjectRole;
+        }
+        if ($roleChanged) {
+            $sets[] = 'role = ?';
+            $params[] = $newRole;
+        }
+        $params[] = $email;
+        $stmt = $db->prepare("UPDATE users SET " . implode(', ', $sets) . " WHERE email = ?");
+        $stmt->execute($params);
+        if ($roleChanged) {
+            $db->prepare("DELETE FROM app_sessions WHERE user_id = ?")->execute([(int)$currentUser['user_id']]);
         }
         jsonResponse(['success' => true, 'message' => 'User account updated successfully']);
     } catch (PDOException $e) {
@@ -208,7 +229,7 @@ if ($action === 'add') {
             $classCount = (int)$classCheck->fetchColumn();
             if ($classCount > 0) {
                 $db->rollBack();
-                jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign them first (Master Schedule > More > Reassign or Add Faculty)."], 409);
+                jsonResponse(['success' => false, 'message' => "This user still has {$classCount} scheduled class(es). Reassign or remove them on the Master Schedule first."], 409);
             }
             $pubCheck = $db->prepare("SELECT COUNT(*) FROM schedule_publications p
                 CROSS JOIN LATERAL jsonb_to_recordset(p.schedule_json::jsonb) AS m(faculty_id int)

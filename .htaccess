@@ -1,5 +1,12 @@
 RewriteEngine On
 
+# Cache static vendor bundles (html2canvas, jspdf, xlsx) in the browser
+<IfModule mod_headers.c>
+  <FilesMatch "\.(min\.js|umd\.min\.js|full\.min\.js)$">
+    Header set Cache-Control "public, max-age=2592000, immutable"
+  </FilesMatch>
+</IfModule>
+
 # The database schema, the server-side code pieces and the page pieces are read by the app, never served
 RewriteRule ^(sql|includes|views)/ - [F,L]
 

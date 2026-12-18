@@ -64,13 +64,8 @@ function renderFacultyCards() {
       return `<span class="qual-tag locked" style="background:#F5F3FF; color:#6D28D9; border:1px solid #DDD6FE; font-weight:600; display:inline-flex; align-items:center;" title="${(c.subjects || []).length ? `Can teach only ${escapeHtml(c.subjects.join(', '))}` : `Can teach every ${escapeHtml(c.areas.join(', '))} subject in the catalog`}">${escapeHtml(c.name)}<span style="font-weight:500; opacity:0.75; margin-left:4px;">(${escapeHtml(certificateScopeLabel(c))})</span>${removeBtn}</span>`;
     }).join('') || `<span style="font-size:0.857rem; color:var(--danger); font-style:italic;">None: cannot be assigned any classes</span>`;
 
-    const curLoad = isAdmin && hasTermTimetable ? facultyLoadUnits(fac.name) : 0;
-    const minLoad = isAdmin && hasTermTimetable ? facultyMinUnits(fac) : 0;
-    const giveBtn = isAdmin && hasTermTimetable && certs.length > 0 && facultyTeachesLevel(fac, termLevel) && curLoad < minLoad - 0.001
-      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="giveTeacherClasses(${jsArg(fac.email)})" title="Give ${escapeHtml(fac.name)} classes on this term's timetable (${formatUnits(curLoad)} of ${formatUnits(minLoad)} minimum units)">Give Classes</button>`
-      : '';
     const facultyActionBtns = isAdmin
-      ? `${giveBtn}<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>
+      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>
          <button class="btn btn-danger btn-sm" onclick="promptDeleteFaculty(${jsArg(fac.email)})">Remove</button>`
       : ``;
 
@@ -109,14 +104,6 @@ function renderFacultyCards() {
     </tr>`;
   }).join('');
 }
-
-window.giveTeacherClasses = function(email) {
-  const fac = FACULTY.find(f => f.email === email);
-  if (!fac) return;
-  switchPage('schedule');
-  goToScheduleStep(7);
-  openTeacherChangesModal('new', fac.name);
-};
 
 async function confirmClassRemoval(affected) {
   if (affected.length === 0) return { removeClasses: false };
@@ -440,21 +427,54 @@ window.submitAddFaculty = async function() {
   }
 };
 
-window.promptDeleteFaculty = function(identifier) {
+let facultyDeleteBusy = false;
+window.promptDeleteFaculty = async function(identifier) {
+  if (facultyDeleteBusy) return;
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
     return;
   }
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
   if (!fac) return;
+  const email = fac.email;
+  const facName = fac.name;
+  const certCount = (fac.certificates || []).length;
+  const certNote = certCount ? `\n• ${certCount} FCC certificate${certCount === 1 ? '' : 's'} will be removed from this profile.` : '';
+  const theirClasses = IS_STANDALONE || !facName ? [] : MASTER_SCHEDULE_DATA.filter(c => c.instructor === facName);
+  let ok;
+  if (theirClasses.length) {
+    const count = theirClasses.length;
+    ok = await askConfirm(`${facName} still teaches ${classesByTermText(theirClasses)}.${certNote}\n\nTake ${count === 1 ? 'it' : 'them'} off the timetable now and remove this profile? You can then run Generate in ${new Set(theirClasses.map(c => c.termId)).size === 1 ? 'that term' : 'each term'} to reassign the classes.`,
+      { title: 'This teacher still has classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} & Remove`, danger: true });
+  } else {
+    ok = await askConfirm(`Remove ${facName} (${email} · ${fac.dept}, ${fac.status}) from active faculty profiles?${certNote}`,
+      { title: 'Remove Faculty Profile', confirmLabel: 'Remove Profile', danger: true });
+  }
+  if (!ok) return;
 
-  document.getElementById('deleteFacultyTargetEmail').value = fac.email;
-  document.getElementById('deleteFacultyNameDisplay').textContent = fac.name;
-  document.getElementById('deleteFacultyEmailDisplay').textContent = `${fac.email} · ${fac.dept} (${fac.status})`;
-  document.getElementById('deleteFacultyModal').style.display = 'flex';
+  facultyDeleteBusy = true;
+  try {
+    if (theirClasses.length) {
+      const cleared = await clearScheduledClassesForRemoval(theirClasses);
+      if (!cleared) {
+        alert(`Not all of ${facName}'s classes could be taken off the timetable, so the profile was kept. Please try again.`);
+        return;
+      }
+    }
+    const res = await saveFacultyQualifications({ email, certificates: [] }, false, { removeProfile: true });
+    if (!res || !res.ok) {
+      if (!IS_STANDALONE) await loadServerState();
+      return;
+    }
+    fac.certificates = [];
+    if (typeof saveStateToStorage === 'function') saveStateToStorage();
+    renderFacultyCards();
+    renderGrid();
+    alert(`${facName}'s faculty profile was removed.`);
+  } finally {
+    facultyDeleteBusy = false;
+  }
 };
-
-window.closeDeleteFacultyModal = () => closeModal('deleteFacultyModal');
 
 function classesByTermText(classes) {
   const counts = new Map();
@@ -464,39 +484,3 @@ function classesByTermText(classes) {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
   return `${classes.length} class${classes.length === 1 ? '' : 'es'}: ${list}`;
 }
-
-window.confirmDeleteFacultyProfile = async function() {
-  if (!canManageData()) {
-    alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can remove faculty profiles.');
-    return;
-  }
-  const email = document.getElementById('deleteFacultyTargetEmail').value;
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
-  const facName = fac ? fac.name : null;
-  const theirClasses = IS_STANDALONE || !facName ? [] : MASTER_SCHEDULE_DATA.filter(c => c.instructor === facName);
-  if (theirClasses.length) {
-    closeDeleteFacultyModal();
-    const count = theirClasses.length;
-    const ok = await askConfirm(`${facName} still teaches ${classesByTermText(theirClasses)}.\n\nReassign ${count === 1 ? 'it' : 'them'} first, or take ${count === 1 ? 'it' : 'them'} off the timetable now and remove this profile. You can then run Generate in ${new Set(theirClasses.map(c => c.termId)).size === 1 ? 'that term' : 'each term'} to give the classes to other teachers.`,
-      { title: 'This teacher still has classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} and Remove`, danger: true });
-    if (!ok) return;
-    const termIds = [...new Set(theirClasses.map(c => c.termId))];
-    MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !theirClasses.includes(c));
-    saveStateToStorage();
-    const results = await Promise.all(termIds.map(termId => saveTermSchedule('bulk_save_schedules', termId, MASTER_SCHEDULE_DATA.filter(c => c.termId === termId)).catch(() => null)));
-    if (termIds.includes(getActiveAcademicContext().activeTerm.id)) clearEditUndo();
-    renderGrid();
-    updateScheduleStats();
-    if (results.some(res => !res || !res.ok)) {
-      await loadServerState();
-      alert(`Not all of ${facName}'s classes could be taken off the timetable, so the profile was kept. Please try again.`);
-      return;
-    }
-  }
-  saveFacultyQualifications({ email, certificates: [] }, false, { removeProfile: true });
-  if (fac) fac.certificates = [];
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  closeDeleteFacultyModal();
-  renderFacultyCards();
-  renderGrid();
-};

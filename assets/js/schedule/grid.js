@@ -61,9 +61,20 @@ function setSheetSubtitle(text, activeTerm, activeSy) {
 
 function renderRoomOrTeacherGrid(tbody) {
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  const options = gridMode === 'room'
-    ? ROOMS.map(r => ({ value: r.code, label: `${r.code} (${r.type}, ${r.cap} seats)` })).sort((a, b) => a.label.localeCompare(b.label))
-    : FACULTY.map(f => ({ value: f.name, label: f.dept ? `${f.name} (${f.dept})` : f.name })).sort((a, b) => a.label.localeCompare(b.label));
+  let options;
+  if (gridMode === 'room') {
+    options = ROOMS.map(r => ({ value: r.code, label: `${r.code} (${r.type}, ${r.cap} seats)` })).sort((a, b) => a.label.localeCompare(b.label));
+  } else {
+    const termClasses = activeTermClasses();
+    const otherLoads = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
+    const loadMap = new Map();
+    for (const c of termClasses) loadMap.set(c.instructor, (loadMap.get(c.instructor) || 0) + classUnits(c));
+    options = FACULTY.map(f => {
+      const units = (loadMap.get(f.name) || 0) + (otherLoads.get(f.name) || 0);
+      const meta = f.dept ? `${f.dept} · ${formatUnits(units)} units` : `${formatUnits(units)} units`;
+      return { value: f.name, label: `${f.name} (${meta})`, units };
+    }).sort((a, b) => b.units - a.units || a.value.localeCompare(b.value));
+  }
   if (!options.some(o => o.value === gridSelection[gridMode])) gridSelection[gridMode] = options.length ? options[0].value : '';
   const selected = gridSelection[gridMode];
   document.getElementById('gridPickLabel').textContent = `${GRID_MODE_LABELS[gridMode]}:`;

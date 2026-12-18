@@ -1,5 +1,5 @@
 function saveRoomToServer(action, room) {
-  if (IS_STANDALONE) return;
+  if (IS_STANDALONE) return Promise.resolve({ ok: true });
   const body = JSON.stringify({
     action,
     room_id: room.dbId,
@@ -10,7 +10,10 @@ function saveRoomToServer(action, room) {
   });
   return flushScheduleSave()
     .then(() => fetch('api/rooms.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }))
-    .catch(() => {});
+    .catch(e => {
+      if (!e || !e.reported) alert("Couldn't reach the server, so this room change wasn't saved. Check your connection and try again.");
+      return null;
+    });
 }
 
 function renderRoomTable() {
@@ -176,47 +179,52 @@ window.submitRoomForm = async function() {
   }
 };
 
-window.promptDeleteRoom = function(code) {
-  if (!requireManageData('remove rooms')) return;
+let roomDeleteBusy = false;
+window.promptDeleteRoom = async function(code) {
+  if (roomDeleteBusy || !requireManageData('remove rooms')) return;
   const room = ROOMS.find(r => r.code === code);
   if (!room) return;
-  const roomClasses = MASTER_SCHEDULE_DATA.filter(c => c.room === code);
-  if (!IS_STANDALONE && roomClasses.length > 0) {
-    const termCount = new Set(roomClasses.map(c => c.termId)).size;
-    alert(`${code} can't be removed yet. It has ${roomClasses.length} scheduled class${roomClasses.length === 1 ? '' : 'es'}${termCount > 1 ? ` across ${termCount} terms` : ''}. Move them to another room first.`);
-    return;
+  const roomClasses = IS_STANDALONE ? [] : MASTER_SCHEDULE_DATA.filter(c => c.room === code);
+  const homeCount = ACADEMIC_SECTIONS.filter(s => s.homeRoom === code).length;
+  const homeNote = homeCount ? `\n• ${homeCount} section${homeCount === 1 ? '' : 's'} will have their home room cleared.` : '';
+  const details = `${room.code} (${room.floor} · ${room.type} · ${room.cap} seats)`;
+  let ok;
+  if (roomClasses.length > 0) {
+    const count = roomClasses.length;
+    const termText = typeof classesByTermText === 'function' ? classesByTermText(roomClasses) : `${count} scheduled class${count === 1 ? '' : 'es'}`;
+    ok = await askConfirm(`${details} currently has ${termText}.${homeNote}\n\nTake ${count === 1 ? 'that class' : 'those classes'} off the timetable and permanently delete ${room.code}? You can then run Generate to place them in other rooms.`,
+      { title: 'Room still has scheduled classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} & Delete`, danger: true });
+  } else {
+    ok = await askConfirm(`Permanently delete room ${details}?${homeNote}\nThis cannot be undone.`,
+      { title: 'Delete Room', confirmLabel: 'Delete Room', danger: true });
   }
+  if (!ok) return;
 
-  document.getElementById('deleteRoomTargetCode').value = room.code;
-  document.getElementById('deleteRoomCodeDisplay').textContent = room.code;
-  document.getElementById('deleteRoomDetailsDisplay').textContent = `${room.floor} · ${room.type} · ${room.cap} seats`;
-  document.getElementById('deleteRoomModal').style.display = 'flex';
-};
-
-window.closeDeleteRoomModal = () => closeModal('deleteRoomModal');
-
-window.confirmDeleteRoom = function() {
-  if (!requireManageData('remove rooms')) return;
-  const code = document.getElementById('deleteRoomTargetCode').value;
-  const deletedRoom = ROOMS.find(r => r.code === code);
-  if (!IS_STANDALONE && MASTER_SCHEDULE_DATA.some(c => c.room === code)) {
-    alert(`${code} still has scheduled classes. Move them to another room before removing it.`);
-    closeDeleteRoomModal();
-    return;
+  roomDeleteBusy = true;
+  try {
+    if (roomClasses.length > 0) {
+      const cleared = await clearScheduledClassesForRemoval(roomClasses);
+      if (!cleared) {
+        alert(`Not all classes in ${room.code} could be taken off the timetable, so the room was kept. Please try again.`);
+        return;
+      }
+    }
+    const res = await saveRoomToServer('delete', room);
+    if (!res || !res.ok) {
+      if (!IS_STANDALONE) await loadServerState();
+      return;
+    }
+    ROOMS = ROOMS.filter(r => r.code !== code);
+    ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === code) s.homeRoom = ''; });
+    if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
+      MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === code) c.room = 'TBA'; });
+    }
+    saveStateToStorage();
+    renderRoomTable();
+    renderScheduleViewer();
+    renderGrid();
+    alert(`Room ${room.code} deleted.`);
+  } finally {
+    roomDeleteBusy = false;
   }
-  if (deletedRoom) saveRoomToServer('delete', deletedRoom);
-  ROOMS = ROOMS.filter(r => r.code !== code);
-  ACADEMIC_SECTIONS.forEach(s => {
-    if (s.homeRoom === code) s.homeRoom = '';
-  });
-  if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
-    MASTER_SCHEDULE_DATA.forEach(c => {
-      if (c.room === code) c.room = 'TBA';
-    });
-  }
-  saveStateToStorage();
-  closeDeleteRoomModal();
-  renderRoomTable();
-  renderScheduleViewer();
-  renderGrid();
 };

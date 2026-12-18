@@ -2,18 +2,13 @@
 require_once __DIR__ . '/../includes/api.php';
 
 requireAnyRole(['admin', 'program-head']);
-
-$db = getDB();
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
-}
-
+requireMethod('POST');
 requireCSRF();
 
-$input = json_decode(file_get_contents('php://input'), true);
+$db = getDB();
+$input = readJsonInput();
 $action = $input['action'] ?? '';
-expectActivity($db, 'rooms', (string)$action, is_array($input) ? $input : []);
+expectActivity($db, 'rooms', (string)$action, $input);
 
 function readRoomFields(array $input, bool $needsId): array {
     $room_id = (int)($input['room_id'] ?? 0);

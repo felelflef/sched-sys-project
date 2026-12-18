@@ -60,8 +60,7 @@ function collegeMeetingRule(subj, part, kept, final = false) {
     return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
   }
   const minutes = part === 'lec' ? lec : lab;
-  const shortPair = minutes === 60 && (/^STIC[ -]?100[2457]$/i.test(subj.code.trim()) || /^Euthenics\b/i.test(subj.name || ''));
-  const lengths = shortPair ? [30, 30] : splitIntoPairMeetings(minutes);
+  const lengths = splitIntoPairMeetings(minutes);
   if (lengths.length === 2 && lengths[0] !== lengths[1]) {
     return { problem: 'Review curriculum hours. Paired meetings need equal durations on the 30-minute grid.' };
   }
@@ -69,7 +68,9 @@ function collegeMeetingRule(subj, part, kept, final = false) {
     const halfUnits = componentLoadUnits(subj, subj.termId, part, m) * 2;
     return Math.abs(halfUnits - Math.round(halfUnits)) > 0.001;
   })) return { problem: 'Review lecture and laboratory credits. Each meeting must carry a multiple of 0.5 units.' };
-  if (shortPair && !kept.length) return { lengths };
+  if (minutes === 60 && kept.length && (kept.length !== 1 || classMinutes(kept[0]) !== 60)) {
+    return { problem: 'Use one 60-minute meeting. Review any locked half-hour meetings before generating.' };
+  }
   if (!kept.length || lengths.length !== 2) return null;
   const [fixed] = kept;
   const days = COLLEGE_DAY_PAIRS.find(pair => pair.includes(fixed.day));
@@ -196,9 +197,31 @@ function classMinutes(c) {
   return timeToMinutes(c.endTime) - timeToMinutes(c.startTime);
 }
 
+let _sectionIndexRef = null, _sectionIndexLen = -1, _sectionIndexMap = new Map();
+function sectionByTermCode(termId, code) {
+  if (_sectionIndexRef !== ACADEMIC_SECTIONS || _sectionIndexLen !== ACADEMIC_SECTIONS.length) {
+    _sectionIndexMap = new Map();
+    for (const s of ACADEMIC_SECTIONS) _sectionIndexMap.set(`${s.termId}|${s.code}`, s);
+    _sectionIndexRef = ACADEMIC_SECTIONS;
+    _sectionIndexLen = ACADEMIC_SECTIONS.length;
+  }
+  return _sectionIndexMap.get(`${termId}|${code}`);
+}
+
+let _facultyIndexRef = null, _facultyIndexLen = -1, _facultyIndexMap = new Map();
+function facultyByName(name) {
+  if (_facultyIndexRef !== FACULTY || _facultyIndexLen !== FACULTY.length) {
+    _facultyIndexMap = new Map();
+    for (const f of FACULTY) _facultyIndexMap.set(f.name, f);
+    _facultyIndexRef = FACULTY;
+    _facultyIndexLen = FACULTY.length;
+  }
+  return _facultyIndexMap.get(name);
+}
+
 function classSectionAndSubject(c) {
   const termId = c.termId || getActiveAcademicContext().activeTerm.id;
-  const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === termId);
+  const sec = sectionByTermCode(termId, c.section);
   return { termId, sec, subj: sec && curriculumSubjectFor(sec, c.subjectCode, termId) };
 }
 

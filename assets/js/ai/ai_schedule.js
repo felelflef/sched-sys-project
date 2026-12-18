@@ -13,7 +13,11 @@ function aiDraftPartHours(classes, cls, subject, section) {
     .reduce((sum, c) => sum + classMinutes(c) / 60, 0);
 }
 
-function aiDraftRejectReason(raw, accepted, sections, termId) {
+function aiAvoidsSaturday(instructions) {
+  return /\b(no|avoid|without|exclude|skip|ban|never|don'?t\s+use|not\s+on)\s+sat(urday)?s?\b|\bmon(day)?\s*(to|-|–|thru|through)\s*fri(day)?\b|\bweekdays?\s+only\b|\bno\s+weekends?\b/i.test(instructions || '');
+}
+
+function aiDraftRejectReason(raw, accepted, sections, termId, avoidSaturday = false) {
   const section = sections.find(s => s.code === raw.section);
   if (!section) return 'Unknown section';
 
@@ -30,6 +34,7 @@ function aiDraftRejectReason(raw, accepted, sections, termId) {
   if (eligibility) return 'Teacher is not qualified for this subject';
 
   if (!DAYS.includes(raw.day)) return 'Invalid day';
+  if (avoidSaturday && raw.day === 'Sat') return 'Saturday excluded by preferences';
   const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   if (!clockTime.test(raw.start) || !clockTime.test(raw.end)) return 'Invalid time';
   const start = timeToMinutes(raw.start);
@@ -195,6 +200,7 @@ window.runAiDraft = async function() {
   }
 
   const instructions = document.getElementById('aiDraftInstructions').value.trim();
+  const avoidSaturday = aiAvoidsSaturday(instructions);
   const limits = Object.fromEntries(FACULTY.map(f => [f.name, facultyMaxUnits(f)]));
   const batches = [];
   for (let i = 0; i < sections.length; i += AI_DRAFT_BATCH_SIZE) {
@@ -204,7 +210,7 @@ window.runAiDraft = async function() {
   document.getElementById('aiDraftError').style.display = 'none';
   aiDraftSetStage('aiDraftProgress');
 
-  const locked = activeTermClasses().filter(c => c.locked);
+  const locked = generationSeed(activeTerm.id);
   const lockedProblem = retainedClassProblem(locked, sections);
   if (lockedProblem) {
     aiDraftSetStage('aiDraftSetup');
@@ -229,7 +235,7 @@ window.runAiDraft = async function() {
       });
       proposed += classes.length;
       classes.forEach(raw => {
-        const reason = aiDraftRejectReason(raw, accepted, sections, activeTerm.id);
+        const reason = aiDraftRejectReason(raw, accepted, sections, activeTerm.id, avoidSaturday);
         if (reason) rejected[reason] = (rejected[reason] || 0) + 1;
         else accepted.push(aiDraftBuildClass(raw, sections, activeTerm.id, accepted.length + 1));
       });
@@ -268,7 +274,7 @@ window.runAiDraft = async function() {
   const savedReport = LAST_GENERATE_REPORT;
   let schedules, draftUnassigned;
   try {
-    schedules = generateBestSchedules({ seed: locked, preferred: complete });
+    schedules = generateBestSchedules({ seed: locked, preferred: complete, avoidSaturday });
     draftUnassigned = UNASSIGNED_CLASSES;
   } finally {
     UNASSIGNED_CLASSES = savedUnassigned;
@@ -345,7 +351,7 @@ function aiDraftRenderPreview(r) {
     ${listHtml('Please review', r.warnings, '#92400E')}
     <div style="margin-top:14px; font-weight:700; font-size:0.929rem;">Preview by section</div>
     ${sectionTables}
-    <div style="margin-top:14px; font-size:0.857rem; color:var(--text-secondary);">Nothing has been saved. Apply replaces this term's current schedule.</div>
+    <div style="margin-top:14px; font-size:0.857rem; color:var(--text-secondary);">Nothing has been saved. Apply keeps existing SHS classes and locked College classes.</div>
   `;
 }
 

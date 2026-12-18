@@ -191,7 +191,7 @@ function importChanges(array $current, array $v, array $certNames): array {
 
 function importUpdateProblem(PDO $db, array $current, array $v): ?string {
     $userId = (int)$current['user_id'];
-    $then = 'Reassign those classes first (Master Schedule > More > Reassign or Add Faculty), or leave this change out of the file.';
+    $then = 'Reassign those classes on the Master Schedule first, or leave this change out of the file.';
     $availability = $v['employment_status'] === 'Part-time' && $v['available_days'] !== '' && $v['available_shifts'] !== ''
         ? ['days' => explode(',', $v['available_days']), 'shifts' => explode(',', $v['available_shifts'])] : null;
     $checkMaxLoad = (int)$v['max_load'] < (int)$current['max_load'] ? (int)$v['max_load'] : null;
