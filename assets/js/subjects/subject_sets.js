@@ -183,6 +183,7 @@ function addCatalogSubjectToSet() {
     if (!subj || keys.has(subjectSetKey({ code, program, year }))) return;
     const previous = CURRICULUM_SUBJECTS.filter(s => (s.code || '').toUpperCase() === code.toUpperCase()).sort((a, b) => b.id - a.id)[0];
     const units = subj.units || (previous && previous.units) || 3;
+    const profile = year < 11 && collegeProfile({ ...subj, program, labHours: previous?.labHours });
     added.push({
       code: subj.code,
       name: subj.title || subj.code,
@@ -191,6 +192,7 @@ function addCatalogSubjectToSet() {
       lecHours: previous && Number(previous.units) === Number(units) ? (previous.lecHours || 0) : units,
       labHours: previous && Number(previous.units) === Number(units) ? (previous.labHours || 0) : 0,
       type: previous ? (previous.type || 'lecture') : 'lecture',
+      ...(profile ? { ...profile, type: profile.labHours ? 'lab' : 'lecture' } : {}),
       program,
       year
     });

@@ -279,7 +279,7 @@ function roomFilterButtonsHtml() {
 
 function roomHoursNote(concurrent) {
   const [target, maximum] = ROOM_WEEK_TARGET_HOURS;
-  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours (${COMPLAB_WEEK_MAX_HOURS} hours for CompLab).</p>
+  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours for all room types.</p>
     <p>Mon-Sat, 7 AM-5 PM. Early and evening classes also count.${concurrent ? ' Includes overlapping terms.' : ''}</p>`;
 }
 
@@ -343,7 +343,15 @@ function renderUtilizationCard() {
 
   const inUseHours = inUse.reduce((sum, r) => sum + r.hours, 0);
   const inUseAverage = inUse.length ? inUseHours / (inUse.length * ROOM_WEEKLY_HOURS) * 100 : 0;
+  const categories = utilizationTypeFilter === 'All' ? ['Lecture', 'CompLab'].flatMap(type => {
+    const group = rooms.filter(r => r.type === type);
+    if (!group.length) return [];
+    const total = group.reduce((n,r) => n + r.hours, 0);
+    return [[pct(total / (group.length * ROOM_WEEKLY_HOURS) * 100),
+      type === 'Lecture' ? 'Lecture room utilization' : 'Computer lab utilization']];
+  }) : [];
   const tiles = [
+    ...categories,
     [pct(inUseAverage), `Average use of ${inUse.length} active rooms`],
     [pct(overall), `Across all ${shown.length} rooms`],
     [`${hrs(Math.round(occupied * 10) / 10)} <span class="util-tile-of">of ${hrs(available)} hrs</span>`, 'Hours occupied vs available'],
@@ -499,7 +507,7 @@ function renderScheduleReports() {
       hours: termClasses.reduce((sum, c) => sum + classMinutes(c), 0) / 60,
       units: facultyLoadUnits(fac.name, classes) + otherUnits,
       otherUnits,
-      min: facultyMinUnits(fac),
+      min: facultyMinUnits(fac, termLevel),
       max: facultyMaxUnits(fac)
     };
   }).sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
@@ -521,7 +529,7 @@ function renderScheduleReports() {
 
   const noClasses = l => l.classes === 0 && l.units <= 0.001;
   const overLimit = levelLoads.filter(l => l.units > l.max + 0.001);
-  const underMin = levelLoads.filter(l => !noClasses(l) && l.units < l.min - 0.001);
+  const underMin = levelLoads.filter(l => (l.status === 'Full-time' || !noClasses(l)) && l.units < l.min - 0.001);
 
   const summary = [
     ['Classes this term', classes.length, 'utilization', 'View Classroom Utilization'],

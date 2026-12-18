@@ -83,7 +83,7 @@ if ($action === 'import_catalog') {
         if ($title !== '' && (mb_strlen($title) > 100 || !preg_match("/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .,:;&\/()'+#\-]*$/u", $title) || !preg_match('/\p{L}/u', $title))) $errors[] = 'Subject title must contain a letter and only ordinary punctuation (100 at most)';
         $area = $departments[mb_strtolower($areaIn)] ?? null;
         if ($areaIn !== '' && $area === null) $errors[] = "Subject area \"{$areaIn}\" isn't in the list";
-        if ($unitsIn !== '' && (!preg_match('/^\d+$/', $unitsIn) || (int)$unitsIn < 1 || (int)$unitsIn > 6)) $errors[] = "Units must be a whole number from 1 to 6 (got \"{$unitsIn}\")";
+        if ($unitsIn !== '' && (!preg_match('/^\d+$/', $unitsIn) || (int)$unitsIn < 1 || (int)$unitsIn > 7)) $errors[] = "Units must be a whole number from 1 to 7 (got \"{$unitsIn}\")";
         $levelIn = strtolower($text('level'));
         $level = match (true) {
             $levelIn === '' || in_array($levelIn, ['both', 'college and shs', 'shs and college', 'mixed'], true) => 'both',
@@ -153,7 +153,7 @@ if ($action === 'save_catalog_subject') {
     requireValidCode('Subject code', $code);
     requireValidText('Subject title', $title);
     requireKnownDepartment($db, $department);
-    requireIntInRange('Units', $input['units'] ?? 3, 1, 6);
+    requireIntInRange('Units', $input['units'] ?? 3, 1, 7);
     $db->beginTransaction();
     $db->exec("LOCK TABLE subject_catalog IN SHARE ROW EXCLUSIVE MODE");
     if ($original !== null) {

@@ -198,7 +198,7 @@ window.submitSubjectForm = async function() {
   }
 
   const subjectProblem = INPUT_RULES.code('Course code', code) || INPUT_RULES.text('Subject title', title)
-    || INPUT_RULES.int('Units', document.getElementById('subjectUnitsInput').value, 1, 6);
+    || INPUT_RULES.int('Units', document.getElementById('subjectUnitsInput').value, 1, 7);
   if (subjectProblem) {
     alert(subjectProblem);
     return;

@@ -121,7 +121,7 @@ function renderScheduleViewer() {
         ? `No classes scheduled for ${escapeHtml(selected)} this term.`
         : `There is no ${VIEWER_LABELS[viewerMode].toLowerCase()} to show for this term.`}</td></tr>`;
 
-  renderTimetableHours(classes, 'viewerHrs-', 'viewerWeeklyTotal');
+  renderTimetableHours(classes, 'viewerHrs-', 'viewerWeeklyTotal', viewerMode === 'room');
   renderViewerDayList(classes);
 }
 

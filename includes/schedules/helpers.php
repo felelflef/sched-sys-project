@@ -196,6 +196,7 @@ function scheduleSubjectMinutes(array $subject): array {
 
 // Mirror labKindFor in state.js. Lectures are checked separately.
 function scheduleLabKind(string $program, array $subject): string {
+    if ($program === 'BSTM' && preg_match('/^STIC\s*1003$/i', trim($subject['subject_code'] ?? ''))) return 'CompLab';
     if (preg_match('~^it\s*/\s*computing$~i', trim($subject['department'] ?? ''))) return 'CompLab';
     if (in_array($program, ['HRS', 'HTCUA'], true)) return 'Kitchen';
     if (in_array($program, ['BSTM', 'HTTO'], true)) return 'Tourism';
@@ -242,7 +243,7 @@ function timetableCheckRow(array $r): array {
 // While editing, compare drafts. At publication use the schedules faculty actually see.
 function concurrentTimetableRows(PDO $db, int $termId, bool $published = false): array {
     $concurrent = [];
-    $findTerms = $db->prepare("SELECT o.term_id, o.term_name, o.level FROM school_terms t JOIN school_terms o ON o.term_id <> t.term_id AND o.start_date <= t.end_date AND o.end_date >= t.start_date WHERE t.term_id = ?");
+    $findTerms = $db->prepare("SELECT o.term_id, o.term_name, o.level, o.start_date, o.end_date FROM school_terms t JOIN school_terms o ON o.term_id <> t.term_id AND o.start_date <= t.end_date AND o.end_date >= t.start_date WHERE t.term_id = ?");
     $findTerms->execute([$termId]);
     foreach ($findTerms->fetchAll() as $other) $concurrent[(int)$other['term_id']] = $other;
     $otherRows = [];
@@ -393,34 +394,38 @@ function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionG
 }
 
 // refuses a save that adds a room, teacher or section clash or pushes a teacher over their maximum load
-// Check only generated additions. A retained lock can be one half of a pair.
-function collegePairIssue(array $rows, array $subjects, array $labRooms): ?string {
+// Validate complete College pairs, including retained meetings, before replacing a timetable.
+function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tourism): ?string {
     $partners = ['Mon'=>'Thu', 'Tue'=>'Fri', 'Wed'=>'Sat', 'Thu'=>'Mon', 'Fri'=>'Tue', 'Sat'=>'Wed'];
     $groups = [];
     foreach ($rows as $r) {
         $key = $r[0] . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3]);
         $subject = $subjects[$key] ?? null;
-        if (!$subject) continue;
+        if (!$subject) return "{$r[5]} {$r[3]} is missing from the curriculum.";
         $area = trim($subject['department'] ?? '');
-        $ge = preg_match('/^(ge|general education)$/i', $area) || preg_match('/^GE[ -]?\d/i', $r[3]);
+        $ge = preg_match('/^(ge|general education)$/i', $area) || preg_match('/^GE(?:DC)?[ -]?\d/i', $r[3]);
         [$lec, $lab] = scheduleSubjectMinutes($subject);
         $it = $lab && !preg_match('/^STIC[ -]?100[34]$/i', trim($r[3])) && preg_match('~^it\s*/\s*computing$~i', $area);
-        if (!$ge && !$it) continue;
-        $isLab = isset($labRooms[$r[1]]);
-        $groups[$key . '|' . (int)$isLab][] = $r;
-        if (!empty($r[10])) continue;
-        $minutes = (strtotime($r[8]) - strtotime($r[7])) / 60;
-        if (($ge && ($lec !== 180 || $lab !== 0)) || ($it && ($lec !== 120 || $lab !== 180))
-            || $minutes != ($ge || $isLab ? 90 : 60)) {
+        if (($ge && ($lec !== 180 || $lab !== 0)) || ($it && ($lec !== 120 || $lab !== 180))) {
             return "{$r[5]} {$r[3]} has incorrect meeting hours. Check the subject set.";
         }
+        $isLab = $lab && isset($rooms[$r[1]]) && scheduleRoomIsLab($rooms[$r[1]], $subject['program'], $tourism, $subject);
+        $total = $isLab ? $lab : $lec;
+        $shortPair = $total === 60 && (preg_match('/^STIC[ -]?100[2457]$/i', trim($r[3]))
+            || preg_match('/^Euthenics\b/i', $subject['subject_name'] ?? ''));
+        if (!$shortPair && ($total < 120 || $total > 480)) continue;
+        $seconds = strtotime($r[8]) - strtotime($r[7]);
+        if ($total % 60 !== 0 || $seconds * 2 !== $total * 60) {
+            return "{$r[5]} {$r[3]} needs two equal meetings covering the required weekly hours.";
+        }
+        $groups[$key . '|' . (int)$isLab][] = $r;
     }
     foreach ($groups as $group) {
-        if (!array_filter($group, fn($r) => empty($r[10]))) continue;
         $a = $group[0];
         if (count($group) !== 2 || ($partners[$a[6]] ?? null) !== $group[1][6]
+            || (string)$a[2] !== (string)$group[1][2]
             || strtotime($a[7]) !== strtotime($group[1][7]) || strtotime($a[8]) !== strtotime($group[1][8])) {
-            return "{$a[5]} {$a[3]} needs two matching meetings on Mon/Thu, Tue/Fri or Wed/Sat.";
+            return "{$a[5]} {$a[3]} needs the same instructor and time on Mon/Thu, Tue/Fri or Wed/Sat.";
         }
     }
     return null;
@@ -520,55 +525,79 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $subjectUnits = $collegeSubjects = [];
     $thisLevel = termSchoolLevel($db, $termId);
     $collegeGeneration = $generated && $thisLevel === 'tertiary';
-    try {
-        $termIds = array_merge([$termId], array_keys($concurrent));
-        $find = $db->prepare("SELECT a.term_id, UPPER(a.section_code) AS sec, UPPER(t.subject_code) AS code, t.units, t.lecture_hours, t.lab_hours, st.level, t.subject_type, c.department
-            FROM academic_sections a JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program AND t.year_level = a.year_level
-            LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
-            LEFT JOIN school_terms st ON st.term_id = a.term_id
-            WHERE a.term_id IN (" . implode(',', array_fill(0, count($termIds), '?')) . ")");
-        $find->execute($termIds);
-        foreach ($find->fetchAll() as $s) {
-            if ($collegeGeneration) $collegeSubjects[$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
-            $weeklyHours = (float)$s['lecture_hours'] + (float)$s['lab_hours'];
-            $load = ($s['level'] ?? '') === 'shs' && $weeklyHours > 0 ? $weeklyHours : (float)$s['units'];
-            $subjectUnits[(int)$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = [$load, ($weeklyHours > 0 ? $weeklyHours : (float)$s['units']) * 60];
-        }
-    } catch (\Throwable $e) {
-        if ($collegeGeneration) throw $e;
+    $termIds = array_merge([$termId], array_keys($concurrent));
+    $find = $db->prepare("SELECT a.term_id, UPPER(a.section_code) AS sec, UPPER(t.subject_code) AS code, t.subject_code, t.subject_name, t.program, t.lab_units, t.units, t.lecture_hours, t.lab_hours, st.level, t.subject_type, c.department
+        FROM academic_sections a JOIN term_subjects t ON t.term_id = a.term_id AND t.program = a.program AND t.year_level = a.year_level
+        LEFT JOIN subject_catalog c ON c.subject_code = UPPER(TRIM(t.subject_code))
+        LEFT JOIN school_terms st ON st.term_id = a.term_id
+        WHERE a.term_id IN (" . implode(',', array_fill(0, count($termIds), '?')) . ")");
+    $find->execute($termIds);
+    foreach ($find->fetchAll() as $s) {
+        if ($collegeGeneration) $collegeSubjects[$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
+        $subjectUnits[(int)$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
     }
-    $units = function (array $list) use ($subjectUnits, $termId): array {
+    $roomMap = $db->query("SELECT room_id, room_type, room_name_number FROM classrooms")->fetchAll(PDO::FETCH_UNIQUE | PDO::FETCH_ASSOC);
+    $tourism = (bool)array_filter($roomMap, 'scheduleIsTourismLab');
+    $units = function (array $list, bool $validate = false) use ($subjectUnits, $termId, $roomMap, $tourism, $db): array {
         $load = [];
         foreach ($list as $r) {
             $minutes = (strtotime("1970-01-01 {$r[8]}") - strtotime("1970-01-01 {$r[7]}")) / 60;
-            [$subjectTotal, $subjectMinutes] = $subjectUnits[($r[0] ?: $termId) . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3])] ?? [null, null];
-            $share = $subjectTotal !== null && $subjectMinutes > 0 ? $subjectTotal * $minutes / $subjectMinutes : $minutes / 60;
+            $s = $subjectUnits[($r[0] ?: $termId) . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3])] ?? null;
+            $share = $minutes / 60;
+            if ($s && $s['level'] !== 'shs') {
+                [$lec, $lab] = scheduleSubjectMinutes($s);
+                $total = (float)$s['units'];
+                $labUnits = !$lab ? 0 : (!$lec ? $total : min($total, max(0, (float)($s['lab_units'] ?? max(1, $total - round($lec / 60))))));
+                $isLab = $lab && isset($roomMap[$r[1]]) && scheduleRoomIsLab($roomMap[$r[1]], $s['program'], $tourism, $s);
+                $duration = $isLab ? $lab : $lec;
+                $share = $duration ? ($isLab ? $labUnits : $total - $labUnits) * $minutes / $duration : 0;
+            }
+            if ($validate && empty($r[10]) && abs(2 * $share - round(2 * $share)) > 0.001) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'error' => "{$r[5]} {$r[3]} needs a meeting worth a multiple of 0.5 units."], 409);
+            }
             $load[(int)$r[2]] = ($load[(int)$r[2]] ?? 0) + $share;
         }
         return $load;
     };
-    $newLoad = $units($rows);
+    $newLoad = $units($rows, $generated);
     $oldLoad = $units($oldRows);
-    $otherLoad = [];
-    $sameLevelMax = [];
-    $busiest = [];
-    foreach ($concurrent as $otherId => $other) {
-        $level = ($other['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
-        foreach ($units(array_filter($otherRows, fn($r) => $r[0] === $otherId)) as $facultyId => $u) {
-            $busiest[$level][$facultyId] = max($busiest[$level][$facultyId] ?? 0, $u);
+    // At each term start, count every term still active on that date (inclusive).
+    $otherLoad = $otherMinutes = $loadsByTerm = $minutesByTerm = [];
+    $roomMinutes = static function (array $list): array {
+        $minutes = [];
+        foreach ($list as $r) {
+            $minutes[$r[1]] = ($minutes[$r[1]] ?? 0) + (strtotime($r[8]) - strtotime($r[7])) / 60;
         }
+        return $minutes;
+    };
+    foreach ($concurrent as $id => $term) {
+        $list = array_filter($otherRows, fn($r) => (int)$r[0] === $id);
+        $loadsByTerm[$id] = $units($list);
+        $minutesByTerm[$id] = $roomMinutes($list);
     }
-    foreach ($busiest as $level => $loads) {
-        foreach ($loads as $facultyId => $u) {
-            if ($level === $thisLevel) $sameLevelMax[$facultyId] = $u;
-            else $otherLoad[$facultyId] = ($otherLoad[$facultyId] ?? 0) + $u;
+    foreach (array_unique(array_column($concurrent, 'start_date')) as $date) {
+        $loads = $minutes = [];
+        foreach ($concurrent as $id => $term) {
+            if ($term['start_date'] > $date || $term['end_date'] < $date) continue;
+            foreach ($loadsByTerm[$id] as $teacher => $n) $loads[$teacher] = ($loads[$teacher] ?? 0) + $n;
+            foreach ($minutesByTerm[$id] as $room => $n) $minutes[$room] = ($minutes[$room] ?? 0) + $n;
+        }
+        foreach ($loads as $teacher => $n) $otherLoad[$teacher] = max($otherLoad[$teacher] ?? 0, $n);
+        foreach ($minutes as $room => $n) $otherMinutes[$room] = max($otherMinutes[$room] ?? 0, $n);
+    }
+    if ($generated) {
+        foreach ($roomMinutes($rows) as $room => $minutes) {
+            if ($minutes + ($otherMinutes[$room] ?? 0) <= 60 * 60) continue;
+            $name = $roomMap[$room]['room_name_number'] ?? $room;
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => "{$name} exceeds 60 hours a week including overlapping terms."], 409);
         }
     }
     $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load, employment_status FROM users")->fetchAll();
-    if ($collegeGeneration) {
-        $labs = $db->query("SELECT room_id FROM classrooms WHERE room_type = 'CompLab'")->fetchAll(PDO::FETCH_COLUMN);
-        $issue = collegePairIssue($rows, $collegeSubjects, array_fill_keys($labs, true))
-            ?? collegeFacultyIssue($rows, $otherRows, $units(array_merge($rows, $otherRows)), $teachers);
+    if ($generated) {
+        $issue = ($collegeGeneration ? collegePairIssue($rows, $collegeSubjects, $roomMap, $tourism) : null)
+            ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers);
         if ($issue) {
             $db->rollBack();
             jsonResponse(['success' => false, 'error' => $issue], 409);
@@ -578,13 +607,13 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
         $limit = ($t['employment_status'] ?? '') === 'Full-time' ? 39 : ((int)($t['max_load'] ?? 0) ?: 24);
-        $total = max($newLoad[$id] ?? 0, $sameLevelMax[$id] ?? 0) + ($otherLoad[$id] ?? 0);
+        $total = ($newLoad[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
         if ($allowOverload && !$generated) {
             $warnings[] = ['teacher' => $t['name'], 'assigned' => $total, 'limit' => $limit];
         } elseif ($generated || $newLoad[$id] > ($oldLoad[$id] ?? 0) + 0.001) {
             $loadUnits = round($total, 1);
-            $counting = ($otherLoad[$id] ?? 0) > 0 || ($sameLevelMax[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
+            $counting = ($otherLoad[$id] ?? 0) > 0 ? ' a week, counting their classes in overlapping terms' : '';
             jsonResponse(['success' => false, 'error' => "{$t['name']} would teach {$loadUnits} units{$counting}, over their {$limit}-unit max load. No changes were made."], 409);
         }
     }
@@ -657,8 +686,8 @@ function cleanSubjectItem($item): array {
     return [
         'code' => $code,
         'name' => $name,
-        'units' => $units = requireIntInRange('Units', $item['units'] ?? 3, 1, 6),
-        'labUnits' => isset($item['labUnits']) && $item['labUnits'] !== '' ? min(requireIntInRange('Lab units', $item['labUnits'], 0, 6), $units) : null,
+        'units' => $units = requireIntInRange('Units', $item['units'] ?? 3, 1, 7),
+        'labUnits' => isset($item['labUnits']) && $item['labUnits'] !== '' ? min(requireIntInRange('Lab units', $item['labUnits'], 0, 7), $units) : null,
         'lecHours' => requireValidHours('Lecture hours', $item['lecHours'] ?? 0),
         'labHours' => requireValidHours('Lab hours', $item['labHours'] ?? 0),
         'type' => in_array($item['type'] ?? '', ['lecture', 'lab', 'pe', 'special'], true) ? $item['type'] : 'lecture',
