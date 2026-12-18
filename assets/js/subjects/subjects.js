@@ -138,14 +138,63 @@ function areaChangeProblem(code, newArea) {
   return `${names} teach${lost.length === 1 && !names.includes(',') ? 'es' : ''} ${code} through an FCC certificate for ${oldArea}. Moving ${code} to ${newArea} would leave ${lost.length === 1 ? 'that class' : 'those classes'} without a qualified teacher. Give them a certificate covering ${newArea} or reassign the classes first.`;
 }
 
+let subjectUnitsManual = false;
+window.markSubjectUnitsManual = function() {
+  subjectUnitsManual = true;
+  const hint = document.getElementById('subjectUnitsHint');
+  if (hint) hint.textContent = '';
+};
+
+function inferCatalogUnits(code, title) {
+  const c = String(code || '').trim().toUpperCase();
+  const t = String(title || '').trim();
+  if (!c && !t) return null;
+  // Match existing subject sets / catalog entries first.
+  for (const set of (typeof SUBJECT_SETS !== 'undefined' ? SUBJECT_SETS : [])) {
+    const hit = (set.items || []).find(i =>
+      (c && String(i.code || '').trim().toUpperCase() === c)
+      || (t.length >= 5 && String(i.name || i.title || '').trim().toLowerCase() === t.toLowerCase()));
+    if (hit && Number(hit.units) >= 1 && Number(hit.units) <= 7) {
+      return { units: Number(hit.units), note: 'Auto-assigned from curriculum' };
+    }
+  }
+  if (/^STIC[ -]?100[1257]$/.test(c) || /^Euthenics\b/i.test(t)) return { units: 1, note: 'Auto-assigned (Euthenics: 1 unit)' };
+  if (/^STIC[ -]?1003$/.test(c) || /computer productivity tool/i.test(t)) return { units: 1, note: 'Auto-assigned (Comp. Productivity Tools: 1 unit)' };
+  if (/^PHED\b|^PATHFIT\b/i.test(c) || /^Physical Education\b/i.test(t)) return { units: 2, note: 'Auto-assigned (PE: 2 units)' };
+  if (/^HOSP[ -]?1001$/.test(c) || /foundations of culinary arts/i.test(t)) return { units: 7, note: 'Auto-assigned (HRS 7-unit course)' };
+  if (/^HOSP[ -]?10(04|06|10|11|12)$/.test(c)) return { units: 5, note: 'Auto-assigned (HRS 5-unit course)' };
+  if (/^(GEDC|NSTP|CITE|COSC|INTE|CTHC|BUSS|CBMC|OJTC|STIC[ -]?1004)\b/.test(c)) return { units: 3, note: 'Auto-assigned (standard 3-unit course)' };
+  return null;
+}
+
+window.autoFillCatalogUnits = function() {
+  if (subjectUnitsManual) return;
+  const orig = document.getElementById('subjectEditOriginalCode')?.value || '';
+  if (orig) return;
+  const code = document.getElementById('subjectCodeInput')?.value || '';
+  const title = document.getElementById('subjectTitleInput')?.value || '';
+  const inferred = inferCatalogUnits(code, title);
+  const input = document.getElementById('subjectUnitsInput');
+  const hint = document.getElementById('subjectUnitsHint');
+  if (inferred && input) {
+    input.value = String(inferred.units);
+    if (hint) hint.textContent = inferred.note;
+  } else if (hint) {
+    hint.textContent = '';
+  }
+};
+
 window.openAddSubjectModal = function() {
   if (!requireManageData('add subjects')) return;
+  subjectUnitsManual = false;
   document.getElementById('subjectModalTitle').textContent = 'Add Subject to Catalog';
   document.getElementById('subjectEditOriginalCode').value = '';
   document.getElementById('subjectCodeInput').value = '';
   document.getElementById('subjectCodeInput').disabled = false;
   document.getElementById('subjectTitleInput').value = '';
   document.getElementById('subjectUnitsInput').value = '3';
+  const hint = document.getElementById('subjectUnitsHint');
+  if (hint) hint.textContent = '';
   document.getElementById('subjectLevelSelect').value = 'tertiary';
 
   const deptSelect = document.getElementById('subjectDeptSelect');
@@ -161,6 +210,9 @@ window.openEditSubjectModal = function(code) {
   if (!requireManageData('edit subjects')) return;
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
   if (!subj) return;
+  subjectUnitsManual = true;
+  const hint = document.getElementById('subjectUnitsHint');
+  if (hint) hint.textContent = '';
 
   document.getElementById('subjectModalTitle').textContent = `Edit Subject (${subj.code})`;
   document.getElementById('subjectEditOriginalCode').value = subj.code;
@@ -250,34 +302,44 @@ window.submitSubjectForm = async function() {
   renderSubjectDatalist();
 };
 
-window.promptDeleteSubject = function(code) {
-  if (!requireManageData('remove subjects')) return;
+let subjectDeleteBusy = false;
+window.promptDeleteSubject = async function(code) {
+  if (subjectDeleteBusy || !requireManageData('remove subjects')) return;
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
   if (!subj) return;
-
-  document.getElementById('deleteSubjectTargetCode').value = subj.code;
-  document.getElementById('deleteSubjectCodeDisplay').textContent = subj.code;
-  document.getElementById('deleteSubjectTitleDisplay').textContent = `${subj.title} \u2022 ${subj.dept}`;
-  document.getElementById('deleteSubjectModal').style.display = 'flex';
-};
-
-window.closeDeleteSubjectModal = () => closeModal('deleteSubjectModal');
-
-window.confirmDeleteSubject = function() {
-  if (!requireManageData('remove subjects')) return;
-  const code = document.getElementById('deleteSubjectTargetCode').value;
-  const certTaught = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === code.toUpperCase())
-    .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, code); });
+  const upper = subj.code.toUpperCase();
+  const certTaught = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === upper)
+    .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, subj.code); });
   if (certTaught.length > 0) {
     const names = [...new Set(certTaught.map(c => c.instructor))].join(', ');
-    alert(`${names} teach${names.includes(',') ? '' : 'es'} ${code} through an FCC certificate, which only covers catalog subjects. Reassign ${certTaught.length === 1 ? 'that class' : 'those classes'} before removing ${code}. No changes were made.`);
+    alert(`${names} teach${names.includes(',') ? '' : 'es'} ${subj.code} through an FCC certificate, which only covers catalog subjects. Reassign ${certTaught.length === 1 ? 'that class' : 'those classes'} before removing ${subj.code}. No changes were made.`);
     return;
   }
-  SUBJECTS = SUBJECTS.filter(s => s.code.toLowerCase() !== code.toLowerCase());
-  deleteCatalogSubject(code);
+  const setCount = (typeof SUBJECT_SETS !== 'undefined' ? SUBJECT_SETS : [])
+    .filter(set => (set.items || []).some(i => String(i.code || '').toUpperCase() === upper)).length;
+  const termCount = new Set((typeof CURRICULUM_SUBJECTS !== 'undefined' ? CURRICULUM_SUBJECTS : [])
+    .filter(s => String(s.code || '').toUpperCase() === upper).map(s => s.termId)).size;
+  const impact = [];
+  if (setCount) impact.push(`• Appears in ${setCount} subject set${setCount === 1 ? '' : 's'}`);
+  if (termCount) impact.push(`• Used in ${termCount} term curriculum${termCount === 1 ? '' : 's'}`);
+  const impactText = impact.length ? `\n${impact.join('\n')}` : '';
+  const ok = await askConfirm(`Remove ${subj.code} (${subj.title} • ${subj.dept}) from the subject catalog?${impactText}`,
+    { title: 'Delete Subject', confirmLabel: 'Delete Subject', danger: true });
+  if (!ok) return;
 
-  saveStateToStorage();
-  closeDeleteSubjectModal();
-  renderSubjectTable();
-  renderSubjectDatalist();
+  subjectDeleteBusy = true;
+  try {
+    const res = await deleteCatalogSubject(subj.code);
+    if (!res || !res.ok) {
+      if (!IS_STANDALONE) await loadServerState();
+      return;
+    }
+    SUBJECTS = SUBJECTS.filter(s => s.code.toLowerCase() !== subj.code.toLowerCase());
+    saveStateToStorage();
+    renderSubjectTable();
+    renderSubjectDatalist();
+    alert(`Subject ${subj.code} deleted.`);
+  } finally {
+    subjectDeleteBusy = false;
+  }
 };

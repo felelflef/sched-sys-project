@@ -226,6 +226,19 @@ select:focus, input:focus {
   min-width: 230px;
   overflow: hidden;
 }
+.export-dropdown-menu a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 0.929rem;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.export-dropdown-menu a + a,
+.export-dropdown-menu button + a {
+  border-top: 1px solid var(--border-subtle);
+}
 .export-dropdown-menu a:hover {
   background: #F8FAFD;
   color: var(--accent-primary);

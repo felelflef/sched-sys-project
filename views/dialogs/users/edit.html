@@ -11,10 +11,17 @@
         <div id="editUserEmailDisplay" style="font-size:0.929rem; font-weight:600; color:var(--text-primary);"></div>
       </div>
       <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label field-label">Full Name</label>
+        <label class="form-label field-label" for="editUserNameInput">Full Name</label>
         <input type="text" id="editUserNameInput" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;" />
       </div>
-      <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Faculty and Program Heads/Assistant Principals are edited in Faculty Profiles, where their name, status, department and teaching details are kept.</p>
+      <div class="form-group" id="editUserRoleGroup" style="margin-bottom:14px;">
+        <label class="form-label field-label" for="editUserRoleSelect">Account Role</label>
+        <select id="editUserRoleSelect" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;">
+          <option value="faculty">Faculty Member</option>
+          <option value="program-head">Program Head/Assistant Principal</option>
+        </select>
+      </div>
+      <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Department, employment status, teaching loads, availability, and FCC certificates are managed in Faculty Profiles.</p>
     </div>
     <div class="dialog-foot">
       <button class="btn btn-outline" onclick="closeEditUserModal()">Cancel</button>

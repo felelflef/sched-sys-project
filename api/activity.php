@@ -2,9 +2,7 @@
 require_once __DIR__ . '/../includes/api.php';
 
 requireAnyRole(['admin', 'program-head']);
-if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
-    jsonResponse(['success' => false, 'message' => 'Method not allowed'], 405);
-}
+requireMethod('GET');
 
 $limit = max(1, min(200, (int)($_GET['limit'] ?? 100)));
 $before = (int)($_GET['before'] ?? 0);

@@ -454,16 +454,19 @@ function flushScheduleSave() {
 }
 
 function postScheduleAction(body) {
-  if (IS_STANDALONE) return;
+  if (IS_STANDALONE) return Promise.resolve({ ok: true });
   return fetch('api/schedules.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).catch(e => { if (!e || !e.reported) alert("Couldn't reach the server, so this change wasn't saved. Check your connection and try again."); });
+  }).catch(e => {
+    if (!e || !e.reported) alert("Couldn't reach the server, so this change wasn't saved. Check your connection and try again.");
+    return null;
+  });
 }
 
 function saveFacultyQualifications(fac, removeClasses = false, { removeProfile = false } = {}) {
-  postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses, remove_profile: removeProfile });
+  return postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses, remove_profile: removeProfile });
 }
 
 function saveCertificateToServer(cert, isNew, removeClasses = false) {
@@ -484,7 +487,27 @@ function saveCatalogSubject(subj, originalCode) {
 }
 
 function deleteCatalogSubject(code) {
-  postScheduleAction({ action: 'delete_catalog_subject', subject_code: code });
+  return postScheduleAction({ action: 'delete_catalog_subject', subject_code: code });
+}
+
+async function clearScheduledClassesForRemoval(affected) {
+  if (!affected.length) return true;
+  const termIds = [...new Set(affected.map(c => c.termId))];
+  const prev = MASTER_SCHEDULE_DATA;
+  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !affected.includes(c));
+  saveStateToStorage();
+  if (IS_STANDALONE) return true;
+  const results = await Promise.all(termIds.map(termId =>
+    saveTermSchedule('bulk_save_schedules', termId, MASTER_SCHEDULE_DATA.filter(c => c.termId === termId)).catch(() => null)));
+  if (termIds.includes(getActiveAcademicContext().activeTerm.id) && typeof clearEditUndo === 'function') clearEditUndo();
+  if (typeof renderGrid === 'function') renderGrid();
+  if (typeof updateScheduleStats === 'function') updateScheduleStats();
+  if (results.some(res => !res || !res.ok)) {
+    MASTER_SCHEDULE_DATA = prev;
+    await loadServerState();
+    return false;
+  }
+  return true;
 }
 
 function saveDepartmentsToServer() {

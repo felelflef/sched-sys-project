@@ -494,19 +494,29 @@ function renderScheduleReports() {
   const canEdit = typeof canEditSchedule === 'function' && canEditSchedule();
   const publication = !canEdit && typeof termPublication === 'function' ? termPublication(activeTerm.id) : null;
 
+  const byInstructor = new Map();
+  for (const c of classes) {
+    let entry = byInstructor.get(c.instructor);
+    if (!entry) { entry = { count: 0, minutes: 0, units: 0 }; byInstructor.set(c.instructor, entry); }
+    entry.count++;
+    entry.minutes += classMinutes(c);
+    entry.units += classUnits(c);
+  }
+  const otherLoadMap = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
+
   const allLoads = FACULTY.map(fac => {
-    const otherUnits = concurrentLoadUnits(fac.name, activeTerm.id);
-    const termClasses = classes.filter(c => c.instructor === fac.name);
+    const otherUnits = otherLoadMap.get(fac.name) || 0;
+    const stats = byInstructor.get(fac.name) || { count: 0, minutes: 0, units: 0 };
     const level = facultyTeachingLevel(fac);
-    const matchesLevel = facultyTeachesLevel(fac, termLevel) || termClasses.length > 0;
+    const matchesLevel = facultyTeachesLevel(fac, termLevel) || stats.count > 0;
     return {
       name: fac.name,
       status: fac.status || 'Full-time',
       level,
       matchesLevel,
-      classes: termClasses.length,
-      hours: termClasses.reduce((sum, c) => sum + classMinutes(c), 0) / 60,
-      units: facultyLoadUnits(fac.name, classes) + otherUnits,
+      classes: stats.count,
+      hours: stats.minutes / 60,
+      units: stats.units + otherUnits,
       otherUnits,
       min: facultyMinUnits(fac, termLevel),
       max: facultyMaxUnits(fac)

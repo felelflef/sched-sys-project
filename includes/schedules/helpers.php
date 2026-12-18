@@ -398,6 +398,7 @@ function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionG
 function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tourism): ?string {
     $partners = ['Mon'=>'Thu', 'Tue'=>'Fri', 'Wed'=>'Sat', 'Thu'=>'Mon', 'Fri'=>'Tue', 'Sat'=>'Wed'];
     $groups = [];
+    $singleHours = [];
     foreach ($rows as $r) {
         $key = $r[0] . '|' . strtoupper($r[5]) . '|' . strtoupper($r[3]);
         $subject = $subjects[$key] ?? null;
@@ -411,9 +412,15 @@ function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tour
         }
         $isLab = $lab && isset($rooms[$r[1]]) && scheduleRoomIsLab($rooms[$r[1]], $subject['program'], $tourism, $subject);
         $total = $isLab ? $lab : $lec;
-        $shortPair = $total === 60 && (preg_match('/^STIC[ -]?100[2457]$/i', trim($r[3]))
-            || preg_match('/^Euthenics\b/i', $subject['subject_name'] ?? ''));
-        if (!$shortPair && ($total < 120 || $total > 480)) continue;
+        if ($total === 60) {
+            $component = $key . '|' . (int)$isLab;
+            if (isset($singleHours[$component]) || strtotime($r[8]) - strtotime($r[7]) !== 3600) {
+                return "{$r[5]} {$r[3]} needs one 60-minute meeting for its one-hour component.";
+            }
+            $singleHours[$component] = true;
+            continue;
+        }
+        if ($total < 120 || $total > 480) continue;
         $seconds = strtotime($r[8]) - strtotime($r[7]);
         if ($total % 60 !== 0 || $seconds * 2 !== $total * 60) {
             return "{$r[5]} {$r[3]} needs two equal meetings covering the required weekly hours.";
@@ -455,6 +462,17 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $oldRows = array_map('timetableCheckRow', $existing);
     $sig = fn($r) => json_encode([$r[2], $r[1], strtoupper($r[5]), $r[6], $r[7], $r[8], strtoupper($r[3])], JSON_THROW_ON_ERROR);
     if ($generated) {
+        if ($oldRows && termSchoolLevel($db, $termId) === 'shs') {
+            $available = array_count_values(array_map($sig, $rows));
+            foreach ($oldRows as $row) {
+                $key = $sig($row);
+                if (empty($available[$key])) {
+                    $db->rollBack();
+                    jsonResponse(['success' => false, 'error' => "Generation must retain existing SHS meetings. Review {$row[5]} {$row[3]} on {$row[6]}."], 409);
+                }
+                $available[$key]--;
+            }
+        }
         $retained = [];
         $locked = [];
         foreach ($oldRows as $i => $row) {

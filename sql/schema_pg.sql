@@ -205,6 +205,13 @@ CREATE TABLE IF NOT EXISTS faculty_certificates (
     PRIMARY KEY (user_id, cert_id)
 );
 
+-- Hot lookup indexes for term lifecycle, room/teacher clash checks, and schedule queries
+CREATE INDEX IF NOT EXISTS idx_schedules_term_id ON schedules (term_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_room_id ON schedules (room_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_faculty_id ON schedules (faculty_id);
+CREATE INDEX IF NOT EXISTS idx_academic_sections_term_id ON academic_sections (term_id);
+CREATE INDEX IF NOT EXISTS idx_term_subjects_term_id ON term_subjects (term_id);
+
 -- Starting data, added once: STI's subject areas and an "FCC - {area}" certificate for each.
 -- An area or certificate deleted later in the app does not come back.
 INSERT INTO departments (department_name)

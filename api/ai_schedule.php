@@ -134,6 +134,11 @@ foreach (SHIFT_WINDOWS as $shift => [$start, $end]) {
     $shiftHours[] = $shift . ' ' . substr($start, 0, 5) . '-' . substr($end, 0, 5);
 }
 
+$avoidSaturday = (bool)preg_match('/\b(no|avoid|without|exclude|skip|ban|never|don\'?t\s+use|not\s+on)\s+sat(urday)?s?\b|\bmon(day)?\s*(to|-|–|thru|through)\s*fri(day)?\b|\bweekdays?\s+only\b|\bno\s+weekends?\b/i', $instructions);
+$allowedDaysText = $avoidSaturday
+    ? 'Mon, Tue, Wed, Thu, Fri (NEVER schedule any class on Saturday)'
+    : 'Mon, Tue, Wed, Thu, Fri, Sat';
+
 $prompt = "Create a weekly class timetable.\n\n"
     . "SECTIONS AND REQUIRED SUBJECTS:\n" . implode("\n", $sectionLines) . "\n\n"
     . "ROOMS:\n" . implode("\n", $roomLines) . "\n\n"
@@ -141,7 +146,7 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "ALREADY BOOKED (day start end room teacher), never overlap these:\n" . ($bookedLines ? implode("\n", $bookedLines) : 'none') . "\n\n"
     . "RULES:\n"
     . "- Give every subject of every section its full weekly lecture and lab hours, in meetings of 1 to 4 hours on different days.\n"
-    . "- Use only days Mon, Tue, Wed, Thu, Fri, Sat and times from 06:30 to 19:00 in 24-hour HH:MM format.\n"
+    . "- Use only days {$allowedDaysText} and times from 06:30 to 19:00 in 24-hour HH:MM format.\n"
     . "- A room, teacher or section can never be in two classes at overlapping times.\n"
     . "- A teacher may only be given subjects listed for them, and must stay within their maximum units. A subject's meetings carry its units in proportion to their hours.\n"
     . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"

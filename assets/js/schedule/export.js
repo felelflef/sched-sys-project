@@ -365,7 +365,17 @@ async function exportAllSectionsBatchPDF(mode = 'section') {
   try {
     gridMode = mode;
     const pdf = newTimetablePdf();
-    selections.sort((a,b) => a.localeCompare(b)).forEach((value, i) => {
+    if (mode === 'teacher') {
+      const termClasses = activeTermClasses();
+      const loadMap = new Map();
+      for (const c of termClasses) loadMap.set(c.instructor, (loadMap.get(c.instructor) || 0) + classUnits(c));
+      const otherLoads = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
+      const totalOf = name => (loadMap.get(name) || 0) + (otherLoads.get(name) || 0);
+      selections.sort((a, b) => totalOf(b) - totalOf(a) || a.localeCompare(b));
+    } else {
+      selections.sort((a, b) => a.localeCompare(b));
+    }
+    selections.forEach((value, i) => {
       if (mode === 'section') currentSelectedSection = value;
       else gridSelection[mode] = value;
       renderGrid();

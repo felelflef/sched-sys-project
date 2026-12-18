@@ -54,7 +54,7 @@ function renderUserTable() {
       } else if (isAdmin) {
         actionCellHtml = `
           <div style="display:inline-flex; gap:4px; align-items:center;">
-            ${matchingFac ? '' : `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>`}
+            <button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>
             <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
             <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
           </div>
@@ -436,6 +436,12 @@ window.openEditUserModal = function(email) {
   const nameInput = document.getElementById('editUserNameInput');
   if (nameInput) nameInput.value = user.name;
 
+  const roleGroup = document.getElementById('editUserRoleGroup');
+  const roleSelect = document.getElementById('editUserRoleSelect');
+  const canChangeRole = user.role !== 'admin' && user.email.toLowerCase() !== 'admin@sti.edu';
+  if (roleGroup) roleGroup.style.display = canChangeRole ? '' : 'none';
+  if (roleSelect && canChangeRole) roleSelect.value = user.role === 'program-head' ? 'program-head' : 'faculty';
+
   const modal = document.getElementById('editUserModal');
   if (modal) modal.style.display = 'flex';
 };
@@ -447,7 +453,8 @@ window.closeEditUserModal = function() {
 
 function saveUserName(email, name, extra = {}) {
   const nameParts = name.split(' ');
-  fetch('api/users.php', {
+  if (IS_STANDALONE) return Promise.resolve({ ok: true });
+  return fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -457,7 +464,7 @@ function saveUserName(email, name, extra = {}) {
       last_name: nameParts.slice(1).join(' ') || nameParts[0],
       ...extra
     })
-  }).catch(() => {});
+  }).catch(() => null);
 }
 
 function syncRenamedUser(email, oldName, newName) {
@@ -487,7 +494,7 @@ function syncRenamedUser(email, oldName, newName) {
   }
 }
 
-window.submitEditUser = function() {
+window.submitEditUser = async function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access Denied: Only system administrators are authorized to edit accounts.');
     return;
@@ -508,8 +515,28 @@ window.submitEditUser = function() {
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
+  const roleSelect = document.getElementById('editUserRoleSelect');
+  const canChangeRole = user.role !== 'admin' && user.email.toLowerCase() !== 'admin@sti.edu';
+  const newRole = canChangeRole && roleSelect ? roleSelect.value : user.role;
+  const extra = canChangeRole && newRole !== user.role ? { role: newRole } : {};
+
+  const res = await saveUserName(email, newName, extra);
+  if (!res || !res.ok) {
+    const body = res ? await res.json().catch(() => null) : null;
+    alert((body && (body.message || body.error)) || 'Could not update the user account. Please try again.');
+    return;
+  }
+
   syncRenamedUser(email, user.name, newName);
-  saveUserName(email, newName);
+  if (canChangeRole && newRole !== user.role) {
+    user.role = newRole;
+    user.roleLabel = ROLE_NAMES[newRole] || newRole;
+    const lower = email.toLowerCase();
+    if (VALID_USERS[lower]) {
+      VALID_USERS[lower].role = newRole;
+      VALID_USERS[lower].roleLabel = user.roleLabel;
+    }
+  }
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeEditUserModal();
@@ -626,7 +653,9 @@ window.submitPasswordModal = async function() {
   }
 };
 
-window.promptDeleteUser = function(email) {
+let userDeleteBusy = false;
+window.promptDeleteUser = async function(email) {
+  if (userDeleteBusy) return;
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators are authorized to remove accounts.');
     return;
@@ -637,69 +666,75 @@ window.promptDeleteUser = function(email) {
   }
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
-
-  const classCount = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name).length;
-  if (!IS_STANDALONE && classCount > 0) {
-    alert(`${user.name} still has ${classCount} scheduled class(es). Reassign them before removing this account: Master Schedule > More > Reassign or Add Faculty > Replace a Teacher.`);
-    return;
+  const userClasses = IS_STANDALONE ? [] : MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name);
+  let ok;
+  if (userClasses.length > 0) {
+    const count = userClasses.length;
+    const termText = typeof classesByTermText === 'function' ? classesByTermText(userClasses) : `${count} scheduled class${count === 1 ? '' : 'es'}`;
+    ok = await askConfirm(`${user.name} (${user.email} · ${user.roleLabel}) still teaches ${termText}.\n\nTake ${count === 1 ? 'that class' : 'those classes'} off the timetable and permanently delete this account?`,
+      { title: 'Account still has scheduled classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} & Delete`, danger: true });
+  } else {
+    ok = await askConfirm(`Permanently remove ${user.name} (${user.email} · ${user.roleLabel})? This cannot be undone.`,
+      { title: 'Delete User Account', confirmLabel: 'Delete Account', danger: true });
   }
+  if (!ok) return;
 
-  document.getElementById('deleteUserTargetEmail').value = user.email;
-  document.getElementById('deleteUserNameDisplay').textContent = user.name;
-  document.getElementById('deleteUserEmailDisplay').textContent = `${user.email} · ${user.roleLabel}`;
-  document.getElementById('deleteUserModal').style.display = 'flex';
-};
+  userDeleteBusy = true;
+  try {
+    if (userClasses.length > 0) {
+      const cleared = await clearScheduledClassesForRemoval(userClasses);
+      if (!cleared) {
+        alert(`Not all of ${user.name}'s classes could be taken off the timetable, so the account was kept. Please try again.`);
+        return;
+      }
+    }
+    if (!IS_STANDALONE) {
+      let res;
+      try {
+        await flushScheduleSave();
+        res = await fetch('api/users.php', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'delete_by_email', email: user.email })
+        });
+      } catch (e) {
+        if (!e || !e.reported) alert("Couldn't reach the server, so this account wasn't deleted. Check your connection and try again.");
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        if (body && (body.message || body.error)) alert(body.message || body.error);
+        await loadServerState();
+        return;
+      }
+    }
 
-window.closeDeleteUserModal = () => closeModal('deleteUserModal');
-
-window.confirmDeleteUser = function() {
-  if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
-    alert('Access denied: Only system administrators are authorized to remove accounts.');
-    closeDeleteUserModal();
-    return;
-  }
-  const email = document.getElementById('deleteUserTargetEmail').value;
-  if (!email) return;
-
-  const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
-  const userName = user ? user.name : null;
-
-  fetch('api/users.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'delete_by_email',
-      email: email
-    })
-  })
-  .catch(() => {});
-
-  USERS = USERS.filter(u => u.email.toLowerCase() !== email.toLowerCase());
-  delete VALID_USERS[email.toLowerCase()];
-
-  if (userName) {
-    FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== email.toLowerCase());
-    if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
-      MASTER_SCHEDULE_DATA.forEach(c => {
-        if (c.instructor === userName) c.instructor = 'TBA';
+    const userName = user.name;
+    const emailLower = user.email.toLowerCase();
+    USERS = USERS.filter(u => u.email.toLowerCase() !== emailLower);
+    delete VALID_USERS[emailLower];
+    if (userName) {
+      FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== emailLower);
+      if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
+        MASTER_SCHEDULE_DATA.forEach(c => { if (c.instructor === userName) c.instructor = 'TBA'; });
+      }
+    }
+    if (typeof ACADEMIC_SECTIONS !== 'undefined' && Array.isArray(ACADEMIC_SECTIONS)) {
+      ACADEMIC_SECTIONS.forEach(sec => {
+        if (sec.adviser && sec.adviser.toLowerCase() === emailLower) sec.adviser = '';
+        if (sec.subjectTeachers && typeof sec.subjectTeachers === 'object') {
+          Object.keys(sec.subjectTeachers).forEach(code => {
+            if (String(sec.subjectTeachers[code] || '').toLowerCase() === emailLower) delete sec.subjectTeachers[code];
+          });
+        }
       });
     }
+    if (typeof saveStateToStorage === 'function') saveStateToStorage();
+    renderUserTable();
+    renderFacultyCards();
+    renderGrid();
+    alert(`Account for ${user.name} deleted.`);
+  } finally {
+    userDeleteBusy = false;
   }
-  if (typeof ACADEMIC_SECTIONS !== 'undefined' && Array.isArray(ACADEMIC_SECTIONS)) {
-    const emailLower = email.toLowerCase();
-    ACADEMIC_SECTIONS.forEach(sec => {
-      if (sec.adviser && sec.adviser.toLowerCase() === emailLower) sec.adviser = '';
-      if (sec.subjectTeachers && typeof sec.subjectTeachers === 'object') {
-        Object.keys(sec.subjectTeachers).forEach(code => {
-          if (String(sec.subjectTeachers[code] || '').toLowerCase() === emailLower) delete sec.subjectTeachers[code];
-        });
-      }
-    });
-  }
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
-
-  closeDeleteUserModal();
-  renderUserTable();
-  renderFacultyCards();
-  renderGrid();
 };

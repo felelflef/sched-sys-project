@@ -19,11 +19,19 @@ function viewerOptions(activeTerm, termClasses) {
   }
 
   const names = new Set(FACULTY.map(f => f.name));
-  termClasses.forEach(c => { if (c.instructor) names.add(c.instructor); });
+  const loadMap = new Map();
+  termClasses.forEach(c => {
+    if (!c.instructor) return;
+    names.add(c.instructor);
+    loadMap.set(c.instructor, (loadMap.get(c.instructor) || 0) + classUnits(c));
+  });
+  const otherLoads = activeTerm ? peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits) : new Map();
   return [...names].map(name => {
-    const fac = FACULTY.find(f => f.name === name);
-    return { value: name, label: fac && fac.dept ? `${name} (${fac.dept})` : name };
-  }).sort(byLabel);
+    const fac = facultyByName(name);
+    const units = (loadMap.get(name) || 0) + (otherLoads.get(name) || 0);
+    const meta = fac && fac.dept ? `${fac.dept} · ${formatUnits(units)} units` : `${formatUnits(units)} units`;
+    return { value: name, label: `${name} (${meta})`, units };
+  }).sort((a, b) => b.units - a.units || a.value.localeCompare(b.value));
 }
 
 function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
