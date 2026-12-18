@@ -9,7 +9,7 @@
       <div class="grid-2col-tight">
         <div>
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Section Code</label>
-          <input type="text" id="secCodeInput" placeholder="e.g. IT703M" style="width:100%;" />
+          <input type="text" id="secCodeInput" placeholder="e.g. IT701M" style="width:100%;" />
         </div>
         <div>
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Section Name</label>
@@ -19,13 +19,13 @@
       <div class="grid-2col-tight">
         <div>
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Program</label>
-          <select id="secProgramInput" onchange="refreshYearsForProgram('secProgramInput', 'secYearInput'); renderSectionSubjectsPreview()" style="width:100%;">
+          <select id="secProgramInput" onchange="refreshYearsForProgram('secProgramInput', 'secYearInput'); suggestSectionCode(); renderSectionSubjectsPreview()" style="width:100%;">
             <!-- @include shared/program_options.html -->
           </select>
         </div>
         <div>
           <label class="form-label" style="font-weight:700; font-size:0.857rem;">Year Level</label>
-          <select id="secYearInput" style="width:100%;" onchange="renderSectionSubjectsPreview()">
+          <select id="secYearInput" style="width:100%;" onchange="suggestSectionCode(); renderSectionSubjectsPreview()">
             <!-- @include shared/year_options.html -->
           </select>
         </div>
@@ -36,7 +36,7 @@
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Class Shift</label>
-        <select id="secShiftInput" style="width:100%;">
+        <select id="secShiftInput" style="width:100%;" onchange="suggestSectionCode()">
           <option value="AM">AM Shift (6:30 AM – 4:00 PM)</option>
           <option value="MIDSHIFT">Mid Shift (9:00 AM – 7:00 PM)</option>
           <option value="PM">PM Shift (10:00 AM – 7:00 PM)</option>

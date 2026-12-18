@@ -11,6 +11,14 @@ const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
 const ROOM_WEEK_TARGET_HOURS = [48, 60];
+const COMPLAB_WEEK_MAX_HOURS = 72;
+
+function roomWeekMaxHours(roomOrCode) {
+  const room = typeof roomOrCode === 'string'
+    ? ROOMS.find(r => r.code === roomOrCode)
+    : roomOrCode;
+  return room?.type === 'CompLab' ? COMPLAB_WEEK_MAX_HOURS : ROOM_WEEK_TARGET_HOURS[1];
+}
 
 function subjectWeeklyMinutes(subj) {
   const minutes = subjectPartMinutes(subj);
