@@ -212,7 +212,9 @@ function defaultSubjectHours(lecUnits, labUnits, level) {
 function syncCurriculumUnitHours() {
   const lecUnits = Math.max(parseInt(document.getElementById('curricSubjLecUnits').value, 10) || 0, 0);
   const labUnits = Math.max(parseInt(document.getElementById('curricSubjLabUnits').value, 10) || 0, 0);
-  const hours = defaultSubjectHours(lecUnits, labUnits, curricFormLevel());
+  const kitchen = document.getElementById('curricSubjProgram').value === 'HRS' &&
+    lecUnits === 2 && [3, 5].includes(labUnits);
+  const hours = kitchen ? { lec: 2, lab: labUnits } : defaultSubjectHours(lecUnits, labUnits, curricFormLevel());
   document.getElementById('curricSubjUnits').value = lecUnits + labUnits;
   document.getElementById('curricSubjLecHrs').value = hours.lec;
   document.getElementById('curricSubjLabHrs').value = hours.lab;
@@ -291,13 +293,17 @@ function fillCurriculumFromCatalog(code) {
   const units = subj.units || (previous && previous.units) || 3;
   document.getElementById('curricSubjCode').value = subj.code;
   document.getElementById('curricSubjName').value = subj.title || subj.code;
-  if (previous && Number(previous.units) === Number(units)) {
+  const profile = curricFormLevel() !== 'shs' && collegeProfile({ ...subj,
+    program: document.getElementById('curricSubjProgram').value, labHours: previous?.labHours });
+  if (profile) {
+    setCurriculumUnitFields(profile.lecHours, profile.labUnits, profile.lecHours, profile.labHours);
+  } else if (previous && Number(previous.units) === Number(units)) {
     setCurriculumUnitFields(subjectLecUnits(previous), subjectLabUnits(previous), previous.lecHours || 0, previous.labHours || 0);
   } else {
     const hours = defaultSubjectHours(units, 0, curricFormLevel());
     setCurriculumUnitFields(units, 0, hours.lec, hours.lab);
   }
-  document.getElementById('curricSubjType').value = previous ? (previous.type || 'lecture') : 'lecture';
+  document.getElementById('curricSubjType').value = profile ? (profile.labHours ? 'lab' : 'lecture') : previous ? (previous.type || 'lecture') : 'lecture';
   fillCurriculumAreaSelect(subj.code);
   curriculumAutoFilledCode = subj.code;
   updateCurriculumUnitsHint();
@@ -349,9 +355,9 @@ async function submitAddSubjectModal() {
   }
 
   const curricProblem = INPUT_RULES.code('Subject code', code) || INPUT_RULES.text('Subject name', name)
-    || INPUT_RULES.int('Lecture units', document.getElementById('curricSubjLecUnits').value, 0, 6)
-    || INPUT_RULES.int('Lab units', document.getElementById('curricSubjLabUnits').value, 0, 6)
-    || (units < 1 || units > 6 ? 'Lecture units and lab units must add up to 1 to 6 units.' : null)
+    || INPUT_RULES.int('Lecture units', document.getElementById('curricSubjLecUnits').value, 0, 7)
+    || INPUT_RULES.int('Lab units', document.getElementById('curricSubjLabUnits').value, 0, 7)
+    || (units < 1 || units > 7 ? 'Lecture units and lab units must add up to 1 to 7 units.' : null)
     || INPUT_RULES.hours('Lecture hours', document.getElementById('curricSubjLecHrs').value)
     || INPUT_RULES.hours('Lab hours', document.getElementById('curricSubjLabHrs').value)
     || (labUnits > 0 && labHrs === 0 ? 'This subject has lab units, so give it some lab hours a week.' : null)

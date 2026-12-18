@@ -34,7 +34,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
-  const addedUnits = meetings.reduce((sum, m) => sum + subjectLoadUnits(subj, activeTerm.id) * m / (subjectWeeklyMinutes(subj) || m), 0);
+  const addedUnits = meetings.reduce((sum, m) => sum + componentLoadUnits(subj, activeTerm.id, part, m), 0);
   const teachers = FACULTY.filter(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level))
     .filter(f => (!onlyTeacher || f.name === onlyTeacher) && !excludeTeachers.includes(f.name))
     .filter(f => facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id) + addedUnits <= facultyMaxUnits(f) + 0.001)
@@ -140,7 +140,7 @@ window.addRecommendedClasses = function(index) {
   for (const [i, minutes] of o.meetings.entries()) {
     const cls = {
       id: `SCH-MANUAL-${Date.now()}-${i}`, termId: activeTerm.id, section: o.sec.code, program: o.sec.program, year: String(o.sec.year),
-      subjectCode: o.subj.code, subjectTitle: o.subj.name, type: o.subj.type, units: o.subj.units, room: o.room, instructor: o.teacher,
+      subjectCode: o.subj.code, subjectTitle: o.subj.name, type: o.subj.type, units: componentLoadUnits(o.subj, activeTerm.id, classPart({room:o.room}, o.subj, o.sec.program), minutes), room: o.room, instructor: o.teacher,
       day: o.days[i], startTime: minutesToTime(o.start), endTime: minutesToTime(o.start + minutes)
     };
     const problem = placementProblem(cls) || checkGlobalClassConflict(cls) || facultyAvailabilityProblem(cls.instructor, cls.day, cls.startTime, cls.endTime);

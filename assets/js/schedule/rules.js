@@ -11,13 +11,8 @@ const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
 const ROOM_WEEK_TARGET_HOURS = [48, 60];
-const COMPLAB_WEEK_MAX_HOURS = 72;
-
-function roomWeekMaxHours(roomOrCode) {
-  const room = typeof roomOrCode === 'string'
-    ? ROOMS.find(r => r.code === roomOrCode)
-    : roomOrCode;
-  return room?.type === 'CompLab' ? COMPLAB_WEEK_MAX_HOURS : ROOM_WEEK_TARGET_HOURS[1];
+function roomWeekMaxHours() {
+  return ROOM_WEEK_TARGET_HOURS[1];
 }
 
 function subjectWeeklyMinutes(subj) {
@@ -46,10 +41,16 @@ function splitIntoMeetings(totalMinutes) {
 const COLLEGE_DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
 
 // A locked half of a pair fixes the other day and time.
-function collegeMeetingRule(subj, part, kept) {
+function collegeMeetingRule(subj, part, kept, final = false) {
   const { lec, lab } = subjectPartMinutes(subj);
+  const expected = collegeProfile(subj);
+  if (expected && (expected.units !== Number(subj.units) || expected.lecHours * 60 !== lec ||
+      expected.labHours * 60 !== lab || (lec && lab && expected.labUnits !== subjectLabUnits(subj)))) {
+    return { problem: 'Review curriculum. Expected ' + expected.units + ' units, ' + expected.lecHours +
+      ' lecture hours and ' + expected.labHours + ' lab hours (' + expected.labUnits + ' lab units).' };
+  }
   const area = subjectArea(subj.code).trim();
-  const ge = /^(ge|general education)$/i.test(area) || /^GE[ -]?\d/i.test(subj.code);
+  const ge = /^(ge|general education)$/i.test(area) || /^GE(?:DC)?[ -]?\d/i.test(subj.code);
   const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0
     && !/^STIC[ -]?100[34]$/i.test(subj.code.trim());
   if (ge && (lec !== 180 || lab !== 0)) {
@@ -59,18 +60,35 @@ function collegeMeetingRule(subj, part, kept) {
     return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
   }
   const minutes = part === 'lec' ? lec : lab;
-  const shortPair = minutes === 60 && /^STIC[ -]?100[45]$/i.test(subj.code.trim());
+  const shortPair = minutes === 60 && (/^STIC[ -]?100[2457]$/i.test(subj.code.trim()) || /^Euthenics\b/i.test(subj.name || ''));
   const lengths = shortPair ? [30, 30] : splitIntoPairMeetings(minutes);
+  if (lengths.length === 2 && lengths[0] !== lengths[1]) {
+    return { problem: 'Review curriculum hours. Paired meetings need equal durations on the 30-minute grid.' };
+  }
+  if (lengths.some(m => {
+    const halfUnits = componentLoadUnits(subj, subj.termId, part, m) * 2;
+    return Math.abs(halfUnits - Math.round(halfUnits)) > 0.001;
+  })) return { problem: 'Review lecture and laboratory credits. Each meeting must carry a multiple of 0.5 units.' };
   if (shortPair && !kept.length) return { lengths };
   if (!kept.length || lengths.length !== 2) return null;
   const [fixed] = kept;
   const days = COLLEGE_DAY_PAIRS.find(pair => pair.includes(fixed.day));
+  if (kept.length === 2 || final) {
+    const other = kept[1];
+    if (kept.length !== 2 || !days || !days.includes(other.day) || fixed.day === other.day ||
+        !fixed.instructor || fixed.instructor !== other.instructor ||
+        timeToMinutes(fixed.startTime) !== timeToMinutes(other.startTime) ||
+        classMinutes(fixed) !== lengths[0] || classMinutes(other) !== lengths[1]) {
+      return { problem: 'Use two matching meetings on Mon/Thu, Tue/Fri or Wed/Sat with the same instructor, start time and duration. Review locked meetings.' };
+    }
+    return null;
+  }
   const index = lengths.indexOf(classMinutes(fixed));
   if (!days || index < 0 || kept.length !== 1) {
     return { problem: 'Review the locked meeting. Its duration does not fit the required pair.' };
   }
   return { days: [days.filter(day => day !== fixed.day)], lengths: [lengths[1 - index]],
-    start: timeToMinutes(fixed.startTime) };
+    start: timeToMinutes(fixed.startTime), instructor: fixed.instructor, room: fixed.room };
 }
 
 function splitIntoPairMeetings(totalMinutes) {
@@ -110,13 +128,38 @@ function concurrentClasses(termId) {
   const ids = concurrentTermIds(termId);
   return MASTER_SCHEDULE_DATA.filter(c => c.termId && ids.includes(c.termId));
 }
+// Two shorter terms may each overlap the selected term without overlapping each other.
+// Count the busiest concurrent week, not the sum of separate semesters.
+function peakConcurrentUsage(classes, field, amount) {
+  const terms = new Map(SCHOOL_TERMS.map(t => [t.id, t]));
+  const events = new Map();
+  for (const c of classes) {
+    const term = terms.get(c.termId);
+    if (!term) continue;
+    if (!events.has(c[field])) events.set(c[field], []);
+    const value = amount(c);
+    events.get(c[field]).push([term.startDate, value], [term.endDate, -value]);
+  }
+  const peak = new Map();
+  for (const [resource, changes] of events) {
+    // Start events precede end events on the same date (inclusive term dates).
+    changes.sort(([a, x], [b, y]) => a.localeCompare(b) || y - x);
+    let total = 0, highest = 0;
+    for (const [, delta] of changes) {
+      total += delta;
+      highest = Math.max(highest, total);
+    }
+    peak.set(resource, highest);
+  }
+  return peak;
+}
+
+function concurrentRoomMinutes(classes) {
+  return peakConcurrentUsage(classes, 'room', classMinutes);
+}
 function concurrentLoadUnits(name, termId) {
-  const busiest = {};
-  concurrentTermIds(termId).forEach(id => {
-    const level = termSchoolLevel(id);
-    busiest[level] = Math.max(busiest[level] || 0, facultyLoadUnits(name, MASTER_SCHEDULE_DATA.filter(c => c.termId === id)));
-  });
-  return Object.values(busiest).reduce((sum, units) => sum + units, 0);
+  const rows = concurrentClasses(termId).filter(c => c.instructor === name);
+  return peakConcurrentUsage(rows, 'instructor', classUnits).get(name) || 0;
 }
 function termWithLevel(termId) {
   return `${termLabelFor(termId)} (${LEVEL_NAMES[termSchoolLevel(termId)]})`;
@@ -159,11 +202,18 @@ function classSectionAndSubject(c) {
   return { termId, sec, subj: sec && curriculumSubjectFor(sec, c.subjectCode, termId) };
 }
 
+function componentLoadUnits(subj, termId, part, minutes) {
+  if (termSchoolLevel(termId) === 'shs') return minutes / 60;
+  const times = subjectPartMinutes(subj);
+  const total = Number(subj.units) || 0;
+  const lab = !times.lab ? 0 : !times.lec ? total : subjectLabUnits(subj);
+  const credit = part === 'lab' ? lab : total - lab;
+  return times[part] ? credit * minutes / times[part] : 0;
+}
 function classUnits(c) {
-  const { termId, subj } = classSectionAndSubject(c);
+  const { termId, sec, subj } = classSectionAndSubject(c);
   if (!subj) return classMinutes(c) / 60;
-  const total = subjectWeeklyMinutes(subj);
-  return total > 0 ? subjectLoadUnits(subj, termId) * classMinutes(c) / total : 0;
+  return componentLoadUnits(subj, termId, classPart(c, subj, sec.program), classMinutes(c));
 }
 
 function facultyLoadUnits(name, classes = activeTermClasses()) {
@@ -386,6 +436,9 @@ function placementProblem(cls, ignoreId = null) {
     .filter(c => c.id !== ignoreId && c.section === sec.code && (c.termId || termId) === termId
       && (c.subjectCode || '').toUpperCase() === subj.code.toUpperCase() && classPart(c, subj, sec.program) === part)
     .reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0) + (end - start);
+  const credit = componentLoadUnits(subj, termId, part, end - start);
+  if (Math.abs(credit * 2 - Math.round(credit * 2)) > 0.001)
+    return 'Choose a meeting duration worth a multiple of 0.5 teaching units.';
   const partRequired = subjectPartMinutes(subj)[part];
   if (partMinutes > partRequired) {
     const partName = part === 'lab' ? 'lab' : (subjectPartMinutes(subj).lab > 0 ? 'lecture' : 'weekly');
@@ -393,6 +446,13 @@ function placementProblem(cls, ignoreId = null) {
   }
   const fac = FACULTY.find(f => f.name === cls.instructor);
   if (fac) {
+    if (fac.status === 'Full-time') {
+      const all = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId && c.id !== ignoreId)
+        .concat(concurrentClasses(termId)).filter(c => c.instructor === fac.name);
+      const codes = new Set(all.map(c => c.subjectCode.trim().toUpperCase()));
+      codes.add(cls.subjectCode.trim().toUpperCase());
+      if (codes.size > 4) return 'PTFL teachers may handle at most four different courses.';
+    }
     const otherUnits = concurrentLoadUnits(fac.name, termId);
     const termClasses = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId);
     const currentUnits = facultyLoadUnits(fac.name, termClasses);

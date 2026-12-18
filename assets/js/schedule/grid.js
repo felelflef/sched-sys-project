@@ -87,7 +87,7 @@ function renderRoomOrTeacherGrid(tbody) {
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   }
   tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule());
-  renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours');
+  renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours', gridMode === 'room');
 }
 function setSheetStat(index, label, value) {
   const labels = ['sheetStatLabel1', 'sheetStatLabel2', 'sheetStatLabel3'];
@@ -299,7 +299,12 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
   return rowsHtml;
 }
 
-function renderTimetableHours(filteredClasses, dayIdPrefix, totalId) {
+function roomUsageSuffix(minutes, weekly = false) {
+  const hours = weekly ? ROOM_WEEKLY_HOURS : ROOM_DAY_HOURS;
+  return ' (' + Math.round(minutes / (60 * hours) * 100) + '%)';
+}
+
+function renderTimetableHours(filteredClasses, dayIdPrefix, totalId, room = false) {
   let weeklyTotalMins = 0;
   DAYS.forEach(day => {
     const dayClasses = filteredClasses.filter(c => c.day === day);
@@ -307,13 +312,13 @@ function renderTimetableHours(filteredClasses, dayIdPrefix, totalId) {
     weeklyTotalMins += dayMins;
     const hrsEl = document.getElementById(`${dayIdPrefix}${day}`);
     if (hrsEl) {
-      hrsEl.textContent = `${(dayMins / 60).toFixed(1)} hrs`;
+      hrsEl.textContent = `${(dayMins / 60).toFixed(1)} hrs` + (room ? roomUsageSuffix(dayMins) : '');
     }
   });
 
   const totalEl = document.getElementById(totalId);
   if (totalEl) {
-    totalEl.textContent = `${(weeklyTotalMins / 60).toFixed(1)} hrs / week`;
+    totalEl.textContent = `${(weeklyTotalMins / 60).toFixed(1)} hrs / week` + (room ? roomUsageSuffix(weeklyTotalMins, true) : '');
   }
 }
 

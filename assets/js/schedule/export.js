@@ -253,7 +253,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
   DAYS.forEach((day, i) => {
     const minutes = classes.filter(c => c.day === day).reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0);
     weekMinutes += minutes;
-    pdf.text(`${(minutes / 60).toFixed(1)} hrs`, margin + timeW + colW * i + colW / 2, gridBottom + 4.7, { align: 'center' });
+    pdf.text(`${(minutes / 60).toFixed(1)} hrs` + (mode === 'room' ? roomUsageSuffix(minutes) : ''), margin + timeW + colW * i + colW / 2, gridBottom + 4.7, { align: 'center' });
   });
   pdf.setDrawColor(148, 163, 184);
   pdf.setLineWidth(0.5);
@@ -261,7 +261,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage) {
 
   const legendY = gridBottom + footH + 6;
   pdf.setFontSize(9);
-  pdf.text(`Weekly Schedule Total: ${(weekMinutes / 60).toFixed(1)} hrs / week`, pageW - margin, legendY, { align: 'right' });
+  pdf.text(`Weekly Schedule Total: ${(weekMinutes / 60).toFixed(1)} hrs / week` + (mode === 'room' ? roomUsageSuffix(weekMinutes, true) : ''), pageW - margin, legendY, { align: 'right' });
   let legendX = margin;
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.5);
@@ -341,7 +341,7 @@ async function exportTimetablePNG() {
   }
 }
 
-async function exportAllSectionsBatchPDF() {
+async function exportAllSectionsBatchPDF(mode = 'section') {
   closeExportMenu();
   if (!pdfToolsReady()) {
     alert(PDF_TOOLS_MISSING);
@@ -350,32 +350,35 @@ async function exportAllSectionsBatchPDF() {
   if (pdfExportBusy) return;
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).sort((a, b) => a.code.localeCompare(b.code));
-  if (sections.length === 0) {
-    alert(`No sections found for ${activeTerm.termName} (${activeSy.yearCode}) to export.`);
+  const label = { section: 'Sections', room: 'Rooms', teacher: 'Instructors' }[mode];
+  const selections = mode === 'room' ? ROOMS.map(r => r.code)
+    : mode === 'teacher' ? FACULTY.map(f => f.name)
+    : ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => s.code);
+  if (!selections.length) {
+    alert('No ' + label.toLowerCase() + ' to export.');
     return;
   }
-
   const card = document.getElementById('sectionTimetableCard');
-  const previousMode = gridMode;
-  const previousSection = currentSelectedSection;
+  const previousMode = gridMode, previousSection = currentSelectedSection;
+  const previousSelection = { ...gridSelection };
   pdfExportBusy = true;
-  alert(`Preparing a PDF of ${sections.length} section timetables. It downloads when ready.`);
   try {
-    gridMode = 'section';
+    gridMode = mode;
     const pdf = newTimetablePdf();
-    for (let i = 0; i < sections.length; i++) {
-      currentSelectedSection = sections[i].code;
+    selections.sort((a,b) => a.localeCompare(b)).forEach((value, i) => {
+      if (mode === 'section') currentSelectedSection = value;
+      else gridSelection[mode] = value;
       renderGrid();
-      drawTimetablePage(pdf, card, gridModeClasses(), 'section', i === 0);
-    }
-    pdf.save(exportFileName('All Section Timetables', 'pdf'));
+      drawTimetablePage(pdf, card, gridModeClasses(), mode, i === 0);
+    });
+    pdf.save(exportFileName('All ' + label + ' Timetables', 'pdf'));
   } catch (e) {
     alert('Could not create the PDF. Please try again.');
   } finally {
     gridMode = previousMode;
     currentSelectedSection = previousSection;
-    renderGrid();
+    Object.assign(gridSelection, previousSelection);
     pdfExportBusy = false;
+    renderGrid();
   }
 }

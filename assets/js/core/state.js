@@ -188,7 +188,11 @@ function setDefaultLoadUnits(loads) {
 function defaultLoadUnits(status) {
   return DEFAULT_LOAD_UNITS[status === 'Part-time' ? 'Part-time' : 'Full-time'];
 }
-function facultyMinUnits(fac) {
+function facultyMinUnits(fac, level = activeSchoolLevel()) {
+  if (fac?.status === 'Full-time') {
+    const teaching = facultyTeachingLevel(fac);
+    return teaching === 'shs' || (teaching === 'mixed' && level === 'shs') ? 30 : 24;
+  }
   const saved = fac ? fac.minLoad : null;
   return saved === null || saved === undefined || saved === '' || !Number.isFinite(Number(saved)) ? defaultLoadUnits(fac?.status).min : Number(saved);
 }
@@ -209,6 +213,28 @@ function subjectLabUnits(subj) {
 function subjectLecUnits(subj) {
   return Math.max((Number(subj?.units) || 0) - subjectLabUnits(subj), 0);
 }
+// Academic credit and contact time are separate. Never round a load to hide bad input.
+function collegeProfile(s) {
+  const u = Number(s.units), code = String(s.code || '').trim(), title = s.name || s.title || '';
+  const area = (s.area || subjectArea(code) || '').trim();
+  const profile = (lecHours, labHours, labUnits = labHours) =>
+    ({ units: lecHours + labUnits, lecHours, labHours, labUnits });
+  if (/^STIC\s*100[27]$/i.test(code) || /^Euthenics\s*(1|2|I|II)$/i.test(title.trim())) return profile(1, 0);
+  if (s.program === 'BSTM' && (/^STIC\s*1003$/i.test(code) || /computer productivity tools?/i.test(title)))
+    return profile(0, 3, 1);
+  if (/^(GE|General Education)$/i.test(area) || /^GE(?:DC)?[ -]?\d/i.test(code)) return profile(3, 0);
+  if (/^IT\s*\/\s*Computing$/i.test(area) || ['BSIT','BSCS'].includes(s.program)) {
+    if ((s.labHours > 0 || s.labUnits > 0 || s.type === 'lab') && !/^STIC[ -]?100[34]$/i.test(code))
+      return profile(2, 3, 1);
+    return null;
+  }
+  if (s.program === 'HRS' && !/^STIC/i.test(code)) {
+    if (u === 5 || u === 7) return profile(2, u - 2);
+    if (u === 3) return profile(3, 0);
+  }
+  return null;
+}
+
 function subjectPartMinutes(subj) {
   const lec = Number(subj?.lecHours) || 0;
   const lab = Number(subj?.labHours) || 0;
@@ -226,6 +252,7 @@ function isTourismLab(room) {
 
 // The catalog area overrides program defaults for computing lab hours only.
 function labKindFor(program, subject) {
+  if (program === 'BSTM' && (/^STIC\s*1003$/i.test(subject?.code) || /computer productivity tools?/i.test(subject?.name))) return 'CompLab';
   if (subject && /^it\s*\/\s*computing$/i.test((subjectArea(subject.code) || '').trim())) return 'CompLab';
   if (KITCHEN_PROGRAMS.includes(program)) return 'Kitchen';
   if (TOURISM_LAB_PROGRAMS.includes(program)) return 'Tourism';

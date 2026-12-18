@@ -29,8 +29,7 @@ function mapServerClass(row, sections, subjects, indexes = null) {
       || subjects.find(s => String(s.code).toUpperCase() === codeKey && (!termId || s.termId === termId) && (!section || s.program === section.program))
       || subjects.find(s => String(s.code).toUpperCase() === codeKey);
   }
-  const units = subject ? subject.units : 3;
-  const weeklyHours = subject ? (subjectPartMinutes(subject).lec + subjectPartMinutes(subject).lab) / 60 : 0;
+  const part = subject && classPart({ room: row.room_name_number }, subject, section?.program || subject.program);
   const classHours = (timeToMinutes(String(row.end_time).slice(0, 5)) - timeToMinutes(String(row.start_time).slice(0, 5))) / 60;
 
   return {
@@ -42,7 +41,7 @@ function mapServerClass(row, sections, subjects, indexes = null) {
     subjectCode: row.subject_code,
     subjectTitle: subject ? subject.name : row.subject_code,
     type: subject ? subject.type : 'lecture',
-    units: weeklyHours > 0 ? Math.round((units * classHours / weeklyHours) * 100) / 100 : (units >= 3 ? 1.5 : units),
+    units: subject ? componentLoadUnits(subject, termId || subject.termId, part, classHours * 60) : classHours,
     room: row.room_name_number,
     instructor: row.faculty_name,
     day: row.day_of_week,

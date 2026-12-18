@@ -312,7 +312,7 @@ if ($action === 'save_term_subject') {
     requireValidText('Subject name', $subject_name);
     requireValidText('Curriculum', $curriculum);
     requireValidProgram($program);
-    $units = requireIntInRange('Units', $input['units'] ?? 3, 1, 6);
+    $units = requireIntInRange('Units', $input['units'] ?? 3, 1, 7);
     $year_level = requireValidYearLevel($input['year_level'] ?? 1);
     $lecture_hours = requireValidHours('Lecture hours', $input['lecture_hours'] ?? 3.0);
     $lab_hours = requireValidHours('Lab hours', $input['lab_hours'] ?? 0.0);
