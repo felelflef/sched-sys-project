@@ -32,7 +32,7 @@ function renderRoomTable() {
   setText('statLectureRooms', countOf('Lecture'));
   setText('statComputerLabs', countOf('CompLab'));
   setText('statTotalCapacity', ROOMS.reduce((sum, r) => sum + r.cap, 0));
-  setText('roomSummaryText', `${countOf('Lecture')} lecture rooms, ${countOf('CompLab')} computer labs and ${countOf('Special')} specialized labs`);
+  setText('roomSummaryText', `${countOf('Lecture')} lecture rooms, ${countOf('CompLab')} computer labs and ${countOf('Special') + countOf('Kitchen') + countOf('Bar')} specialized labs`);
 
   const searchVal = (document.getElementById('roomSearchInput')?.value || '').trim().toLowerCase();
   const sortChoice = document.getElementById('roomSortSelect')?.value || 'az';
@@ -47,7 +47,7 @@ function renderRoomTable() {
     } else if (room.type === 'Kitchen' || room.type === 'Bar' || room.type === 'Special') {
       typeBadge = 'badge-warning';
       if (room.type === 'Kitchen' || room.code.toLowerCase().includes('kitchen')) typeLabel = 'Culinary Lab';
-      else if (room.type === 'Bar') typeLabel = 'Bar Lab';
+      else if (isBarLab(room)) typeLabel = 'Bar & Dining Lab';
       else if (room.code.toLowerCase().includes('tourism')) typeLabel = 'Tourism Lab';
       else typeLabel = 'Special Facility';
     }
@@ -101,8 +101,7 @@ window.submitRoomForm = async function() {
   if (roomSubmitBusy) return;
   if (!requireManageData('save room changes')) { closeRoomModal(); return; }
   const origCode = document.getElementById('roomEditOriginalCode').value;
-  const typedCode = document.getElementById('roomCodeInput').value.trim();
-  const code = typedCode === origCode ? origCode : typedCode.toUpperCase();
+  const code = document.getElementById('roomCodeInput').value.trim();
   const floor = document.getElementById('roomFloorInput').value;
   const type = document.getElementById('roomTypeInput').value;
   const cap = parseInt(document.getElementById('roomCapInput').value, 10);
@@ -150,19 +149,34 @@ window.submitRoomForm = async function() {
             return;
           }
         }
-        if (!IS_STANDALONE && !(await saveRoomToServer('edit', updated))?.ok) return;
+        if (!IS_STANDALONE) {
+          const res = await saveRoomToServer('edit', updated);
+          if (!res) return;
+          if (!res.ok) {
+            const body = await res.json().catch(() => null);
+            if (body && (body.message || body.error)) alert(body.message || body.error);
+            return;
+          }
+        }
         Object.assign(room, updated);
         if (code !== origCode) {
           MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === origCode) c.room = code; });
           ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === origCode) s.homeRoom = code; });
-          if (viewerSelection.room === origCode) viewerSelection.room = code;
+          if (typeof viewerSelection !== 'undefined' && viewerSelection.room === origCode) viewerSelection.room = code;
+          if (typeof gridSelection !== 'undefined' && gridSelection.room === origCode) gridSelection.room = code;
+          if (!IS_STANDALONE && typeof loadServerState === 'function') await loadServerState();
         }
       }
     } else {
       const room = { code, floor, type, cap };
       if (!IS_STANDALONE) {
         const res = await saveRoomToServer('add', room);
-        if (!res?.ok) return;
+        if (!res) return;
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body && (body.message || body.error)) alert(body.message || body.error);
+          return;
+        }
         room.dbId = Number((await res.json()).room_id);
       }
       ROOMS.push(room);
@@ -173,6 +187,8 @@ window.submitRoomForm = async function() {
     renderRoomTable();
     renderScheduleViewer();
     renderGrid();
+    if (typeof renderSectionTable === 'function') renderSectionTable();
+    if (typeof renderScheduleReports === 'function') renderScheduleReports();
   } finally {
     roomSubmitBusy = false;
     if (submitBtn) submitBtn.disabled = false;

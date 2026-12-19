@@ -1,9 +1,44 @@
 function renderCertificatePicker(containerId, selected = []) {
   const box = document.getElementById(containerId);
-  if (!box) return;
-  box.innerHTML = FCC_CERTIFICATES.map(c =>
-    `<label class="availability-option" title="Covers ${escapeHtml(certificateScopeLabel(c))}"><input type="checkbox" data-cert="${containerId}" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''} /> ${escapeHtml(c.name)}</label>`
-  ).join('') || '<span style="font-size:0.857rem; color:var(--text-secondary);">No FCC certificates yet. Add them with the FCC Certificates button.</span>';
+  const dept = document.getElementById('changeFacultyDeptSelect').value;
+  const matches = c => c.areas.includes(dept);
+  const sorted = [...FCC_CERTIFICATES].sort((a,b) => Number(matches(b)) - Number(matches(a)) || a.name.localeCompare(b.name));
+  box.innerHTML = sorted.map(c => {
+    const scope = certificateScopeLabel(c);
+    const search = [c.name,...c.areas,...(c.subjects || [])].join(' ').toLowerCase();
+    return `<label data-search="${escapeHtml(search)}">
+      <input type="checkbox" data-cert="${containerId}" value="${c.id}" ${selected.includes(c.id) ? 'checked' : ''}>
+      <span>${escapeHtml(c.name)} ${matches(c) ? '<b>Department match</b>' : ''}<small>${escapeHtml(scope)}</small></span></label>`;
+  }).join('');
+  box.onchange = renderProfileTags;
+  renderProfileTags();
+  filterProfileCertificates();
+}
+
+function refreshProfileCertificates() {
+  renderCertificatePicker('changeFacultyCertPicker', readCertificatePicker('changeFacultyCertPicker'));
+}
+
+function renderProfileTags() {
+  const tags = document.getElementById('facultyCertTags');
+  tags.replaceChildren();
+  for (const input of document.querySelectorAll('#changeFacultyCertPicker input:checked')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const name = FCC_CERTIFICATES.find(c => c.id === Number(input.value)).name;
+    button.textContent = name + ' ×';
+    button.setAttribute('aria-label', 'Remove ' + name);
+    button.onclick = () => { input.checked = false; renderProfileTags(); };
+    tags.append(button);
+  }
+  if (!tags.childElementCount) tags.textContent = 'Select a certificate to enable automatic assignment.';
+}
+
+function filterProfileCertificates() {
+  const query = document.getElementById('facultyCertSearch').value.trim().toLowerCase();
+  const labels = document.querySelectorAll('#changeFacultyCertPicker label');
+  for (const label of labels) label.hidden = !label.dataset.search.includes(query);
+  document.getElementById('facultyCertEmpty').hidden = [...labels].some(label => !label.hidden);
 }
 
 function readCertificatePicker(containerId) {
@@ -38,7 +73,10 @@ window.renderCertSubjectPicker = function() {
   const chosenMode = document.querySelector('input[name="certScope"]:checked')?.value === 'chosen';
   const wrap = document.getElementById('certSubjectPickerWrap');
   wrap.style.display = chosenMode ? '' : 'none';
-  if (!chosenMode) return;
+  if (!chosenMode) {
+    updateCertSubjectCount();
+    return;
+  }
   const areas = certFormAreas();
   const query = document.getElementById('certSubjectSearch').value.trim().toLowerCase();
   const list = document.getElementById('certSubjectPicker');
@@ -71,8 +109,17 @@ function certChosenInAreas() {
 }
 
 function updateCertSubjectCount() {
+  const areas = certFormAreas();
+  const chosen = document.querySelector('input[name="certScope"]:checked')?.value === 'chosen';
   const count = certChosenInAreas().length;
-  document.getElementById('certSubjectCount').textContent = `${count} subject${count === 1 ? '' : 's'} selected`;
+  const catalogCount = SUBJECTS.filter(s => areas.includes(s.dept)).length;
+  const hidden = [...certChosenSubjects].filter(code => !areas.includes(subjectArea(code)));
+  document.getElementById('certSubjectCount').textContent = count + ' selected';
+  const preview = document.getElementById('certCoveragePreview');
+  preview.textContent = !areas.length ? 'Choose at least one subject area.'
+    : chosen ? count + ' of ' + catalogCount + ' catalog subjects selected.' +
+      (hidden.length ? ' Saving will remove ' + hidden.join(', ') + ' from this certificate.' : '')
+    : 'Covers all ' + catalogCount + ' current subjects and future subjects in these areas.';
 }
 
 function setCertScope(subjects) {
@@ -133,6 +180,8 @@ function refreshAfterCertificateChange() {
   saveStateToStorage();
   resetCertForm();
   renderCertList();
+  if (document.getElementById('changeFacultyDeptModal').style.display === 'flex') refreshProfileCertificates();
+  if (document.getElementById('subjectModal').style.display === 'flex') renderSubjectCertLink();
   renderFacultyCards();
   renderSubjectTable();
   if (typeof renderSubjectOfferingTable === 'function') renderSubjectOfferingTable();
@@ -174,10 +223,27 @@ window.submitCertificate = async function() {
   const cert = { id: id || newId, name, areas, subjects };
   const updated = id ? FCC_CERTIFICATES.map(c => c.id === id ? cert : c) : [...FCC_CERTIFICATES, cert];
   const lost = id ? classesLosingQualification({ certs: updated }) : [];
-  if (!(await askToUnscheduleBroken(lost, `Change ${name}?`, `${name} would no longer cover some subjects its holders teach this term.`))) return;
-  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !lost.includes(c));
+  if (lost.length) return showFacultyConflicts(lost, 'This change would remove FCC coverage.');
+  const previous = FCC_CERTIFICATES.find(c => c.id === id);
+  if (previous) {
+    const removed = SUBJECTS.filter(s => certificateCovers(previous, s.code, s.dept) && !certificateCovers(cert, s.code, s.dept));
+    const expanded = !chosenMode && previous.subjects?.length;
+    const added = SUBJECTS.filter(s => certificateCovers(cert, s.code, s.dept) && !certificateCovers(previous, s.code, s.dept));
+    const changes = [];
+    if (expanded) changes.push('This will cover all current and future subjects in ' + areas.join(', ') + '.');
+    if (added.length) changes.push('Newly covered subjects include ' + added.slice(0, 10).map(s => s.code).join(', ') + (added.length > 10 ? ' and ' + (added.length - 10) + ' more.' : '.'));
+    if (removed.length) changes.push('Coverage will end for ' + removed.slice(0, 10).map(s => s.code).join(', ') + (removed.length > 10 ? ' and ' + (removed.length - 10) + ' more.' : '.'));
+    if (changes.length && !await askConfirm(changes.join('\n'), { title: 'Change FCC coverage?', confirmLabel: 'Save Certificate' })) return;
+  }
+  const response = await saveCertificateToServer(cert, !id);
+  if (!response?.ok) return;
+  if (!IS_STANDALONE) {
+    const result = await response.json().catch(() => null);
+    const savedId = Number(result?.data?.cert_id ?? result?.cert_id);
+    if (!result?.success || !savedId) return alert(result?.error || 'Could not confirm the saved certificate.');
+    cert.id = savedId;
+  }
   FCC_CERTIFICATES = updated;
-  saveCertificateToServer(cert, !id, lost.length > 0);
   refreshAfterCertificateChange();
 };
 
@@ -191,70 +257,12 @@ window.deleteCertificate = async function(id) {
   const remaining = FCC_CERTIFICATES.filter(c => c.id !== id);
   const lost = classesLosingQualification({ certs: remaining });
   const holders = FACULTY.filter(f => (f.certificates || []).includes(id));
-  const ok = lost.length > 0
-    ? await askToUnscheduleBroken(lost, `Delete ${cert.name}?`, `Teachers rely on ${cert.name} for some of their classes this term.`)
-    : await askConfirm(`${cert.name} will be deleted${holders.length ? ` and taken away from ${holders.map(f => f.name).join(', ')}` : ''}.`, { title: 'Delete this certificate?', confirmLabel: 'Delete Certificate', danger: true });
+  if (lost.length) return showFacultyConflicts(lost, 'Deleting this certificate would remove FCC coverage.');
+  const ok = await askConfirm(`${cert.name} will be deleted${holders.length ? ` and taken away from ${holders.map(f => f.name).join(', ')}` : ''}.`, { title: 'Delete this certificate?', confirmLabel: 'Delete Certificate', danger: true });
   if (!ok) return;
-  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !lost.includes(c));
+  const response = await deleteCertificateFromServer(id);
+  if (!response?.ok || (!IS_STANDALONE && !(await response.json().catch(() => null))?.success)) return;
   FCC_CERTIFICATES = remaining;
   holders.forEach(f => { f.certificates = f.certificates.filter(c => c !== id); });
-  deleteCertificateFromServer(id, lost.length > 0);
   refreshAfterCertificateChange();
-};
-
-window.toggleAddCertDropdown = function(email, event) {
-  if (event) event.stopPropagation();
-  const safeId = email.replace(/[^a-zA-Z0-9]/g, '_');
-  const container = document.getElementById(`addCertContainer-${safeId}`);
-  if (!container) return;
-  if (container.style.display === 'block') {
-    container.style.display = 'none';
-    return;
-  }
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
-  if (!fac) return;
-  const available = FCC_CERTIFICATES.filter(c => !(fac.certificates || []).includes(c.id));
-  container.innerHTML = available.length === 0
-    ? '<div style="font-size:0.857rem; color:var(--text-secondary); padding:4px;">This teacher already holds every certificate. Make new ones with the FCC Certificates button.</div>'
-    : `<div style="background:#F8FAFD; border:1px solid #DDD6FE; border-radius:6px; padding:6px 8px; margin-top:4px;">
-        <div id="selectAddCert-${safeId}" class="availability-options" style="margin-bottom:6px;">
-          ${available.map(c => `<label class="availability-option" title="Covers ${escapeHtml(certificateScopeLabel(c))}"><input type="checkbox" value="${c.id}" /> ${escapeHtml(c.name)}</label>`).join('')}
-        </div>
-        <div style="display:flex; gap:6px; justify-content:flex-end;">
-          <button class="btn btn-outline btn-sm" onclick="toggleAddCertDropdown(${jsArg(fac.email)})">Cancel</button>
-          <button class="btn btn-primary btn-sm" onclick="confirmAddFacultyCert(${jsArg(fac.email)})">Add selected</button>
-        </div>
-      </div>`;
-  container.style.display = 'block';
-};
-
-window.confirmAddFacultyCert = function(email) {
-  const safeId = email.replace(/[^a-zA-Z0-9]/g, '_');
-  const picker = document.getElementById(`selectAddCert-${safeId}`);
-  const ids = picker ? [...picker.querySelectorAll('input[type="checkbox"]:checked')].map(cb => Number(cb.value)) : [];
-  if (ids.length === 0) {
-    alert('Tick at least one certificate to add.');
-    return;
-  }
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
-  if (!fac) return;
-  fac.certificates = [...new Set([...(fac.certificates || []), ...ids])];
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  saveFacultyQualifications(fac);
-  renderFacultyCards();
-  if (typeof renderGrid === 'function') renderGrid();
-};
-
-window.removeFacultyCertificate = async function(email, certId, event) {
-  if (event) event.stopPropagation();
-  const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase());
-  if (!fac) return;
-  const kept = (fac.certificates || []).filter(id => id !== certId);
-  const removal = await confirmClassRemoval(classesLosingQualification({ fac: { email: fac.email, certificates: kept } }));
-  if (!removal) return;
-  fac.certificates = kept;
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  saveFacultyQualifications(fac, removal.removeClasses);
-  renderFacultyCards();
-  if (typeof renderGrid === 'function') renderGrid();
 };

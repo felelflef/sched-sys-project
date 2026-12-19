@@ -1,17 +1,20 @@
-<div class="modal-overlay" id="certModal" style="display:none; z-index:1000;">
+<div class="modal-overlay" id="certModal" style="display:none; z-index:1010;">
   <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:540px; max-height:92vh; display:flex; flex-direction:column; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
     <div class="dialog-head">
       <h3 class="dialog-title">FCC Certificates</h3>
       <button class="btn-close" onclick="closeCertModal()" aria-label="Close">&times;</button>
     </div>
     <div style="padding:20px 24px; overflow-y:auto;">
-      <p style="font-size:0.893rem; color:var(--text-secondary); margin:0 0 14px;">A certificate covers one or more subject areas: either every catalog subject in them, or only the subjects you choose. Certificates are the only way a teacher qualifies. Give them to teachers with + Add on their card or in Edit Profile.</p>
+      <p class="field-hint">Assign certificates in Edit Profile. Area-wide certificates include future catalog subjects. Selected-subject certificates cover only the codes you choose.</p>
       <input type="hidden" id="certEditId" value="" />
       <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:12px 14px; margin-bottom:18px;">
         <div id="certFormTitle" class="section-caption">New certificate</div>
         <label class="form-label" for="certNameInput">Certificate name</label>
         <input type="text" id="certNameInput" class="form-input" maxlength="60" placeholder="e.g. FCC - IT / CS" style="margin-bottom:10px;" />
-        <div class="form-label">Subject areas covered</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+          <div class="form-label">Subject areas covered</div>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openDeptModal()">Manage Departments</button>
+        </div>
         <div id="certAreaPicker" class="availability-options" style="margin-bottom:10px;"></div>
         <div class="form-label">What it covers</div>
         <div class="availability-options" role="radiogroup" aria-label="What it covers" style="margin-bottom:10px;">
@@ -25,6 +28,7 @@
           </div>
           <div id="certSubjectPicker" class="cert-subject-list"></div>
         </div>
+        <p id="certCoveragePreview" class="field-hint" aria-live="polite"></p>
         <div style="display:flex; gap:8px; justify-content:flex-end;">
           <button class="btn btn-outline" id="certCancelEditBtn" onclick="resetCertForm()" style="display:none;">Cancel Edit</button>
           <button class="btn btn-primary" id="certSubmitBtn" onclick="submitCertificate()">+ Add Certificate</button>

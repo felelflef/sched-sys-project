@@ -31,10 +31,14 @@
         <span class="field-hint">Step 3 offers this subject only in terms of this level.</span>
       </div>
       <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label" for="subjectDeptSelect">Subject Area</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <label class="form-label" for="subjectDeptSelect">Subject Area</label>
+          <button type="button" class="btn btn-outline btn-sm" onclick="openDeptModal()">Manage Departments</button>
+        </div>
         <select id="subjectDeptSelect" class="form-input" onchange="renderSubjectCertLink()">
         </select>
-        <div id="subjectCertLink" style="font-size:0.857rem; margin-top:6px;"></div>
+        <div id="subjectCertLink" aria-live="polite" style="font-size:0.857rem; margin-top:6px;"></div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="openCertModal()">FCC Certificates</button>
       </div>
     </div>
     <div class="dialog-foot">

@@ -54,7 +54,7 @@ async function executeGenerateBaseline() {
     }
 
     const locked = generationSeed(activeTerm.id);
-    const problem = retainedClassProblem(locked, sectionsToSchedule);
+    const problem = retainedClassProblem(locked, sectionsToSchedule, localGenerationWindows(activeTerm.id));
     if (problem) { alert(problem); return; }
     const lockedOver = generatedLoadWarnings(locked, activeTerm.id);
     if (lockedOver.length) {
@@ -73,7 +73,7 @@ async function executeGenerateBaseline() {
       if (!chosen && sec.subjectTeachers?.[subj.code.toUpperCase()]) blockers.add(label + ' has an unavailable assigned teacher.');
       if (!rooms.length) blockers.add(label + ' needs a compatible room.');
       if (!qualified.some(f => (!chosen || f === chosen) && facultyTeachesLevel(f, sectionLevel)))
-        blockers.add(label + ' needs a qualified teacher for this level.');
+        blockers.add(label + ' needs a qualified teacher with a complete profile for this level.');
       if (sectionLevel === 'tertiary') {
         const retained = locked.filter(c => c.section === sec.code && c.subjectCode === subj.code && classPart(c, subj, sec.program) === part);
         const pair = collegeMeetingRule(subj, part, retained);
@@ -93,7 +93,8 @@ async function executeGenerateBaseline() {
     const previousReport = LAST_GENERATE_REPORT;
     let newSchedules, unassigned, report;
     try {
-      newSchedules = generateBestSchedules({ seed: locked, tasks });
+      newSchedules = withLocalGenerationWindows(activeTerm.id, () =>
+        generateBestSchedules({ seed: locked, tasks, retryMissing: true }));
       unassigned = UNASSIGNED_CLASSES;
       report = LAST_GENERATE_REPORT;
     } finally {
@@ -114,19 +115,7 @@ async function executeGenerateBaseline() {
     }
 
     if (!newSchedules.length) { alert('No classes could be placed. The current timetable was kept.'); return; }
-    const gaps = shsSectionGaps(newSchedules).filter(g => !g.sectionBreak);
-    if (unassigned.length || gaps.length) {
-      const missing = unassigned.reduce((sum, u) => sum + u.minutes, 0);
-      const issues = unassigned.map(u => u.section + ' ' + u.code + ' (' + formatUnits(u.minutes / 60) + ' hrs) - ' + u.reason);
-      issues.unshift(...(report?.shortages || []));
-      const summary = missing ? formatUnits(missing / 60) + ' missing hours.' : 'Review the draft before saving.';
-      const preview = issues.slice(0, 8).join('\n') + (issues.length > 8 ? '\nAnd ' + (issues.length - 8) + ' more.' : '');
-      const question = termSchoolLevel(activeTerm.id) === 'shs'
-        ? 'Add new meetings and keep all existing SHS classes?' : 'Save this draft and replace the current timetable?';
-      if (!(await askConfirm(summary + (preview ? '\n' + preview : '') + '\n' + question,
-        { title: 'Review generated timetable', confirmLabel: 'Save This Draft' }))) return;
-      if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) return;
-    }
+    if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) return;
 
     showProgress('Saving…');
     const res = await saveTermSchedule('generate_baseline', activeTerm.id, newSchedules, { strict: true, expected_version: expectedVersion });
@@ -147,7 +136,6 @@ async function executeGenerateBaseline() {
     }
     saveStateToStorage();
     if (!IS_STANDALONE) await loadServerState();
-    alert(`${unassigned.length || gaps.length ? "Draft saved for review" : "Master schedule generated"} (${newSchedules.length} classes scheduled across ${sectionsToSchedule.length} sections for ${activeTerm.termName}).`);
   } catch (e) {
     if (!e?.reported) alert("Couldn't generate or save the timetable. Please try again.");
   } finally {
@@ -283,7 +271,7 @@ function renderGenerateSummary(loadWarnings = null) {
       </div>
     </details>
     <div class="generate-summary-actions">
-      <button type="button" class="btn btn-outline btn-sm" onclick="switchPage('reports')">Open Schedule Overview</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="switchPage('reports')">Open Room Reports</button>
       <button type="button" class="btn btn-primary btn-sm" onclick="switchPage('viewer')">View Timetables</button>
     </div>`;
   box.dataset.termId = String(activeTerm.id);
@@ -334,36 +322,36 @@ function refreshUnassignedBanner() {
   const termClasses = activeTermClasses();
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   const canEdit = canEditSchedule();
-  const sig = `${activeTerm.id}|${canEdit}|${sections.length}|${termClasses.map(c => `${c.section}:${c.subjectCode}:${c.day}:${c.startTime}-${c.endTime}:${c.room}:${c.instructor}`).join(',')}`;
-  if (sig === lastUnassignedSig) return;
-  lastUnassignedSig = sig;
-  const missing = sections.flatMap(section => sectionSubjectProgress(section)
+  // Report only the current timetable. A trial placement is not a booking.
+  const missing = !canEdit || !termClasses.length ? [] : sections.flatMap(section => sectionSubjectProgress(section)
     .filter(p => p.scheduledMinutes < p.requiredMinutes)
     .map(p => ({ section, ...p })));
 
-  if (!canEdit || missing.length === 0 || termClasses.length === 0) {
+  if (!missing.length) {
+    lastUnassignedSig = '';
     UNASSIGNED_CLASSES = [];
     banner.classList.remove('show');
     list.innerHTML = '';
     return;
   }
 
-  generateSmartBaselineSchedules({ seed: termClasses });
-  const trialReasons = UNASSIGNED_CLASSES;
-  const hours = minutes => +(minutes / 60).toFixed(1);
+  const college = termSchoolLevel(activeTerm.id) === 'tertiary';
+  const hours = minutes => +(minutes / 60).toFixed(2);
   UNASSIGNED_CLASSES = missing.map(m => {
     const code = m.label;
-    const trial = trialReasons.find(u => u.section === m.section.code && u.code === code);
-    let reason;
-    if (m.scheduledMinutes > 0) {
-      reason = `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Add a class or generate again.`;
-    } else if (trial) {
-      reason = trial.reason;
-    } else {
-      reason = 'A time is now available. Add the class or generate again.';
-    }
-    return { section: m.section.code, code, reason, missingHours: hours(m.requiredMinutes - m.scheduledMinutes) };
+    const minutes = m.requiredMinutes - m.scheduledMinutes;
+    const lengths = college ? splitIntoPairMeetings(m.requiredMinutes) : [];
+    const reason = m.scheduledMinutes
+      ? `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled.`
+      : lengths.length === 2 && lengths[0] === lengths[1]
+        ? `Needs two ${lengths[0]}-minute meetings at the same time on paired days with one instructor (${m.section.shift || 'AM'} shift).`
+        : 'Check instructor and room availability during the section shift.';
+    return { section: m.section.code, code, subjectCode: m.subject.code, part: m.part,
+      reason, minutes, missingHours: hours(minutes) };
   });
+  const sig = JSON.stringify([activeTerm.id, UNASSIGNED_CLASSES]);
+  if (sig === lastUnassignedSig && banner.classList.contains('show') && list.childElementCount) return;
+  lastUnassignedSig = sig;
 
   list.innerHTML = UNASSIGNED_CLASSES.map(u => `
     <li>
@@ -416,14 +404,20 @@ function testActiveScheduleDraft() {
   const problem = scheduleDateProblem(activeTerm);
   if (problem) return alert(problem);
   const seed = generationSeed(activeTerm.id);
+  if (termSchoolLevel(activeTerm.id) === 'tertiary') {
+    const lockedProblem = retainedClassProblem(seed, sections, COLLEGE_GENERATOR_WINDOWS);
+    if (lockedProblem) return alert(lockedProblem);
+  }
   const previous = UNASSIGNED_CLASSES, report = LAST_GENERATE_REPORT;
   try {
     const tasks = buildSchedulingTasks(activeTerm.id, sections);
     if (sections.some(s => !tasks.some(t => t.sec === s))) return alert('Check sections without a curriculum.');
     UNASSIGNED_CLASSES = [];
     const started = performance.now();
-    const draft = generateBestSchedules({seed, tasks});
-    const v = verifyGeneratedSchedule(draft, tasks, activeTerm.id);
+    const { draft, v } = withLocalGenerationWindows(activeTerm.id, () => {
+      const draft = generateBestSchedules({seed, tasks, retryMissing: true});
+      return { draft, v: verifyGeneratedSchedule(draft, tasks, activeTerm.id) };
+    });
     const missingNotes = UNASSIGNED_CLASSES.slice(0, 8)
       .map(u => u.section + ' ' + u.code + ' (' + formatUnits(u.minutes / 60) + ' hrs) - ' + u.reason);
     if (UNASSIGNED_CLASSES.length > 8) missingNotes.push('And ' + (UNASSIGNED_CLASSES.length - 8) + ' more missing.');

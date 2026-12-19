@@ -1,7 +1,6 @@
 const FACULTY_IMPORT_COLUMNS = [
-  ['first_name', 'First Name', ['first', 'givenname']],
-  ['last_name', 'Last Name', ['last', 'surname', 'familyname']],
-  ['email', 'Email', ['emailaddress', 'institutionalemail']],
+  ['full_name', 'Full Name', ['name']],
+  ['email', 'Username', ['emailaddress', 'institutionalemail']],
   ['department', 'Department', ['dept', 'subjectarea', 'area']],
   ['role', 'Role', ['accountrole']],
   ['employment_status', 'Employment Status', ['status', 'employment']],
@@ -32,19 +31,23 @@ window.closeFacultyImportModal = function() {
 window.downloadFacultyImportTemplate = function() {
   const header = FACULTY_IMPORT_COLUMNS.map(c => c[1]);
   const examples = [
-    ['Maria', 'Santos', 'maria.santos@sti.edu', 'English', 'Faculty', 'Full-time', '', '', '', '24', '39', 'Both', 'FCC - English'],
-    ['Carlo', 'Navarro', 'carlo.navarro@sti.edu', 'Tourism', 'Faculty', 'Part-time', 'Mon, Wed, Fri', '1:00 PM', '5:00 PM', '15', '24', 'College', 'FCC - Tourism']
+    ['Maria Santos', 'maria.santos', 'English', 'Faculty', 'Full-time', '', '', '', '24', '39', 'Both', 'FCC - English'],
+    ['Carlo Navarro', 'carlo.navarro', 'Tourism', 'Faculty', 'Part-time', 'Mon, Wed, Fri', '1:00 PM', '5:00 PM', '15', '24', 'College', 'FCC - Tourism']
   ];
   downloadTextFile('faculty-import-template.csv', [header, ...examples].map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 
 async function postFacultyImport(mode) {
-  const sendEmail = mode === 'save' && !!document.getElementById('facultyImportSendEmail')?.checked;
-  return postImport('api/users.php', { action: 'import_faculty', mode, rows: facultyImportRows, send_email: sendEmail });
+  return postImport('api/users.php', { action: 'import_faculty', mode, rows: facultyImportRows });
 }
 
 window.handleFacultyImportFile = input => previewImportFile('facultyImport', input, async file => {
-  facultyImportRows = await readImportSheet(file, FACULTY_IMPORT_COLUMNS, FACULTY_IMPORT_REQUIRED, 'faculty', 500);
+  // Accept older templates without adding their columns to new downloads.
+  const columns = [...FACULTY_IMPORT_COLUMNS,
+    ['first_name', 'First Name', ['first', 'givenname']],
+    ['last_name', 'Last Name', ['last', 'surname', 'familyname']]
+  ];
+  facultyImportRows = await readImportSheet(file, columns, FACULTY_IMPORT_REQUIRED, 'faculty', 500);
   const result = await postFacultyImport('check');
   renderFacultyImportCheck(result, file.name);
 });
@@ -67,25 +70,10 @@ function renderFacultyImportCheck(result, fileName) {
     <tr>
       <td>${r.line}</td>
       <td>${escapeHtml(r.name || '—')}</td>
-      <td>${escapeHtml(r.email || '—')}</td>
+      <td>${escapeHtml(r.email?.replace(/@sti\.edu$/i, '') || '—')}</td>
       <td>${statusBadge[r.status] || escapeHtml(r.status)}</td>
       <td style="font-size:0.857rem;">${r.notes.length ? r.notes.map(n => escapeHtml(n)).join('<br>') : '—'}</td>
     </tr>`).join('');
-  const emailRow = document.getElementById('facultyImportEmailRow');
-  const emailBox = document.getElementById('facultyImportSendEmail');
-  const emailNote = document.getElementById('facultyImportEmailNote');
-  emailRow.style.display = c.ready > 0 ? 'flex' : 'none';
-  emailBox.checked = false;
-  emailBox.disabled = true;
-  if (c.ready > 0) {
-    emailNote.textContent = '(checking whether email is set up…)';
-    checkMailReady().then(ready => {
-      emailBox.disabled = !ready;
-      emailBox.checked = ready;
-      emailNote.textContent = ready ? '(each gets a temporary password to replace at the first sign-in)' : '(email is not set up on this server yet; download the passwords instead)';
-    });
-  }
-
   const button = document.getElementById('btnFacultyImportSave');
   const toSave = c.ready + c.update;
   button.disabled = toSave === 0;
@@ -105,21 +93,12 @@ window.saveFacultyImport = async function() {
     document.getElementById('facultyImportDoneSummary').textContent =
       `Created ${result.created.length} account${plural(result.created.length)} and updated ${updated.length}`
       + `${skipped ? `; ${skipped} row${skipped === 1 ? ' was' : 's were'} skipped` : ''}. `
-      + (result.created.length ? 'Download the temporary passwords now: they are shown only once. Each new teacher chooses their own password at first sign-in.' : '');
+      + (result.created.length ? 'Download the usernames and temporary passwords now. Passwords are shown only once. Each new teacher chooses their own password at first sign-in.' : '');
     const role = u => roleName(u.role === 'program-head' ? 'program-head' : 'faculty');
-    const emailNote = u => (u.email_sent === undefined ? ''
-      : u.email_sent ? '<br><small style="color:#03543F;">Emailed</small>'
-      : `<br><small style="color:#9B1C1C;">Not emailed: ${escapeHtml(u.email_error || 'unknown reason')}</small>`);
-    const notEmailed = result.created.filter(u => u.email_sent === false).length;
-    if (result.created.some(u => u.email_sent !== undefined)) {
-      document.getElementById('facultyImportDoneSummary').textContent += notEmailed
-        ? ` ${notEmailed} sign-in email${plural(notEmailed)} could not be sent; give those teachers their password another way.`
-        : ' Every new teacher was emailed their sign-in details.';
-    }
     document.getElementById('facultyImportDoneBody').innerHTML = result.created.map(u => `
-      <tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${role(u)}</td><td><code>${escapeHtml(u.temporary_password)}</code>${emailNote(u)}</td></tr>`).join('')
+      <tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email.split('@')[0])}</td><td>${role(u)}</td><td><code>${escapeHtml(u.temporary_password)}</code></td></tr>`).join('')
       + updated.map(u => `
-      <tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email)}</td><td>${role(u)}</td><td style="font-size:0.857rem;">Updated: ${u.changes.map(ch => escapeHtml(ch)).join('<br>')}</td></tr>`).join('');
+      <tr><td>${escapeHtml(u.name)}</td><td>${escapeHtml(u.email.split('@')[0])}</td><td>${role(u)}</td><td style="font-size:0.857rem;">Updated: ${u.changes.map(ch => escapeHtml(ch)).join('<br>')}</td></tr>`).join('');
     const download = document.getElementById('btnFacultyImportPasswords');
     if (download) download.style.display = result.created.length ? '' : 'none';
     setImportStep('facultyImport', 'Done');
@@ -133,8 +112,8 @@ window.saveFacultyImport = async function() {
 
 window.downloadFacultyImportPasswords = function() {
   if (!facultyImportCreated.length) return;
-  const lines = [['Name', 'Email', 'Role', 'Temporary Password']]
-    .concat(facultyImportCreated.map(u => [u.name, u.email, roleName(u.role === 'program-head' ? 'program-head' : 'faculty'), u.temporary_password]));
+  const lines = [['Name', 'Username', 'Role', 'Temporary Password']]
+    .concat(facultyImportCreated.map(u => [u.name, u.email.split('@')[0], roleName(u.role === 'program-head' ? 'program-head' : 'faculty'), u.temporary_password]));
   downloadTextFile('faculty-temporary-passwords.csv', lines.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
 };
 

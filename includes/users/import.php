@@ -5,15 +5,31 @@ function checkImportRow(array $row, array $lists, array $defaultLoads, ?array $c
     $keep = fn(string $key) => $current !== null && $text($key) === '';
     $errors = [];
     $warnings = [];
-    $first = $keep('first_name') ? $current['first_name'] : $text('first_name');
-    $last = $keep('last_name') ? $current['last_name'] : $text('last_name');
+    $fullName = $text('full_name');
+    if ($fullName !== '') {
+        // Keep existing name boundaries when the displayed name has not changed.
+        if ($current && $fullName === trim($current['first_name'] . ' ' . $current['last_name'])) {
+            $first = $current['first_name'];
+            $last = $current['last_name'];
+        } else {
+            [$first, $last] = array_pad(explode(' ', $fullName, 2), 2, '');
+        }
+    } else {
+        $first = $keep('first_name') ? $current['first_name'] : $text('first_name');
+        $last = $keep('last_name') ? $current['last_name'] : $text('last_name');
+    }
     $email = strtolower($text('email'));
-    foreach (['First name' => $first, 'Last name' => $last, 'Email' => $email] as $label => $value) {
+    foreach (['Full name' => $first, 'Username' => $email] as $label => $value) {
         if ($value === '') $errors[] = "{$label} is missing";
     }
-    if (!$keep('first_name') && $first !== '' && (mb_strlen($first) > 50 || !preg_match("/^\p{L}[\p{L}\p{M} .'\-]*$/u", $first))) $errors[] = 'First name can only have letters, spaces, periods, apostrophes and hyphens (50 at most)';
-    if (!$keep('last_name') && $last !== '' && (mb_strlen($last) > 50 || !preg_match("/^\p{L}[\p{L}\p{M} .'\-]*$/u", $last))) $errors[] = 'Last name can only have letters, spaces, periods, apostrophes and hyphens (50 at most)';
-    if ($email !== '' && (mb_strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || !preg_match('/^[a-z0-9._-]+@sti\.edu$/', $email))) $errors[] = 'Email must be an @sti.edu address';
+    if ($fullName !== '' || !$keep('first_name') || !$keep('last_name')) {
+        if (mb_strlen($first) > 50 || mb_strlen($last) > 50) {
+            $errors[] = 'The first name and remaining names can each contain up to 50 characters.';
+        } elseif ($first !== '' && !preg_match("/^\p{L}[\p{L}\p{M}0-9 .'\x{2019}-]*$/uD", trim($first . ' ' . $last))) {
+            $errors[] = 'Start the full name with a letter. Use letters, numbers, spaces, periods, apostrophes or hyphens.';
+        }
+    }
+    if ($email !== '' && (mb_strlen($email) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || !preg_match('/^[a-z0-9._-]+@sti\.edu$/', $email))) $errors[] = 'Invalid username. Use up to 64 letters, numbers, dots, hyphens or underscores.';
 
     $deptIn = $text('department');
     if ($keep('department')) {
@@ -240,7 +256,10 @@ if ($action === 'import_faculty') {
     foreach (array_values($rows) as $i => $row) {
         $row = is_array($row) ? $row : [];
         $line = (int)($row['line'] ?? $i + 2);
-        $current = $existing[strtolower(trim((string)($row['email'] ?? '')))] ?? null;
+        // Normalize before matching so legacy files and usernames identify the same account.
+        $login = strtolower(trim((string)($row['email'] ?? '')));
+        $row['email'] = $login !== '' && !str_contains($login, '@') ? $login . '@sti.edu' : $login;
+        $current = $existing[$row['email']] ?? null;
         $updatable = $current !== null && in_array($current['role'], ['faculty', 'program-head'], true);
         $check = checkImportRow($row, $lists, $defaultLoads, $updatable ? $current : null);
         $v = $check['values'];
@@ -249,7 +268,7 @@ if ($action === 'import_faculty') {
         $changes = [];
         if ($v['email'] !== '' && isset($seenEmails[$v['email']])) {
             $status = 'duplicate';
-            $notes = ["Same email as row {$seenEmails[$v['email']]}, so it will be skipped"];
+            $notes = ["Same username as row {$seenEmails[$v['email']]}, so it will be skipped"];
         } elseif ($current !== null && !$updatable) {
             $status = 'duplicate';
             $notes = ["This is an Academic Head/Admin account, which a file can't change, so it will be skipped"];
@@ -306,7 +325,7 @@ if ($action === 'import_faculty') {
                     $v['employment_status'], $v['available_days'], $v['available_shifts'], $v['max_load'], $v['min_load'], $v['teaching_level']]);
                 $userId = (int)$db->lastInsertId();
                 foreach ($v['cert_ids'] as $certId) $insCert->execute([$userId, $certId]);
-                $created[] = ['name' => "{$v['first_name']} {$v['last_name']}", 'first_name' => $v['first_name'], 'email' => $v['email'], 'role' => $v['role'],
+                $created[] = ['name' => trim("{$v['first_name']} {$v['last_name']}"), 'first_name' => $v['first_name'], 'email' => $v['email'], 'role' => $v['role'],
                     'department' => $v['department'], 'temporary_password' => $password];
             } elseif ($r['status'] === 'update') {
                 $updUser->execute([$v['first_name'], $v['last_name'], $v['role'], $v['department'], $v['employment_status'], $v['available_days'], $v['available_shifts'],
@@ -316,7 +335,7 @@ if ($action === 'import_faculty') {
                     $delCerts->execute([$r['user_id']]);
                     foreach ($v['cert_ids'] as $certId) $insCert->execute([$r['user_id'], $certId]);
                 }
-                $updated[] = ['name' => "{$v['first_name']} {$v['last_name']}", 'email' => $v['email'], 'role' => $v['role'], 'changes' => $r['changes']];
+                $updated[] = ['name' => trim("{$v['first_name']} {$v['last_name']}"), 'email' => $v['email'], 'role' => $v['role'], 'changes' => $r['changes']];
             }
         }
         $db->commit();
@@ -325,33 +344,11 @@ if ($action === 'import_faculty') {
         error_log('users.php import: ' . $e->getMessage());
         jsonResponse(['success' => false, 'message' => 'The import failed and nothing was saved. Please try again.'], 500);
     }
-    $emailed = 0;
-    if (!empty($input['send_email']) && $created) {
-        set_time_limit(max(120, count($created) * 10));
-        [$smtp, $openError] = mailConfigured() ? smtpOpen() : [null, 'Email is not set up on this server yet (MAIL_HOST and MAIL_FROM in .env).'];
-        foreach ($created as &$account) {
-            $mailError = $openError;
-            if ($smtp) {
-                [$subject, $body] = accountEmail($account, $account['temporary_password']);
-                $mailError = smtpSendMessage($smtp, $account['email'], $account['name'], $subject, $body);
-            }
-            $account['email_sent'] = $mailError === null;
-            if ($mailError !== null) {
-                $account['email_error'] = $mailError;
-                error_log('users.php import email to ' . $account['email'] . ': ' . $mailError);
-            } else {
-                $emailed++;
-            }
-        }
-        unset($account);
-        if ($smtp) smtpClose($smtp);
-    }
     $plural = fn(int $n) => $n === 1 ? '' : 's';
     $done = array_filter([
         $created ? 'created ' . count($created) . ' faculty account' . $plural(count($created)) : '',
         $updated ? 'updated ' . count($updated) . ' account' . $plural(count($updated)) : '',
     ]);
-    setActivitySummary(ucfirst(implode(' and ', $done)) . ' from a file' . ($skipped ? " ({$skipped} row" . $plural($skipped) . ' skipped)' : '')
-        . (!empty($input['send_email']) && $created ? "; emailed the sign-in details to {$emailed} of " . count($created) : ''));
+    setActivitySummary(ucfirst(implode(' and ', $done)) . ' from a file' . ($skipped ? " ({$skipped} row" . $plural($skipped) . ' skipped)' : ''));
     jsonResponse(['success' => true, 'data' => ['created' => array_map(fn($a) => array_diff_key($a, ['first_name' => 0, 'department' => 0]), $created), 'updated' => $updated, 'counts' => $counts]]);
 }

@@ -360,8 +360,8 @@ select:focus, input:focus {
 }
 
 .section-spreadsheet-table {
-  --tt-line: #94A3B8;
-  --tt-line-soft: #CBD5E1;
+  --tt-line: #000000;
+  --tt-line-soft: #000000;
   --slot-row-h: 36px;
   width: 100%;
   border-collapse: separate;
@@ -526,7 +526,7 @@ select:focus, input:focus {
   gap: 3px;
   padding: 5px 6px;
   background: var(--block-bg);
-  border: 2px solid var(--block-edge);
+  border: 3px solid var(--block-edge);
   border-radius: 7px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
   overflow: hidden;
@@ -544,7 +544,7 @@ select:focus, input:focus {
   outline-offset: 1px;
 }
 .section-spreadsheet-table td.class-block-cell.has-conflict .class-cell-inner {
-  border: 2.5px solid var(--block-accent);
+  border: 3.5px solid var(--block-accent);
   animation: conflict-border-pulse 2s infinite ease-in-out;
 }
 
@@ -941,8 +941,8 @@ select:focus, input:focus {
     margin: 0 !important;
   }
   .section-spreadsheet-table {
-    --tt-line: #94A3B8;
-    --tt-line-soft: #CBD5E1;
+    --tt-line: #000000;
+    --tt-line-soft: #000000;
   }
   .section-spreadsheet-table,
   .section-spreadsheet-table th,

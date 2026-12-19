@@ -161,7 +161,8 @@ window.setSectionTeacher = function(id, subjectCode, email) {
 function evaluateResourceReadiness() {
   const lecRooms = ROOMS.filter(r => r.type === 'Lecture');
   const labRooms = ROOMS.filter(r => r.type === 'CompLab');
-  const specialRooms = ROOMS.filter(r => r.type === 'Special');
+  const specialRooms = ROOMS.filter(r => ['Special','Kitchen','Bar'].includes(r.type));
+  const barRooms = ROOMS.filter(isBarLab);
   const kitchenRooms = ROOMS.filter(r => isLabRoomFor(r, KITCHEN_PROGRAMS[0]));
   const tourismRooms = ROOMS.filter(r => isTourismLab(r));
 
@@ -169,7 +170,7 @@ function evaluateResourceReadiness() {
   const termLevel = termSchoolLevel(activeTerm.id);
 
   const includedSubjects = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.termId === activeTerm.id);
-  const labs = { Kitchen: [], Tourism: [], CompLab: [] };
+  const labs = { Bar: [], Kitchen: [], Tourism: [], CompLab: [] };
   for (const subject of includedSubjects) {
     if (subjectPartMinutes(subject).lab > 0) labs[labKindFor(subject.program, subject)].push(subject);
   }
@@ -213,6 +214,12 @@ function evaluateResourceReadiness() {
   }
 
   let labIssues = 0;
+  if (labs.Bar.length && !barRooms.length) {
+    labIssues++;
+    const desc = 'HOSP 1012 requires a Bar & Dining Lab for 3 hours per section each week.';
+    checks.push({status:'critical', title:'Missing Bar & Dining Lab', desc});
+    criticalReasons.push(desc);
+  }
   if ((compLabSubjects.length > 0 || (tourismSubjects.length > 0 && tourismRooms.length === 0)) && labRooms.length === 0) {
     labIssues++;
     const neededCount = compLabSubjects.length + (tourismRooms.length === 0 ? tourismSubjects.length : 0);
@@ -244,7 +251,7 @@ function evaluateResourceReadiness() {
     checks.push({
       status: 'pass',
       title: 'Computer & Specialized Laboratories Ready',
-      desc: `${labRooms.length} computer lab(s), ${kitchenRooms.length} kitchen lab(s), and ${tourismRooms.length} tourism lab(s) available.`
+      desc: `${labRooms.length} computer, ${kitchenRooms.length} kitchen, ${barRooms.length} bar & dining and ${tourismRooms.length} tourism labs available.`
     });
   }
 
@@ -348,10 +355,11 @@ function renderResourceValidation() {
   }
   const elLabDetail = document.getElementById('valLabRoomsDetail');
   if (elLabDetail) {
-    const kitchen = ROOMS.filter(r => r.type !== 'Lecture' && /kitchen/i.test(r.code)).length;
+    const kitchen = ROOMS.filter(r => isLabRoomFor(r, 'HRS')).length;
+    const bar = ROOMS.filter(isBarLab).length;
     const tourism = ROOMS.filter(r => r.type !== 'Lecture' && /tourism/i.test(r.code)).length;
-    const otherSpecial = ROOMS.filter(r => r.type === 'Special' && !/kitchen|tourism/i.test(r.code)).length;
-    const parts = [[ROOMS.filter(r => r.type === 'CompLab').length, 'CompLab', 'CompLabs'], [kitchen, 'Kitchen', 'Kitchens'], [tourism, 'Tourism', 'Tourism'], [otherSpecial, 'Other Lab', 'Other Labs']]
+    const otherSpecial = ROOMS.filter(r => r.type === 'Special' && !isBarLab(r) && !/kitchen|tourism/i.test(r.code)).length;
+    const parts = [[ROOMS.filter(r => r.type === 'CompLab').length, 'CompLab', 'CompLabs'], [kitchen, 'Kitchen', 'Kitchens'], [bar, 'Bar & Dining Lab', 'Bar & Dining Labs'], [tourism, 'Tourism', 'Tourism'], [otherSpecial, 'Other Lab', 'Other Labs']]
       .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
     elLabDetail.textContent = parts.length ? parts.join(' • ') : 'No labs yet';
   }

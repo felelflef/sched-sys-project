@@ -2,7 +2,7 @@
 
 function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifications = null, ?array $draft = null): array {
     $roomStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ? LIMIT 1");
-    $facultyStmt = $db->prepare("SELECT user_id FROM users WHERE CONCAT(first_name, ' ', last_name) = ? LIMIT 1");
+    $facultyStmt = $db->prepare("SELECT user_id FROM users WHERE TRIM(CONCAT(first_name, ' ', last_name)) = ? LIMIT 1");
     $facultyByEmail = $db->prepare("SELECT user_id FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
     $roomCache = [];
     $facultyNameCache = [];
@@ -181,8 +181,23 @@ function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): v
     }
 }
 
+function collegeLabRule(string $program, string $code): ?array {
+    static $rules = null;
+    if ($rules === null) {
+        $rules = [];
+        $rows = json_decode(file_get_contents(__DIR__ . '/../../views/college_labs.json'), true, 512, JSON_THROW_ON_ERROR);
+        foreach ($rows as $row) {
+            foreach ($row['codes'] as $key) $rules[$key] = $row;
+        }
+    }
+    $rule = $rules[strtoupper(preg_replace('/[\s-]/', '', $code))] ?? null;
+    return $rule && in_array($program, $rule['programs'], true) ? $rule : null;
+}
+
 // Keep required meeting lengths in sync with subjectPartMinutes in the browser.
 function scheduleSubjectMinutes(array $subject): array {
+    $rule = collegeLabRule($subject['program'] ?? '', $subject['subject_code'] ?? '');
+    if ($rule) return [60 * $rule['lecture'], 60 * $rule['labHours']];
     $lec = (float)$subject['lecture_hours'];
     $lab = (float)$subject['lab_hours'];
     if (($subject['subject_type'] ?? '') === 'lab' && $lab == 0) {
@@ -196,6 +211,8 @@ function scheduleSubjectMinutes(array $subject): array {
 
 // Mirror labKindFor in state.js. Lectures are checked separately.
 function scheduleLabKind(string $program, array $subject): string {
+    $rule = collegeLabRule($program, $subject['subject_code'] ?? '');
+    if ($rule) return $rule['room'];
     if ($program === 'BSTM' && preg_match('/^STIC\s*1003$/i', trim($subject['subject_code'] ?? ''))) return 'CompLab';
     if (preg_match('~^it\s*/\s*computing$~i', trim($subject['department'] ?? ''))) return 'CompLab';
     if (in_array($program, ['HRS', 'HTCUA'], true)) return 'Kitchen';
@@ -207,6 +224,9 @@ function scheduleRoomIsLab(array $room, string $program, bool $hasTourismLab, ar
     $name = $room['room_name_number'];
     $type = $room['room_type'];
     $kind = scheduleLabKind($program, $subject);
+    if ($kind === 'Bar') {
+        return $type === 'Bar' || ($type === 'Special' && preg_match('/\bbar\b/i', $name));
+    }
     if ($kind === 'Kitchen') {
         return $type === 'Kitchen' || ($type === 'Special' && preg_match('/kitchen/i', $name));
     }
@@ -222,11 +242,16 @@ function scheduleRoomProblem(array $room, array $subject, array $section, bool $
     if ((int)$room['capacity'] < (int)$section['student_count']) {
         return "{$name} seats {$room['capacity']}, but {$section['section_code']} has {$section['student_count']} students.";
     }
-    [$lec, $lab] = scheduleSubjectMinutes($subject);
+    [$lec, $lab] = scheduleSubjectMinutes($subject + ['program' => $section['program']]);
     if ($lab > 0 && scheduleRoomIsLab($room, $section['program'], $hasTourismLab, $subject)) return null;
     if ($lec == 0) {
         $kind = scheduleLabKind($section['program'], $subject);
-        $needed = $kind === 'Kitchen' ? 'a kitchen lab' : ($kind === 'Tourism' && $hasTourismLab ? 'a tourism lab' : 'a computer lab');
+        $needed = match ($kind) {
+            'Bar' => 'a Bar & Dining Lab',
+            'Kitchen' => 'a kitchen lab',
+            'Tourism' => $hasTourismLab ? 'a tourism lab' : 'a computer lab',
+            default => 'a computer lab',
+        };
         return "{$subject['subject_code']} requires {$needed}. Choose another room instead of {$name}.";
     }
     if ($room['room_type'] !== 'Lecture' || preg_match('/kitchen|tourism/i', $name)) {
@@ -274,7 +299,7 @@ function concurrentBookingConflict(array $a, array $b): bool {
 // Look up display names only when reporting a conflict.
 function bookingResource(PDO $db, bool $teacher, int $id): string {
     $find = $db->prepare($teacher
-        ? "SELECT CONCAT(first_name, ' ', last_name) FROM users WHERE user_id = ?"
+        ? "SELECT TRIM(CONCAT(first_name, ' ', last_name)) FROM users WHERE user_id = ?"
         : "SELECT room_name_number FROM classrooms WHERE room_id = ?");
     $find->execute([$id]);
     $name = trim((string)$find->fetchColumn());
@@ -404,10 +429,11 @@ function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tour
         $subject = $subjects[$key] ?? null;
         if (!$subject) return "{$r[5]} {$r[3]} is missing from the curriculum.";
         $area = trim($subject['department'] ?? '');
-        $ge = preg_match('/^(ge|general education)$/i', $area) || preg_match('/^GE(?:DC)?[ -]?\d/i', $r[3]);
+        $ge = preg_match('/^GE(?:DC)?[ -]?\d/i', $r[3]);
         [$lec, $lab] = scheduleSubjectMinutes($subject);
         $it = $lab && !preg_match('/^STIC[ -]?100[34]$/i', trim($r[3])) && preg_match('~^it\s*/\s*computing$~i', $area);
-        if (($ge && ($lec !== 180 || $lab !== 0)) || ($it && ($lec !== 120 || $lab !== 180))) {
+        if (!collegeLabRule($subject['program'], $r[3]) &&
+            (($ge && ($lec !== 180 || $lab !== 0)) || ($it && ($lec !== 120 || $lab !== 180)))) {
             return "{$r[5]} {$r[3]} has incorrect meeting hours. Check the subject set.";
         }
         $isLab = $lab && isset($rooms[$r[1]]) && scheduleRoomIsLab($rooms[$r[1]], $subject['program'], $tourism, $subject);
@@ -551,6 +577,11 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         WHERE a.term_id IN (" . implode(',', array_fill(0, count($termIds), '?')) . ")");
     $find->execute($termIds);
     foreach ($find->fetchAll() as $s) {
+        $rule = collegeLabRule($s['program'], $s['subject_code']);
+        if ($rule) {
+            $s['units'] = $rule['lecture'] + $rule['labUnits'];
+            $s['lab_units'] = $rule['labUnits'];
+        }
         if ($collegeGeneration) $collegeSubjects[$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
         $subjectUnits[(int)$s['term_id'] . '|' . $s['sec'] . '|' . $s['code']] = $s;
     }
@@ -612,8 +643,34 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             jsonResponse(['success' => false, 'error' => "{$name} exceeds 60 hours a week including overlapping terms."], 409);
         }
     }
-    $teachers = $db->query("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, max_load, employment_status FROM users")->fetchAll();
+    $teacherQuery = $db->prepare("SELECT user_id, TRIM(CONCAT(first_name, ' ', last_name)) AS name,
+        max_load, min_load, employment_status, teaching_level, available_days, available_shifts, role,
+        (SELECT COUNT(*) FROM departments d WHERE d.department_name = u.subject_role) AS department_count,
+        (SELECT COUNT(*) FROM faculty_certificates fc WHERE fc.user_id = u.user_id) AS certificate_count
+        FROM users u");
+    $teacherQuery->execute();
+    $teachers = $teacherQuery->fetchAll();
     if ($generated) {
+        $previous = array_fill_keys(array_map($sig, $oldRows), true);
+        $added = [];
+        foreach ($rows as $row) {
+            if (!isset($previous[$sig($row)])) $added[(int)$row[2]] = true;
+        }
+        foreach ($teachers as $teacher) {
+            if (!isset($added[(int)$teacher['user_id']])) continue;
+            $part = $teacher['employment_status'] === 'Part-time';
+            $limit = (int)$teacher['max_load'];
+            $floor = $part ? 3 : ($teacher['teaching_level'] === 'tertiary' ? 24 : 30);
+            if (!$teacher['name'] || !in_array($teacher['role'], ['faculty','program-head'], true)
+                || !$teacher['department_count'] || !$teacher['certificate_count']
+                || !in_array($teacher['teaching_level'], TEACHING_LEVELS, true)
+                || (!$part && $teacher['employment_status'] !== 'Full-time')
+                || $limit < max($floor, (int)$teacher['min_load']) || ($part && $limit > 40)
+                || ($part && (!$teacher['available_days'] || !array_filter(explode(',', (string)$teacher['available_shifts']), 'availabilityWindow')))) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'error' => "Complete faculty setup for {$teacher['name']} before assigning new meetings."], 409);
+            }
+        }
         $issue = ($collegeGeneration ? collegePairIssue($rows, $collegeSubjects, $roomMap, $tourism) : null)
             ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers);
         if ($issue) {
@@ -624,7 +681,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     $warnings = [];
     foreach ($teachers as $t) {
         $id = (int)$t['user_id'];
-        $limit = ($t['employment_status'] ?? '') === 'Full-time' ? 39 : ((int)($t['max_load'] ?? 0) ?: 24);
+        $limit = ($t['employment_status'] ?? '') === 'Full-time' ? min(39, (int)$t['max_load'] ?: 39) : ((int)($t['max_load'] ?? 0) ?: 24);
         $total = ($newLoad[$id] ?? 0) + ($otherLoad[$id] ?? 0);
         if ($total <= $limit + 0.001 || empty($newLoad[$id])) continue;
         if ($allowOverload && !$generated) {
@@ -660,13 +717,15 @@ function cleanCertificate(PDO $db, array $input): array {
     requireValidText('Certificate name', $name);
     $areas = array_values(array_unique(array_filter(array_map(fn($a) => trim((string)$a), (array)($input['areas'] ?? [])))));
     if (!$areas) rejectInput('Choose at least one subject area for the certificate.');
-    $knownDepts = array_flip($db->query("SELECT department_name FROM departments")->fetchAll(PDO::FETCH_COLUMN));
-    if ($knownDepts) {
-        foreach ($areas as $area) {
-            if (!isset($knownDepts[$area])) rejectInput("Department \"{$area}\" isn't in the list.");
-        }
+    $departments = $db->prepare("SELECT department_name FROM departments");
+    $departments->execute();
+    $knownDepts = array_flip($departments->fetchAll(PDO::FETCH_COLUMN));
+    foreach ($areas as $area) {
+        if (!isset($knownDepts[$area])) rejectInput("Unknown subject area {$area}. Reload the department list.");
     }
-    $subjects = array_values(array_unique(array_filter(array_map(fn($c) => strtoupper(trim((string)$c)), (array)($input['subjects'] ?? [])))));
+    if (!isset($input['subjects']) || !is_array($input['subjects'])) rejectInput('Choose a certificate scope.');
+    $subjects = array_values(array_unique(array_map(fn($c) => strtoupper(trim((string)$c)), $input['subjects'])));
+    if (in_array('', $subjects, true)) rejectInput('Select valid catalog subject codes.');
     if ($subjects) {
         $marks = implode(',', array_fill(0, count($subjects), '?'));
         $areaStmt = $db->prepare("SELECT UPPER(subject_code) AS code, department FROM subject_catalog WHERE UPPER(subject_code) IN ($marks)");
@@ -701,6 +760,14 @@ function cleanSubjectItem($item): array {
     requireValidCode('Subject code', $code);
     requireValidText('Subject name', $name);
     requireValidProgram($program);
+    $rule = collegeLabRule($program, $code);
+    if ($rule) {
+        $item['units'] = $rule['lecture'] + $rule['labUnits'];
+        $item['labUnits'] = $rule['labUnits'];
+        $item['lecHours'] = $rule['lecture'];
+        $item['labHours'] = $rule['labHours'];
+        $item['type'] = 'lab';
+    }
     return [
         'code' => $code,
         'name' => $name,
@@ -861,7 +928,7 @@ function insertScheduleRows(PDO $db, array $rows): void {
 }
 
 function termScheduleRows(PDO $db, int $termId): array {
-    $find = $db->prepare("SELECT s.*, c.room_name_number, CONCAT(u.first_name, ' ', u.last_name) AS faculty_name
+    $find = $db->prepare("SELECT s.*, c.room_name_number, TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS faculty_name
         FROM schedules s JOIN classrooms c ON s.room_id = c.room_id JOIN users u ON s.faculty_id = u.user_id
         WHERE s.term_id = ? ORDER BY s.day_of_week, s.start_time");
     $find->execute([$termId]);

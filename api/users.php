@@ -1,13 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/api.php';
-require_once __DIR__ . '/../includes/mailer.php';
 $db = getDB();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     requireAnyRole(['admin', 'program-head']);
-    if (($_GET['action'] ?? '') === 'mail_status') {
-        jsonResponse(['success' => true, 'data' => ['configured' => mailConfigured()]]);
-    }
     try {
         $stmt = $db->query("SELECT user_id, first_name, last_name, email, role, subject_role, created_at FROM users ORDER BY user_id ASC");
         $users = $stmt->fetchAll();
@@ -35,8 +31,10 @@ if (($_SESSION['role'] ?? '') !== 'admin') {
 expectActivity($db, 'users', (string)$action, $input);
 
 function requireValidUserName(string $firstName, string $lastName): void {
-    requireValidName('First name', $firstName);
-    requireValidName('Last name', $lastName);
+    if (!preg_match("/^\\p{L}[\\p{L}\\p{M}0-9 .'\\x{2019}-]*$/uD", $firstName) ||
+        !preg_match("/^[\\p{L}\\p{M}0-9 .'\\x{2019}-]*$/uD", $lastName)) {
+        rejectInput('Start with a letter. Use letters, numbers, spaces, periods, apostrophes or hyphens.');
+    }
 }
 
 function temporaryPassword(): string {
@@ -65,16 +63,16 @@ if ($action === 'add') {
     $role = $input['role'] ?? 'faculty';
     $subjectRole = trim($input['subject_role'] ?? 'IT / Computing');
 
-    if (empty($firstName) || empty($lastName) || empty($email)) {
-        jsonResponse(['success' => false, 'message' => 'First name, last name, and email are required'], 400);
+    if ($firstName === '' || $lastName === '' || empty($email)) {
+        jsonResponse(['success' => false, 'message' => 'First name, last name, and username are required'], 400);
     }
-    requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Email' => [$email, 100], 'Department' => [$subjectRole, 50]]);
+    requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Username' => [explode('@', $email)[0], 64], 'Department' => [$subjectRole, 50]]);
 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        jsonResponse(['success' => false, 'message' => 'Invalid email format'], 400);
+        jsonResponse(['success' => false, 'message' => 'Invalid username format'], 400);
     }
     if (!preg_match('/^[a-z0-9._-]+@sti\.edu$/i', $email)) {
-        jsonResponse(['success' => false, 'message' => 'Only @sti.edu email addresses using letters, numbers, dots, hyphens or underscores are permitted.'], 400);
+        jsonResponse(['success' => false, 'message' => 'Use only letters, numbers, dots, hyphens or underscores in the username.'], 400);
     }
     requireValidUserName($firstName, $lastName);
 
@@ -91,49 +89,29 @@ if ($action === 'add') {
         requireKnownDepartment($db, $subjectRole, ['IT', 'IT / Computing']);
     }
 
-    $sendEmail = !empty($input['send_email']);
-    $sendTo = trim((string)($input['send_to'] ?? ''));
-    if ($sendTo === '') $sendTo = $email;
-    if ($sendEmail) {
-        if (!mailConfigured()) {
-            jsonResponse(['success' => false, 'message' => 'Email is not set up on this server yet (MAIL_HOST and MAIL_FROM in .env). Untick "Email the sign-in details" and enter a password instead.'], 400);
-        }
-        if (strlen($sendTo) > 100 || !filter_var($sendTo, FILTER_VALIDATE_EMAIL)) {
-            jsonResponse(['success' => false, 'message' => 'The "send to" email address is not valid. Check it, or leave it blank to use the @sti.edu email.'], 400);
-        }
-        $password = temporaryPassword();
-    } elseif ($passwordError = passwordProblem($password)) {
+    if ($passwordError = passwordProblem($password)) {
         jsonResponse(['success' => false, 'message' => $passwordError], 400);
     }
 
-    $stmt = $db->prepare("SELECT user_id FROM users WHERE email = ?");
+    $stmt = $db->prepare("SELECT user_id FROM users WHERE LOWER(email) = LOWER(?)");
     $stmt->execute([$email]);
     if ($stmt->fetch()) {
-        jsonResponse(['success' => false, 'message' => 'A user with this email already exists'], 400);
+        jsonResponse(['success' => false, 'message' => 'This username is already taken'], 400);
     }
 
     $passwordHash = password_hash($password, PASSWORD_BCRYPT);
 
     try {
         $teachingLevel = in_array($input['teaching_level'] ?? '', TEACHING_LEVELS, true) ? $input['teaching_level'] : 'tertiary';
-        $stmt = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, must_change_password, teaching_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$firstName, $lastName, $email, $passwordHash, $role, $subjectRole, $sendEmail ? 'true' : 'false', $teachingLevel]);
+        $status = $role !== 'admin' && ($input['employment_status'] ?? '') === 'Part-time' ? 'Part-time' : 'Full-time';
+        $range = loadDefaultLoads($db)[$status];
+        $max = $status === 'Full-time' ? min(39, max(30, $range['max'])) : $range['max'];
+        $min = $status === 'Full-time' ? min($max, max(24, $range['min'])) : $range['min'];
+        $stmt = $db->prepare("INSERT INTO users (first_name, last_name, email, password_hash, role, subject_role, must_change_password, teaching_level, employment_status, min_load, max_load) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$firstName, $lastName, $email, $passwordHash, $role, $subjectRole, 'false', $teachingLevel, $status, $min, $max]);
         $userId = $db->lastInsertId();
 
         $response = ['success' => true, 'message' => 'User created successfully', 'user_id' => $userId];
-        if ($sendEmail) {
-            [$subject, $body] = accountEmail(['first_name' => $firstName, 'role' => $role, 'department' => $subjectRole, 'email' => $email], $password);
-            $mailError = sendMail($sendTo, "{$firstName} {$lastName}", $subject, $body);
-            $response['email_sent'] = $mailError === null;
-            $response['email_sent_to'] = $sendTo;
-            if ($mailError !== null) {
-                error_log('users.php email to ' . $sendTo . ': ' . $mailError);
-                $response['email_error'] = $mailError;
-                $response['temporary_password'] = $password;
-            }
-            setActivitySummary("Created a " . roleName($role)
-                . " account for {$firstName} {$lastName} ({$email})" . ($mailError === null ? " and emailed the sign-in details to {$sendTo}" : "; the sign-in email to {$sendTo} could not be sent"));
-        }
         jsonResponse($response);
     } catch (PDOException $e) {
         error_log('users.php: ' . $e->getMessage());
@@ -144,13 +122,13 @@ if ($action === 'add') {
     $newRole = isset($input['role']) ? trim((string)$input['role']) : null;
 
     if (empty($email) || empty($firstName)) {
-        jsonResponse(['success' => false, 'message' => 'Email and first name are required'], 400);
-    }
-    if (empty($lastName)) {
-        $lastName = $firstName;
+        jsonResponse(['success' => false, 'message' => 'Username and first name are required'], 400);
     }
     requireFieldLengths(['First name' => [$firstName, 50], 'Last name' => [$lastName, 50], 'Department' => [$subjectRole, 50]]);
     requireValidUserName($firstName, $lastName);
+    $duplicate = $db->prepare("SELECT 1 FROM users WHERE email <> ? AND LOWER(TRIM(CONCAT(first_name,' ',last_name))) = LOWER(?)");
+    $duplicate->execute([$email, trim($firstName . ' ' . $lastName)]);
+    if ($duplicate->fetchColumn()) rejectInput('That name is already in use. Add a distinguishing number.');
 
     $currentStmt = $db->prepare("SELECT user_id, role, subject_role FROM users WHERE email = ?");
     $currentStmt->execute([$email]);
@@ -217,7 +195,7 @@ if ($action === 'add') {
     }
 
     if ($email === '' && $userId <= 0) {
-        jsonResponse(['success' => false, 'message' => 'User ID or Email is required'], 400);
+        jsonResponse(['success' => false, 'message' => 'User ID or username is required'], 400);
     }
 
     try {

@@ -142,17 +142,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         jsonResponse(['success' => true, 'message' => 'Password reset. Share it with the user securely. They will be asked to choose their own password when they sign in.']);
     }
 
-    $email = trim($input['email'] ?? '');
-    $password = trim($input['password'] ?? '');
+    $username = is_string($input['username'] ?? null) ? strtolower(trim($input['username'])) : '';
+    $password = is_string($input['password'] ?? null) ? trim($input['password']) : '';
 
-    if (empty($email) || empty($password)) {
-        jsonResponse(['success' => false, 'message' => 'Email and password are required'], 400);
+    if ($username === '' || $password === '') {
+        jsonResponse(['success' => false, 'error' => 'Username and password are required'], 400);
     }
+    if (!preg_match('/^[a-z0-9._-]+$/D', $username)) {
+        jsonResponse(['success' => false, 'error' => 'Use the part of your school email before @sti.edu.'], 400);
+    }
+    $email = $username . '@sti.edu';
 
     try {
         $db = getDB();
 
-        $accountKey = hash('sha256', 'login|' . strtolower($email) . '|' . clientIp());
+        $accountKey = hash('sha256', 'login|' . $email . '|' . clientIp());
         $networkKey = hash('sha256', 'network|' . clientIp());
         $lockSeconds = max(
             attemptLockSeconds($db, $accountKey, LOGIN_ATTEMPT_LIMIT),
@@ -162,7 +166,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             jsonResponse(['success' => false, 'message' => 'Too many failed attempts. Try again in ' . ceil($lockSeconds / 60) . ' minute(s).'], 429);
         }
 
-        $stmt = $db->prepare("SELECT user_id, first_name, last_name, email, password_hash, role, subject_role, must_change_password FROM users WHERE email = ? LIMIT 1");
+        $stmt = $db->prepare("SELECT user_id, first_name, last_name, email, password_hash, role, subject_role, must_change_password FROM users WHERE LOWER(email) = ? LIMIT 1");
         $stmt->execute([$email]);
         $user = $stmt->fetch();
 
@@ -196,7 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             recordFailedAttempt($db, $accountKey);
             recordFailedAttempt($db, $networkKey);
-            jsonResponse(['success' => false, 'message' => 'Invalid email or password'], 401);
+            jsonResponse(['success' => false, 'error' => 'Invalid username or password'], 401);
         }
     } catch (PDOException $e) {
         error_log('Login failed: ' . $e->getMessage());

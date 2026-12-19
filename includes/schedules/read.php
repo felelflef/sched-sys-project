@@ -8,7 +8,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
     $schedSelect = $isFaculty
         ? "'[]'::json"
         : "COALESCE((SELECT json_agg(t) FROM (
-            SELECT s.*, c.room_name_number, CONCAT(u.first_name, ' ', u.last_name) AS faculty_name
+            SELECT s.*, c.room_name_number, TRIM(CONCAT(u.first_name, ' ', u.last_name)) AS faculty_name
             FROM schedules s
             JOIN classrooms c ON s.room_id = c.room_id
             JOIN users u ON s.faculty_id = u.user_id

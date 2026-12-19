@@ -77,8 +77,9 @@ function renderSubjectOfferingTable() {
     special: ['#F3E8FF', '#6B21A8', 'Special / NSTP']
   };
   tbody.innerHTML = list.map(subj => {
-    const [bg, color, label] = typeBadges[subj.type] || ['#DBEAFE', '#1E40AF', 'Lecture'];
-    const typeBadge = `<span class="badge" style="background:${bg}; color:${color}; font-size:0.857rem; font-weight:700;">${label}</span>`;
+    const [bg, color, fallback] = typeBadges[subj.type] || ['#DBEAFE', '#1E40AF', 'Lecture'];
+    const label = collegeLabLabel(subj.program, subj.code) || fallback;
+    const typeBadge = `<span class="badge" style="background:${bg}; color:${color}; font-size:0.857rem; font-weight:700;">${escapeHtml(label)}</span>`;
 
     return `
       <tr style="${!subj.isIncluded ? 'opacity:0.55; background:#FAFAFA;' : ''}">
@@ -209,7 +210,24 @@ function defaultSubjectHours(lecUnits, labUnits, level) {
   const lab = Math.min(labUnits * LAB_HOURS_PER_UNIT, SHS_WEEKLY_HOURS);
   return { lec: SHS_WEEKLY_HOURS - lab, lab };
 }
+const COLLEGE_LAB_NAMES = { Bar: 'Bar & Dining Lab', Kitchen: 'Culinary Lab', Tourism: 'Practical Lab', CompLab: 'Computer Lab' };
+function collegeLabLabel(program, code) {
+  const row = collegeLab(program, code);
+  if (!row) return '';
+  return (row.lecture ? 'Lecture + ' : '') + COLLEGE_LAB_NAMES[row.room];
+}
+function applyCurriculumLab() {
+  const program = document.getElementById('curricSubjProgram').value;
+  const code = document.getElementById('curricSubjCode').value;
+  const row = collegeLab(program, code);
+  if (!row) return false;
+  setCurriculumUnitFields(row.lecture, row.labUnits, row.lecture, row.labHours);
+  document.getElementById('curricSubjType').value = 'lab';
+  updateCurriculumUnitsHint();
+  return true;
+}
 function syncCurriculumUnitHours() {
+  if (applyCurriculumLab()) return;
   const lecUnits = Math.max(parseInt(document.getElementById('curricSubjLecUnits').value, 10) || 0, 0);
   const labUnits = Math.max(parseInt(document.getElementById('curricSubjLabUnits').value, 10) || 0, 0);
   const kitchen = document.getElementById('curricSubjProgram').value === 'HRS' &&
@@ -233,6 +251,13 @@ function updateCurriculumUnitsHint() {
   const hint = document.getElementById('curricSubjUnitsHint');
   if (!hint) return;
   const typed = document.getElementById('curricSubjCode').value;
+  const lab = collegeLab(document.getElementById('curricSubjProgram').value, typed);
+  if (lab) {
+    hint.style.color = 'var(--text-secondary)';
+    hint.textContent = (lab.lecture ? lab.lecture + 'h lecture + ' : '') + lab.labHours + 'h ' +
+      COLLEGE_LAB_NAMES[lab.room] + ' per week';
+    return;
+  }
   const subj = catalogSubjectForCode(typed);
   const total = parseInt(document.getElementById('curricSubjUnits').value, 10) || 0;
   if (subj && Number(subj.units)) {
@@ -260,7 +285,7 @@ function handleCurriculumCodeInput() {
   } else if (!subj) {
     curriculumAutoFilledCode = '';
   }
-  updateCurriculumUnitsHint();
+  if (!applyCurriculumLab()) updateCurriculumUnitsHint();
 }
 
 function fillCurriculumAreaSelect(code) {
@@ -344,6 +369,12 @@ async function submitAddSubjectModal() {
   const program = document.getElementById('curricSubjProgram').value;
   const year = parseInt(document.getElementById('curricSubjYear').value, 10) || 1;
   const area = document.getElementById('curricSubjArea').value;
+  const required = collegeLab(program, code);
+  if (required && (lecUnits !== required.lecture || labUnits !== required.labUnits ||
+      lecHrs !== required.lecture || labHrs !== required.labHours || type !== 'lab')) {
+    applyCurriculumLab();
+    return alert('The required unit and hour split for ' + code + ' has been restored. Review it before saving.');
+  }
 
   if (!code || !name) {
     alert('Please enter both subject code and subject name.');

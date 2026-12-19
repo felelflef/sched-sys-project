@@ -31,7 +31,6 @@ function renderSubjectTable() {
     btnImport.style.display = isAdmin ? 'inline-flex' : 'none';
   }
 
-  if (catalogTab === 'sets') renderSubjectSetTable();
   showCatalogTab(catalogTab);
 
   const filterVal = document.getElementById('subjectDeptFilter')?.value || 'all';
@@ -56,6 +55,7 @@ function renderSubjectTable() {
   setText('statCollegeSubjects', SUBJECTS.filter(s => catalogFitsLevel(s, 'tertiary')).length);
   setText('statShsSubjects', SUBJECTS.filter(s => catalogFitsLevel(s, 'shs')).length);
   setText('statSubjectSets', SUBJECT_SETS.length);
+  setText('catalogSetCount', SUBJECT_SETS.length);
   setText('subjectSummaryText', filtered.length === SUBJECTS.length
     ? `${SUBJECTS.length} subjects with their subject areas, FCC certificates and units`
     : `Showing ${filtered.length} of ${SUBJECTS.length} subjects`);
@@ -112,27 +112,32 @@ function subjectCertificatesHtml(code, area, holderCounts = null) {
 function renderSubjectCertLink() {
   const box = document.getElementById('subjectCertLink');
   const area = document.getElementById('subjectDeptSelect')?.value || '';
-  const code = (document.getElementById('subjectCodeInput')?.value || '').trim() || document.getElementById('subjectEditOriginalCode')?.value || '';
   if (!box) return;
+  const original = document.getElementById('subjectEditOriginalCode').value;
+  const code = original || document.getElementById('subjectCodeInput').value.trim();
+  if (!area) {
+    box.textContent = 'Choose an area to preview FCC coverage.';
+    return;
+  }
+  const problem = original && areaChangeProblem(original, area);
   const certs = certificatesCoveringSubject(code, area);
-  box.innerHTML = certs.length === 0
-    ? `<span style="color:var(--danger); font-weight:600;">No FCC certificate covers this subject in ${escapeHtml(area)} yet, so no one can teach it. Create or edit one with the FCC Certificates button in Faculty Profiles.</span>`
-    : `<span style="color:#6D28D9;">Covered by: ${certs.map(c => {
-        const holders = certificateHolderCount(c);
-        return `<strong>${escapeHtml(c.name)}</strong> · ${holders} teacher${holders === 1 ? '' : 's'} hold${holders === 1 ? 's' : ''} it`;
-      }).join('; ')}</span>`;
+  const summary = certs.map(c => escapeHtml(c.name) + ' (' + certificateHolderCount(c) + ' holders)').join(', ');
+  box.innerHTML = (problem ? '<div style="color:var(--danger)">' + escapeHtml(problem) + '</div>' : '')
+    + (summary ? 'Covered by ' + summary : 'No FCC certificate covers this subject yet. Review FCC Certificates before scheduling.');
 }
 
 function areaChangeProblem(code, newArea) {
   const subj = SUBJECTS.find(s => s.code.toUpperCase() === code.toUpperCase());
   if (!subj || subj.dept === newArea) return null;
   const oldArea = subj.dept;
-  subj.dept = newArea;
-  const stillQualified = new Set(currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === code.toUpperCase())
-    .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, code); }));
-  subj.dept = oldArea;
-  const lost = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === code.toUpperCase() && !stillQualified.has(c))
-    .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, code); });
+  const conflicts = FCC_CERTIFICATES.filter(c => c.subjects?.includes(code.toUpperCase()) && !c.areas.includes(newArea));
+  if (conflicts.length) return 'Add ' + newArea + ' to ' + conflicts.map(c => c.name).join(', ') +
+    ' or remove ' + code + ' from their selected subjects before moving it.';
+  const lost = currentAndOverlappingClasses().filter(c => {
+    if ((c.subjectCode || '').toUpperCase() !== code.toUpperCase()) return false;
+    const fac = FACULTY.find(f => f.name === c.instructor);
+    return fac && isFacultyQualified(fac, code) && !facultyCertificates(fac).some(cert => certificateCovers(cert, code, newArea));
+  });
   if (lost.length === 0) return null;
   const names = [...new Set(lost.map(c => c.instructor))].join(', ');
   return `${names} teach${lost.length === 1 && !names.includes(',') ? 'es' : ''} ${code} through an FCC certificate for ${oldArea}. Moving ${code} to ${newArea} would leave ${lost.length === 1 ? 'that class' : 'those classes'} without a qualified teacher. Give them a certificate covering ${newArea} or reassign the classes first.`;
@@ -197,9 +202,7 @@ window.openAddSubjectModal = function() {
   if (hint) hint.textContent = '';
   document.getElementById('subjectLevelSelect').value = 'tertiary';
 
-  const deptSelect = document.getElementById('subjectDeptSelect');
-  fillDepartmentSelect(deptSelect);
-  deptSelect.value = DEPARTMENTS[0];
+  fillDepartmentSelect(document.getElementById('subjectDeptSelect'), '', '<option value="">Choose a subject area</option>');
   renderSubjectCertLink();
 
   document.getElementById('subjectModalSubmitBtn').textContent = 'Add Subject';
@@ -222,7 +225,7 @@ window.openEditSubjectModal = function(code) {
   document.getElementById('subjectUnitsInput').value = subj.units || 3;
   document.getElementById('subjectLevelSelect').value = catalogLevel(subj);
 
-  fillDepartmentSelect(document.getElementById('subjectDeptSelect'), subj.dept);
+  fillDepartmentSelect(document.getElementById('subjectDeptSelect'), subj.dept, '<option value="">Choose a subject area</option>');
   renderSubjectCertLink();
 
   document.getElementById('subjectModalSubmitBtn').textContent = 'Save Changes';
@@ -238,6 +241,7 @@ window.submitSubjectForm = async function() {
   const title = document.getElementById('subjectTitleInput').value.trim();
   const units = parseInt(document.getElementById('subjectUnitsInput').value, 10) || 3;
   const dept = document.getElementById('subjectDeptSelect').value;
+  if (!DEPARTMENTS.includes(dept)) return alert('Choose a subject area before saving.');
   const level = document.getElementById('subjectLevelSelect').value;
 
   if (!code) {
@@ -271,7 +275,12 @@ window.submitSubjectForm = async function() {
   if (!IS_STANDALONE) {
     await flushScheduleSave();
     const res = await saveCatalogSubject(updated, origCode);
-    if (!res?.ok) return;
+    if (!res) return;
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      if (body && (body.message || body.error)) alert(body.message || body.error);
+      return;
+    }
   }
   if (subj) {
     Object.assign(subj, updated);
@@ -291,6 +300,7 @@ window.submitSubjectForm = async function() {
           delete plan[key];
         });
       });
+      if (!IS_STANDALONE && typeof loadServerState === 'function') await loadServerState();
     }
   } else {
     SUBJECTS.push(updated);
@@ -300,6 +310,9 @@ window.submitSubjectForm = async function() {
   closeSubjectModal();
   renderSubjectTable();
   renderSubjectDatalist();
+  if (typeof renderGrid === 'function') renderGrid();
+  if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
+  if (typeof renderScheduleReports === 'function') renderScheduleReports();
 };
 
 let subjectDeleteBusy = false;
@@ -308,6 +321,10 @@ window.promptDeleteSubject = async function(code) {
   const subj = SUBJECTS.find(s => s.code.toLowerCase() === code.toLowerCase());
   if (!subj) return;
   const upper = subj.code.toUpperCase();
+  const linked = FCC_CERTIFICATES.filter(c => c.subjects?.includes(upper));
+  const last = linked.filter(c => c.subjects.every(code => code === upper));
+  if (last.length) return alert(upper + ' is the only selected subject in ' + last.map(c => c.name).join(', ') +
+    '. Edit or retire those certificates first to prevent area-wide coverage.');
   const certTaught = currentAndOverlappingClasses().filter(c => (c.subjectCode || '').toUpperCase() === upper)
     .filter(c => { const fac = FACULTY.find(f => f.name === c.instructor); return fac && isFacultyQualified(fac, subj.code); });
   if (certTaught.length > 0) {
@@ -320,10 +337,11 @@ window.promptDeleteSubject = async function(code) {
   const termCount = new Set((typeof CURRICULUM_SUBJECTS !== 'undefined' ? CURRICULUM_SUBJECTS : [])
     .filter(s => String(s.code || '').toUpperCase() === upper).map(s => s.termId)).size;
   const impact = [];
-  if (setCount) impact.push(`• Appears in ${setCount} subject set${setCount === 1 ? '' : 's'}`);
-  if (termCount) impact.push(`• Used in ${termCount} term curriculum${termCount === 1 ? '' : 's'}`);
-  const impactText = impact.length ? `\n${impact.join('\n')}` : '';
-  const ok = await askConfirm(`Remove ${subj.code} (${subj.title} • ${subj.dept}) from the subject catalog?${impactText}`,
+  if (linked.length) impact.push('Removed from the selected subjects of ' + linked.map(c => c.name).join(', '));
+  if (setCount) impact.push('Appears in ' + setCount + ' subject sets');
+  if (termCount) impact.push('Used in ' + termCount + ' term curricula');
+  const impactText = impact.length ? '\n' + impact.join('\n') : '';
+  const ok = await askConfirm(`Remove ${subj.code} (${subj.title} · ${subj.dept}) from the subject catalog?${impactText}`,
     { title: 'Delete Subject', confirmLabel: 'Delete Subject', danger: true });
   if (!ok) return;
 
@@ -335,6 +353,7 @@ window.promptDeleteSubject = async function(code) {
       return;
     }
     SUBJECTS = SUBJECTS.filter(s => s.code.toLowerCase() !== subj.code.toLowerCase());
+    for (const cert of linked) cert.subjects = cert.subjects.filter(code => code !== upper);
     saveStateToStorage();
     renderSubjectTable();
     renderSubjectDatalist();

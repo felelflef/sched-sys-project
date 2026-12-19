@@ -182,23 +182,38 @@ const DEFAULT_LOAD_UNITS = { 'Full-time': { min: 24, max: 39 }, 'Part-time': { m
 function setDefaultLoadUnits(loads) {
   ['Full-time', 'Part-time'].forEach(status => {
     const r = loads && loads[status];
-    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) DEFAULT_LOAD_UNITS[status] = { min: Number(r.min), max: status === 'Full-time' ? 39 : Number(r.max) };
+    if (r && Number.isFinite(Number(r.min)) && Number(r.max) > 0) {
+      const max = status === 'Full-time' ? Math.max(30, Math.min(39, Number(r.max))) : Number(r.max);
+      DEFAULT_LOAD_UNITS[status] = { min: Math.min(max, Math.max(status === 'Full-time' ? 24 : 0, Number(r.min))), max };
+    }
   });
 }
 function defaultLoadUnits(status) {
   return DEFAULT_LOAD_UNITS[status === 'Part-time' ? 'Part-time' : 'Full-time'];
 }
 function facultyMinUnits(fac, level = activeSchoolLevel()) {
-  if (fac?.status === 'Full-time') {
-    const teaching = facultyTeachingLevel(fac);
-    return teaching === 'shs' || (teaching === 'mixed' && level === 'shs') ? 30 : 24;
-  }
-  const saved = fac ? fac.minLoad : null;
-  return saved === null || saved === undefined || saved === '' || !Number.isFinite(Number(saved)) ? defaultLoadUnits(fac?.status).min : Number(saved);
+  const min = Number(fac?.minLoad ?? defaultLoadUnits(fac?.status).min);
+  if (fac?.status !== 'Full-time') return min;
+  const teaching = facultyTeachingLevel(fac);
+  return Math.max(min, teaching === 'shs' || (teaching === 'mixed' && level === 'shs') ? 30 : 24);
 }
 function facultyMaxUnits(fac) {
-  if (fac?.status === 'Full-time') return 39;
-  return Number(fac?.maxLoad) > 0 ? Number(fac.maxLoad) : defaultLoadUnits(fac?.status).max;
+  const max = Number(fac?.maxLoad) || defaultLoadUnits(fac?.status).max;
+  return fac?.status === 'Full-time' ? Math.min(39, max) : max;
+}
+
+function facultySetupIssues(fac) {
+  const missing = [];
+  if (!fac.email || !fac.name) missing.push('account');
+  if (!DEPARTMENTS.includes(fac.dept)) missing.push('department');
+  if (!['Full-time','Part-time'].includes(fac.status)) missing.push('employment status');
+  if (!TEACHING_LEVEL_NAMES[fac.teachingLevel]) missing.push('teaching level');
+  const min = facultyMinUnits(fac, 'shs');
+  const max = facultyMaxUnits(fac);
+  if (!Number.isInteger(min) || min < 0 || !Number.isInteger(max) || max < Math.max(3, min) || max > 40) missing.push('valid load');
+  if (!facultyCertificates(fac).length) missing.push('FCC certificate');
+  if (fac.status === 'Part-time' && (!fac.availableDays?.length || !fac.availableShifts?.some(availabilityWindow))) missing.push('availability');
+  return missing;
 }
 
 const LAB_HOURS_PER_UNIT = 3;
@@ -213,8 +228,30 @@ function subjectLabUnits(subj) {
 function subjectLecUnits(subj) {
   return Math.max((Number(subj?.units) || 0) - subjectLabUnits(subj), 0);
 }
+// Shared with PHP so the room, credit and contact-hour rules agree.
+const collegeLabs = new Map();
+for (const row of JSON.parse(document.getElementById('collegeLabs').textContent)) {
+  for (const code of row.codes) collegeLabs.set(code, row);
+}
+function collegeLab(program, code) {
+  const row = collegeLabs.get(String(code || '').toUpperCase().replace(/[\s-]/g, ''));
+  return row?.programs.includes(program) ? row : null;
+}
+function collegeLabProfile(s) {
+  const row = collegeLab(s.program, s.code);
+  if (!row) return null;
+  return { units: row.lecture + row.labUnits, labUnits: row.labUnits,
+    lecHours: row.lecture, labHours: row.labHours, type: 'lab' };
+}
+function applyCollegeLab(s) {
+  const profile = collegeLabProfile(s);
+  return profile ? { ...s, ...profile } : s;
+}
+
 // Academic credit and contact time are separate. Never round a load to hide bad input.
 function collegeProfile(s) {
+  const lab = collegeLabProfile(s);
+  if (lab) return lab;
   const u = Number(s.units), code = String(s.code || '').trim(), title = s.name || s.title || '';
   const area = (s.area || subjectArea(code) || '').trim();
   const profile = (lecHours, labHours, labUnits = labHours) =>
@@ -222,7 +259,7 @@ function collegeProfile(s) {
   if (/^STIC\s*100[27]$/i.test(code) || /^Euthenics\s*(1|2|I|II)$/i.test(title.trim())) return profile(1, 0);
   if (s.program === 'BSTM' && (/^STIC\s*1003$/i.test(code) || /computer productivity tools?/i.test(title)))
     return profile(0, 3, 1);
-  if (/^(GE|General Education)$/i.test(area) || /^GE(?:DC)?[ -]?\d/i.test(code)) return profile(3, 0);
+  if (/^GE(?:DC)?[ -]?\d/i.test(code)) return profile(3, 0);
   if (/^IT\s*\/\s*Computing$/i.test(area) || ['BSIT','BSCS'].includes(s.program)) {
     if ((s.labHours > 0 || s.labUnits > 0 || s.type === 'lab') && !/^STIC[ -]?100[34]$/i.test(code))
       return profile(2, 3, 1);
@@ -250,8 +287,13 @@ function isTourismLab(room) {
   return room.type === 'Special' && /tourism/i.test(room.code);
 }
 
-// The catalog area overrides program defaults for computing lab hours only.
+function isBarLab(room) {
+  return room.type === 'Bar' || (room.type === 'Special' && /\bbar\b/i.test(room.code));
+}
+
 function labKindFor(program, subject) {
+  const row = collegeLab(program, subject?.code);
+  if (row) return row.room;
   if (program === 'BSTM' && (/^STIC\s*1003$/i.test(subject?.code) || /computer productivity tools?/i.test(subject?.name))) return 'CompLab';
   if (subject && /^it\s*\/\s*computing$/i.test((subjectArea(subject.code) || '').trim())) return 'CompLab';
   if (KITCHEN_PROGRAMS.includes(program)) return 'Kitchen';
@@ -262,6 +304,7 @@ function labKindFor(program, subject) {
 function isLabRoomFor(room, program, subject, rooms = ROOMS) {
   if (!room) return false;
   const kind = labKindFor(program, subject);
+  if (kind === 'Bar') return isBarLab(room);
   if (kind === 'Kitchen') {
     return room.type === 'Kitchen' || (room.type === 'Special' && /kitchen/i.test(room.code));
   }
@@ -276,7 +319,7 @@ function roomKindOf(roomCode) {
   const room = ROOMS.find(r => r.code === roomCode);
   if (!room) return 'lecture';
   if (room.type === 'CompLab') return 'lab';
-  if (room.type === 'Special' || /kitchen|tourism|\bbar\b/i.test(room.code)) return 'special';
+  if (['Special','Kitchen','Bar'].includes(room.type) || /kitchen|tourism|\bbar\b/i.test(room.code)) return 'special';
   return 'lecture';
 }
 function classPart(cls, subj, program) {
@@ -321,7 +364,7 @@ let USERS = [
 const MODULE_TITLES = {
   schedule: { title: 'Master Schedule', sub: 'Set up the term and build the weekly timetable' },
   viewer:   { title: 'View Schedule', sub: 'Weekly timetables by section, teacher or room' },
-  reports:  { title: 'Schedule Overview', sub: 'Teacher loads, room use and missing hours' },
+  reports:  { title: 'Room Utilization', sub: 'Explore occupancy, compare rooms and find available times' },
   rooms:    { title: 'Room Information', sub: 'Rooms, capacity and weekly schedules' },
   faculty:  { title: 'Faculty Profiles', sub: 'Teachers and the subjects they can teach' },
   subjects: { title: 'Subject Catalog', sub: 'Courses, subject areas and units' },

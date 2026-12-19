@@ -349,7 +349,7 @@ function consolidateCollegeRooms(classes, prepared, fixed, termId, order = 0) {
   const minutes = room => used.get(room) || 0;
   for (const c of classes) used.set(c.room, minutes(c.room) + classMinutes(c));
   const groups = prepared.tasks.map(({sec, subj, part, rooms}) => ({
-    rooms, rows: classes.filter(c => c.section === sec.code && c.subjectCode === subj.code &&
+    rooms, home: sec.homeRoom, rows: classes.filter(c => c.section === sec.code && c.subjectCode === subj.code &&
       classPart(c, subj, sec.program) === part)
   })).filter(({rows}) => rows.length && rows.every(c => !fixed.has(c) && !c.locked && c.room === rows[0].room));
   if (order) groups.sort((a,b) => order * (classMinutes(a.rows[0]) - classMinutes(b.rows[0])));
@@ -357,8 +357,9 @@ function consolidateCollegeRooms(classes, prepared, fixed, termId, order = 0) {
   for (const dest of [...used.keys()].sort((a,b) => minutes(b) - minutes(a))) {
     if (minutes(dest) >= goal) continue;
     const moves = [];
-    for (const {rooms, rows} of groups) {
+    for (const {rooms, rows, home} of groups) {
       const src = rows[0].room;
+      if (src === home) continue;
       const size = rows.reduce((n,c) => n + classMinutes(c), 0);
       if (src === dest || minutes(src) <= size || (minutes(src) >= goal && minutes(src) - size < goal)
           || minutes(dest) + size + (peak.get(dest) || 0) > roomWeekMaxHours(dest) * 60 || !rooms.some(r => r.code === dest)) continue;
@@ -376,6 +377,64 @@ function consolidateCollegeRooms(classes, prepared, fixed, termId, order = 0) {
       used.set(dest, minutes(dest) - size);
     }
   }
+}
+
+// One bounded pass over whole components. Keep paired meetings, teaching
+// assignments, times, fixed bookings and weekly room targets intact.
+function improveRoomFit(classes, fixed, prepared) {
+  const rooms = new Map(ROOMS.map(r => [r.code, r]));
+  const rows = new Map(), used = new Map(prepared.otherRooms);
+  const minutes = code => used.get(code) || 0;
+  for (const c of classes) {
+    if (!rows.has(c.room)) rows.set(c.room, []);
+    rows.get(c.room).push(c);
+    used.set(c.room, minutes(c.room) + classMinutes(c));
+  }
+  const goal = ROOM_WEEK_TARGET_HOURS[0] * 60;
+  const idle = list => collectResourceGaps(list, 'room').reduce((n, gap) => n + gap, 0);
+  const clashes = (a, b) => a.day === b.day && a.startTime < b.endTime && b.startTime < a.endTime;
+  let moves = 0;
+  for (const { sec, subj, part, rooms: compatible } of prepared.tasks) {
+    if (compatible.length < 2) continue;
+    const group = classes.filter(c => c.section === sec.code && c.subjectCode === subj.code &&
+      classPart(c, subj, sec.program) === part);
+    const src = rooms.get(group[0]?.room);
+    if (!src || src.code === sec.homeRoom || group.some(c => fixed.has(c) || c.locked || c.room !== src.code)) continue;
+    const duration = group.reduce((n,c) => n + classMinutes(c), 0);
+    const left = minutes(src.code) - duration;
+    if (minutes(src.code) >= goal && left < goal) continue;
+    const remaining = rows.get(src.code).filter(c => !group.includes(c));
+    const neighbors = classes.filter(c => c.section === sec.code && !group.includes(c) &&
+      group.some(g => g.day === c.day && (g.endTime === c.startTime || g.startTime === c.endTime)));
+    const travel = room => neighbors.reduce((n,c) => n + roomTransferCost(room, rooms.get(c.room)), 0);
+    const currentTravel = travel(src);
+    const saved = idle(rows.get(src.code)) - idle(remaining);
+    const savedCost = resourceGapCost(rows.get(src.code), 'room') - resourceGapCost(remaining, 'room');
+    let best = null, bestGain = 0;
+    for (const dest of compatible) {
+      const target = rows.get(dest.code);
+      if (dest.code === src.code || !target?.length || dest.cap > src.cap ||
+          minutes(dest.code) + duration > roomWeekMaxHours(dest) * 60) continue;
+      const shorter = currentTravel - travel(dest);
+      if (shorter < 0 || group.some(g => target.some(c => clashes(g,c)) ||
+          prepared.alongside.some(c => c.room === dest.code && clashes(g,c)))) continue;
+      const moved = group.map(c => ({ ...c, room: dest.code }));
+      const combined = target.concat(moved);
+      const gapGain = saved + idle(target) - idle(combined);
+      if (gapGain < 0 || savedCost + resourceGapCost(target, 'room') < resourceGapCost(combined, 'room')) continue;
+      const consolidates = !remaining.length || (minutes(dest.code) < goal && minutes(dest.code) + duration >= goal);
+      const gain = gapGain + shorter * 30 + (src.cap - dest.cap) * duration / 60 + (consolidates ? 60 : 0);
+      if (gain > bestGain) { bestGain = gain; best = dest; }
+    }
+    if (!best) continue;
+    for (const c of group) c.room = best.code;
+    rows.set(src.code, remaining);
+    rows.get(best.code).push(...group);
+    used.set(src.code, left);
+    used.set(best.code, minutes(best.code) + duration);
+    moves++;
+  }
+  return moves;
 }
 
 function rebalanceFacultyLoads(classes, seed, prepared, termId, ptflOnly = false) {
@@ -590,7 +649,7 @@ function rebuildCollegeBlocks(classes,fixed,prepared,termId,flexible=false,peakO
       if (current.some(c=>fixed.has(c)||c.locked)) continue;
       const weekly=current.reduce((n,c)=>n+classMinutes(c),0);
       const balance=collegeDayBalance(current,weekly);
-      const [open,close]=SHIFT_WINDOWS[sec.shift]||SHIFT_WINDOWS.AM;
+      const [open,close] = generationWindow(sec.shift);
       const others=classes.filter(c=>c.section!==sec.code);
       const staff=new Set(current.map(c=>c.instructor));
       const affected=others.filter(c=>staff.has(c.instructor));
@@ -789,7 +848,7 @@ function slidePairedDays(classes, fixed, prepared, termId) {
   for (const sec of sections) for (const days of COLLEGE_DAY_PAIRS) {
     const block=classes.filter(c=>c.section===sec.code && days.includes(c.day));
     if (!block.length || block.some(c=>fixed.has(c)||c.locked)) continue;
-    const [open,close]=SHIFT_WINDOWS[sec.shift] || SHIFT_WINDOWS.AM;
+    const [open,close] = generationWindow(sec.shift);
     const from=Math.min(...block.map(c=>timeToMinutes(c.startTime)));
     const to=Math.max(...block.map(c=>timeToMinutes(c.endTime)));
     const rest=classes.filter(c=>!block.includes(c));
@@ -853,7 +912,7 @@ function refineCollegeDays(classes, fixed, prepared, termId, flexible = false) {
     const duration = classMinutes(rows[0]);
     const weekly = section.concat(rows).reduce((n,c)=>n+classMinutes(c),0);
     const before = collegeDayBalance(section.concat(rows),weekly);
-    const [open,close] = SHIFT_WINDOWS[sec.shift] || SHIFT_WINDOWS.AM;
+    const [open,close] = generationWindow(sec.shift);
     const occupied = rest.concat(prepared.alongside);
     const original = rows.map(c=>({...c}));
     const staff = rest.filter(c=>c.instructor===owner);
@@ -971,7 +1030,7 @@ function repairUnplacedClasses(best, seed, activeTerm, replan, compare) {
   for (const missing of best.unassigned.slice()) {
     if (performance.now() >= until) break;
     if (!best.unassigned.some(u => u.section === missing.section && u.code === missing.code)) continue;
-    const qualified = new Set(FACULTY.filter(f => isFacultyQualified(f, (missing.subjectCode || '').toUpperCase())).map(f => f.name));
+    const qualified = new Set(FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, (missing.subjectCode || '').toUpperCase())).map(f => f.name));
     const task = ACADEMIC_SECTIONS.find(s => s.code === missing.section && s.termId === activeTerm.id);
     const subject = task && curriculumSubjectFor(task, missing.subjectCode, activeTerm.id);
     const rooms = new Set(subject ? suitableGenerationRooms(task, subject, missing.part).map(r => r.code) : []);

@@ -29,7 +29,7 @@ function renderUserTable() {
     if (roleFilter !== 'all' && u.role !== roleFilter) return false;
     if (statusFilter !== 'all' && empStatus !== statusFilter) return false;
     if (search) {
-      const hay = `${u.name || ''} ${u.email || ''} ${u.roleLabel || ''} ${matchingFac?.dept || ''}`.toLowerCase();
+      const hay = `${u.name || ''} ${(u.email || '').split('@')[0]} ${u.roleLabel || ''} ${matchingFac?.dept || ''}`.toLowerCase();
       if (!hay.includes(search)) return false;
     }
     return true;
@@ -54,7 +54,6 @@ function renderUserTable() {
       } else if (isAdmin) {
         actionCellHtml = `
           <div style="display:inline-flex; gap:4px; align-items:center;">
-            <button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>
             <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
             <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
           </div>
@@ -65,7 +64,7 @@ function renderUserTable() {
 
       tr.innerHTML = `
         <td style="font-weight:600;">${escapeHtml(u.name)}</td>
-        <td>${escapeHtml(u.email)}</td>
+        <td>${escapeHtml(u.email.split('@')[0])}</td>
         <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(u.roleLabel)}</span></td>
         <td><span class="badge" style="${empBadgeStyle} font-size:0.857rem; font-weight:700;">${escapeHtml(empStatus)}</span></td>
         <td style="text-align:right;">
@@ -202,49 +201,14 @@ window.openAddUserModal = function() {
   }
   fillDepartmentSelect(document.getElementById('newUserDept'));
   document.getElementById('newUserName').value = '';
-  document.getElementById('newUserEmail').value = '';
-  document.getElementById('newUserSendTo').value = '';
+  document.getElementById('newUsername').value = '';
   document.getElementById('newUserPassword').value = '';
   document.getElementById('newUserRole').value = 'faculty';
   document.getElementById('newUserLevel').value = 'tertiary';
   const statusEl = document.getElementById('newUserStatus');
   if (statusEl) statusEl.value = 'Full-time';
   updateNewUserRoleFields();
-  const sendBox = document.getElementById('newUserSendEmail');
-  const sendNote = document.getElementById('newUserSendEmailNote');
-  sendBox.checked = false;
-  sendBox.disabled = true;
-  sendNote.textContent = IS_STANDALONE ? 'Not available in demo mode.' : 'Checking whether email is set up…';
-  updateNewUserPasswordField();
-  checkMailReady().then(ready => {
-    sendBox.disabled = !ready;
-    sendBox.checked = ready;
-    sendNote.textContent = ready
-      ? 'A temporary password is made and emailed; they choose their own when they first sign in.'
-      : (IS_STANDALONE ? 'Not available in demo mode.' : 'Email is not set up on this server yet (MAIL_ settings in .env), so type a password instead.');
-    updateNewUserPasswordField();
-  });
   document.getElementById('addUserModal').style.display = 'flex';
-};
-
-let mailReady = null;
-async function checkMailReady() {
-  if (IS_STANDALONE) return false;
-  if (mailReady !== null) return mailReady;
-  try {
-    const res = await fetch('api/users.php?action=mail_status', { headers: { 'Accept': 'application/json' } });
-    const data = await res.json();
-    mailReady = !!(data.success && data.data && data.data.configured);
-  } catch (e) {
-    return false;
-  }
-  return mailReady;
-}
-
-window.updateNewUserPasswordField = function() {
-  const emailing = document.getElementById('newUserSendEmail').checked;
-  document.getElementById('newUserPasswordGroup').style.display = emailing ? 'none' : '';
-  document.getElementById('newUserSendToGroup').style.display = emailing ? '' : 'none';
 };
 
 window.updateNewUserRoleFields = function() {
@@ -273,7 +237,7 @@ window.submitAddUser = async function() {
   if (errDiv) errDiv.style.display = 'none';
 
   const name = document.getElementById('newUserName').value.trim();
-  let email = document.getElementById('newUserEmail').value.trim().toLowerCase();
+  const username = document.getElementById('newUsername').value.trim().toLowerCase();
   let password = document.getElementById('newUserPassword').value.trim();
   const chosenRole = document.getElementById('newUserRole').value;
   const role = ['admin', 'program-head'].includes(chosenRole) ? chosenRole : 'faculty';
@@ -288,31 +252,21 @@ window.submitAddUser = async function() {
     showAddUserError(nameProblem);
     return;
   }
-  if (!email) {
-    showAddUserError('Please enter an institutional email address.');
+  if (!username) {
+    showAddUserError('Please enter a username.');
     return;
   }
+  if (!/^[a-z0-9._-]{1,64}$/.test(username)) {
+    showAddUserError('Use up to 64 letters, numbers, dots, hyphens or underscores.');
+    return;
+  }
+  if (username.startsWith('.') || username.endsWith('.') || username.includes('..')) {
+    showAddUserError('A username cannot start or end with a dot or contain consecutive dots.');
+    return;
+  }
+  const email = username + '@sti.edu';
 
-  if (!email.includes('@')) {
-    email = `${email}@sti.edu`;
-  } else if (!email.endsWith('@sti.edu')) {
-    showAddUserError('Only @sti.edu institutional email addresses are permitted.');
-    return;
-  }
-  if (!/^[a-z0-9._-]+@sti\.edu$/.test(email)) {
-    showAddUserError('Email can only use letters, numbers, dots, hyphens and underscores before @sti.edu.');
-    return;
-  }
-
-  const sendEmail = !IS_STANDALONE && document.getElementById('newUserSendEmail').checked;
-  const sendTo = sendEmail ? document.getElementById('newUserSendTo').value.trim().toLowerCase() : '';
-  if (sendTo && (sendTo.length > 100 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(sendTo))) {
-    showAddUserError('The "send to" email address doesn\'t look right. Check it, or leave it blank to use the @sti.edu email.');
-    return;
-  }
-  if (sendEmail) {
-    password = '';
-  } else if (!password && IS_STANDALONE) {
+  if (!password && IS_STANDALONE) {
     password = 'password';
   } else if (INPUT_RULES.password(password)) {
     showAddUserError(INPUT_RULES.password(password));
@@ -320,7 +274,7 @@ window.submitAddUser = async function() {
   }
 
   if (USERS.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-    showAddUserError(`An account with email ${email} already exists.`);
+    showAddUserError(`The username ${username} is already taken.`);
     return;
   }
 
@@ -333,7 +287,7 @@ window.submitAddUser = async function() {
   const parts = name.split(' ');
   const firstName = parts[0];
   const lastName = parts.slice(1).join(' ') || parts[0];
-
+  const status = role === 'admin' ? 'Full-time' : (document.getElementById('newUserStatus')?.value || 'Full-time');
   if (!IS_STANDALONE) {
     if (addUserSaving) return;
     addUserSaving = true;
@@ -349,10 +303,9 @@ window.submitAddUser = async function() {
           last_name: lastName,
           email: email,
           password: password,
-          send_email: sendEmail,
-          send_to: sendTo,
           role: role,
           subject_role: dept,
+          employment_status: status,
           teaching_level: document.getElementById('newUserLevel').value
         })
       });
@@ -367,15 +320,7 @@ window.submitAddUser = async function() {
       showAddUserError(data.message || 'The account could not be created.');
       return;
     }
-    if (sendEmail) {
-      addUserEmailNotice = data.email_sent
-        ? `Account created. The sign-in details were emailed to ${data.email_sent_to || sendTo || email}. ${name} signs in with ${email} and chooses their own password at the first sign-in.`
-        : `Account created, but the sign-in email could not be sent:\n${data.email_error || 'no reason given'}\n\n`
-          + `Give ${name} this temporary password another way. It is shown only once:\n\n${data.temporary_password}\n\nThey choose their own password at the first sign-in.`;
-    }
   }
-
-  const status = role === 'admin' ? 'Full-time' : (document.getElementById('newUserStatus')?.value || 'Full-time');
 
   USERS.push({
     name,
@@ -396,7 +341,7 @@ window.submitAddUser = async function() {
       FACULTY.push({
         name,
         email,
-        dept: dept || DEPARTMENTS[0],
+        dept: dept || '',
         status: status,
         maxLoad: defaultLoadUnits(status).max,
         minLoad: defaultLoadUnits(status).min,
@@ -404,20 +349,13 @@ window.submitAddUser = async function() {
         certificates: [],
         bg: colors[Math.floor(Math.random() * colors.length)]
       });
-      saveFacultyAvailability(FACULTY[FACULTY.length - 1]);
       renderFacultyCards();
     }
   }
 
   closeAddUserModal();
   renderUserTable();
-  if (addUserEmailNotice) {
-    const notice = addUserEmailNotice;
-    addUserEmailNotice = null;
-    alert(notice);
-  }
 };
-let addUserEmailNotice = null;
 
 window.openEditUserModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
@@ -430,8 +368,8 @@ window.openEditUserModal = function(email) {
   const targetEmailInput = document.getElementById('editUserTargetEmail');
   if (targetEmailInput) targetEmailInput.value = user.email;
 
-  const emailDisplay = document.getElementById('editUserEmailDisplay');
-  if (emailDisplay) emailDisplay.textContent = `${user.email} · Role: ${user.roleLabel}`;
+  const usernameDisplay = document.getElementById('editUsernameDisplay');
+  if (usernameDisplay) usernameDisplay.textContent = `${user.email.split('@')[0]} · Role: ${user.roleLabel}`;
 
   const nameInput = document.getElementById('editUserNameInput');
   if (nameInput) nameInput.value = user.name;
@@ -452,7 +390,7 @@ window.closeEditUserModal = function() {
 };
 
 function saveUserName(email, name, extra = {}) {
-  const nameParts = name.split(' ');
+  const nameParts = name.trim().split(/\s+/);
   if (IS_STANDALONE) return Promise.resolve({ ok: true });
   return fetch('api/users.php', {
     method: 'POST',
@@ -461,7 +399,7 @@ function saveUserName(email, name, extra = {}) {
       action: 'edit_user',
       email: email,
       first_name: nameParts[0],
-      last_name: nameParts.slice(1).join(' ') || nameParts[0],
+      last_name: nameParts.slice(1).join(' '),
       ...extra
     })
   }).catch(() => null);
@@ -483,6 +421,8 @@ function syncRenamedUser(email, oldName, newName) {
     MASTER_SCHEDULE_DATA.forEach(c => {
       if (c.instructor === oldName) c.instructor = newName;
     });
+    if (typeof gridSelection !== 'undefined' && gridSelection.teacher === oldName) gridSelection.teacher = newName;
+    if (typeof viewerSelection !== 'undefined' && viewerSelection.teacher === oldName) viewerSelection.teacher = newName;
   }
   if (CURRENT_USER && CURRENT_USER.email.toLowerCase() === lower) {
     CURRENT_USER.name = newName;
@@ -500,7 +440,7 @@ window.submitEditUser = async function() {
     return;
   }
   const email = document.getElementById('editUserTargetEmail')?.value;
-  const newName = document.getElementById('editUserNameInput')?.value.trim();
+  const newName = document.getElementById('editUserNameInput')?.value.trim().replace(/\s+/g, ' ');
 
   if (!email || !newName) {
     alert('Please enter a valid user name.');
@@ -530,7 +470,9 @@ window.submitEditUser = async function() {
   syncRenamedUser(email, user.name, newName);
   if (canChangeRole && newRole !== user.role) {
     user.role = newRole;
-    user.roleLabel = ROLE_NAMES[newRole] || newRole;
+    const fac = typeof FACULTY !== 'undefined' ? FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase()) : null;
+    const dept = fac?.dept || (user.roleLabel && user.roleLabel.includes('–') ? user.roleLabel.split('–').slice(1).join('–').trim() : '');
+    user.roleLabel = dept ? `${roleName(newRole)} – ${dept}` : (ROLE_NAMES[newRole] || newRole);
     const lower = email.toLowerCase();
     if (VALID_USERS[lower]) {
       VALID_USERS[lower].role = newRole;
@@ -590,7 +532,7 @@ window.openResetPasswordModal = function(email) {
     alert('Passwords cannot be changed in demo mode.');
     return;
   }
-  showPasswordModal({ title: 'Reset Password', note: `Set a new password for ${email}. They will be signed out of any device they are using.`, email, askCurrent: false });
+  showPasswordModal({ title: 'Reset Password', note: `Set a new password for ${email.split('@')[0]}. They will be signed out of any device they are using.`, email, askCurrent: false });
 };
 
 window.closePasswordModal = function() {
@@ -671,10 +613,10 @@ window.promptDeleteUser = async function(email) {
   if (userClasses.length > 0) {
     const count = userClasses.length;
     const termText = typeof classesByTermText === 'function' ? classesByTermText(userClasses) : `${count} scheduled class${count === 1 ? '' : 'es'}`;
-    ok = await askConfirm(`${user.name} (${user.email} · ${user.roleLabel}) still teaches ${termText}.\n\nTake ${count === 1 ? 'that class' : 'those classes'} off the timetable and permanently delete this account?`,
+    ok = await askConfirm(`${user.name} (${user.email.split('@')[0]} · ${user.roleLabel}) still teaches ${termText}.\n\nTake ${count === 1 ? 'that class' : 'those classes'} off the timetable and permanently delete this account?`,
       { title: 'Account still has scheduled classes', confirmLabel: `Take Off ${count} Class${count === 1 ? '' : 'es'} & Delete`, danger: true });
   } else {
-    ok = await askConfirm(`Permanently remove ${user.name} (${user.email} · ${user.roleLabel})? This cannot be undone.`,
+    ok = await askConfirm(`Permanently remove ${user.name} (${user.email.split('@')[0]} · ${user.roleLabel})? This cannot be undone.`,
       { title: 'Delete User Account', confirmLabel: 'Delete Account', danger: true });
   }
   if (!ok) return;

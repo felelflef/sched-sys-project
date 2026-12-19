@@ -97,13 +97,9 @@ foreach ($sections as $section) {
     $needs = [];
     foreach ($subjects as $subject) {
         if ($subject['program'] === $section['program'] && (int)$subject['year_level'] === (int)$section['year_level']) {
-            $lec = (float)$subject['lecture_hours'];
-            $lab = (float)$subject['lab_hours'];
-            if ($subject['subject_type'] === 'lab' && $lab <= 0) {
-                [$lec, $lab] = [0.0, $lec ?: (float)($subject['units'] ?: 3)];
-            } elseif ($lec + $lab <= 0) {
-                $lec = (float)($subject['units'] ?: 3);
-            }
+            [$lec, $lab] = array_map(fn($minutes) => $minutes / 60, scheduleSubjectMinutes($subject));
+            $rule = collegeLabRule($subject['program'], $subject['subject_code']);
+            if ($rule) $subject['units'] = $rule['lecture'] + $rule['labUnits'];
             $parts = [];
             if ($lec > 0) $parts[] = "{$lec} hrs lecture room";
             if ($lab > 0) $parts[] = "{$lab} hrs " . scheduleLabKind($section['program'], $subject) . " lab";

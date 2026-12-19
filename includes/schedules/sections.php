@@ -3,8 +3,9 @@
 if ($action === 'save_default_loads') {
     $loads = [];
     foreach (['Full-time' => 'full', 'Part-time' => 'part'] as $status => $key) {
-        $min = requireIntInRange("{$status} minimum load", $input["{$key}_min"] ?? null, 0, 40);
-        $max = requireIntInRange("{$status} maximum load", $input["{$key}_max"] ?? null, 3, 40);
+        $full = $status === 'Full-time';
+        $min = requireIntInRange("{$status} minimum load", $input["{$key}_min"] ?? null, $full ? 24 : 0, $full ? 39 : 40);
+        $max = requireIntInRange("{$status} maximum load", $input["{$key}_max"] ?? null, $full ? 30 : 3, $full ? 39 : 40);
         if ($min > $max) {
             jsonResponse(['success' => false, 'message' => "The {$status} minimum load can't be more than its maximum."], 400);
         }
@@ -26,7 +27,7 @@ if ($action === 'save_section_plan') {
     requireHomeRoomFits($db, $homeRoom, (int)$section['student_count'], $section['section_code']);
     $level = termSchoolLevel($db, (int)$section['term_id']);
     $qualifications = loadQualifications($db);
-    $findTeacher = $db->prepare("SELECT user_id, CONCAT(first_name, ' ', last_name) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
+    $findTeacher = $db->prepare("SELECT user_id, TRIM(CONCAT(first_name, ' ', last_name)) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
     $plan = [];
     foreach ((array)($input['subject_teachers'] ?? []) as $code => $email) {
         $code = strtoupper(trim((string)$code));
@@ -107,7 +108,7 @@ if ($action === 'save_section') {
 
     $adviser = trim((string)($input['adviser'] ?? ''));
     if ($adviser !== '') {
-        $findAdviser = $db->prepare("SELECT CONCAT(first_name, ' ', last_name) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
+        $findAdviser = $db->prepare("SELECT TRIM(CONCAT(first_name, ' ', last_name)) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
         $findAdviser->execute([$adviser]);
         $adviserRow = $findAdviser->fetch();
         if (!$adviserRow) {

@@ -29,6 +29,7 @@ function sortSubjectSetItems(items) {
 let catalogTab = 'subjects';
 function showCatalogTab(tab) {
   catalogTab = tab === 'sets' ? 'sets' : 'subjects';
+  if (catalogTab === 'sets') renderSubjectSetTable();
   [['subjects', 'catalogTabSubjects', 'subjectCatalogCard'], ['sets', 'catalogTabSets', 'subjectSetsCard']].forEach(([name, tabId, panelId]) => {
     const isOpen = name === catalogTab;
     const tabButton = document.getElementById(tabId);

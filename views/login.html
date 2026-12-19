@@ -1,9 +1,14 @@
 <div class="login-page" id="loginPage">
   <div class="login-container">
     <div class="login-brand">
-      <div class="login-logo">STI</div>
-      <h1>AI-Assisted Classroom Scheduling</h1>
-      <p>STI College Marikina · Centralized Academic Planning System</p>
+      <div class="login-logo" aria-hidden="true">
+        <svg width="36" height="36" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 8C12 5 7 5 3 6v18c4-1 9-1 13 2 4-3 9-3 13-2V6c-4-1-9-1-13 2Zm0 0v18"/>
+          <path d="M7 11q3 0 5 1m-5 4q3 0 5 1m13-6q-3 0-5 1m5 4q-3 0-5 1" stroke-width="1.5"/>
+        </svg>
+      </div>
+      <h1>Classroom Scheduling</h1>
+      <p style="text-wrap:balance;">Web-based AI-Assisted Classroom Scheduling for STI College Marikina.</p>
     </div>
 
     <div class="login-card">
@@ -15,12 +20,12 @@
         <span id="loginErrorMsg">Invalid credentials. Please try again.</span>
       </div>
 
-      <form id="loginForm" onsubmit="return false;">
+      <form id="loginForm" method="post">
         <div class="login-field">
-          <label for="loginEmail">Email Address</label>
+          <label for="loginUsername">Username</label>
           <div class="field-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-            <input type="email" id="loginEmail" placeholder="you@sti.edu" autocomplete="email" />
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+            <input type="text" id="loginUsername" placeholder="e.g. maria.santos" autocomplete="username" autocapitalize="none" spellcheck="false" />
           </div>
         </div>
 
@@ -29,6 +34,12 @@
           <div class="field-icon">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <input type="password" id="loginPassword" placeholder="Enter your password" autocomplete="current-password" />
+            <button type="button" id="toggleLoginPassword" aria-controls="loginPassword" aria-label="Show password" title="Show password">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                <path class="eye-slash" d="M3 3l18 18"/>
+              </svg>
+            </button>
           </div>
         </div>
 

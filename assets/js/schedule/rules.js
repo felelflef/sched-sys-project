@@ -7,6 +7,54 @@ const SHIFT_WINDOWS = {
   PM: [10 * 60, CLASS_DAY_END]
 };
 
+const COLLEGE_GENERATOR_WINDOWS = {
+  AM: [CLASS_DAY_START, 13 * 60 + 30],
+  MIDSHIFT: [9 * 60 + 30, 15 * 60 + 30],
+  PM: [12 * 60 + 30, CLASS_DAY_END]
+};
+
+const COLLEGE_AM_FALLBACK_END = 14 * 60;
+
+function needsAmExtension(sec) {
+  if ((sec.shift || 'AM') !== 'AM') return false;
+  const [start, end] = COLLEGE_GENERATOR_WINDOWS.AM;
+  const daily = Math.max(MAX_STRETCH_MINUTES, end - start - BREAK_MINUTES);
+  const required = CURRICULUM_SUBJECTS.reduce((sum, subject) =>
+    subject.isIncluded !== false && subject.termId === sec.termId && subject.program === sec.program &&
+      Number(subject.year) === Number(sec.year) ? sum + subjectWeeklyMinutes(subject) : sum, 0);
+  return required > DAYS.length * daily;
+}
+
+function localGenerationWindows(termId) {
+  return termSchoolLevel(termId) === 'tertiary' ? COLLEGE_GENERATOR_WINDOWS : SHIFT_WINDOWS;
+}
+
+// The local generator and its audits run synchronously. Gemini also calls
+// the engine, so only opt in for the duration of a local College operation.
+let generationWindows = SHIFT_WINDOWS;
+function withLocalGenerationWindows(termId, run) {
+  const previous = generationWindows;
+  generationWindows = localGenerationWindows(termId);
+  try {
+    return run();
+  } finally {
+    generationWindows = previous;
+  }
+}
+
+function generationWindow(shift) {
+  return generationWindows[shift] || generationWindows.AM;
+}
+
+// Only check the exception for a late meeting. Normal searches keep the preferred cutoff.
+function allowedSectionWindow(sec, windows, end) {
+  const window = windows[sec.shift || 'AM'] || windows.AM;
+  if (windows === COLLEGE_GENERATOR_WINDOWS && end > window[1] && needsAmExtension(sec)) {
+    return [window[0], COLLEGE_AM_FALLBACK_END];
+  }
+  return window;
+}
+
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
 const NORMAL_DAY_START_MINUTE = 7 * 60;
 const NORMAL_DAY_END_MINUTE = 17 * 60;
@@ -50,13 +98,13 @@ function collegeMeetingRule(subj, part, kept, final = false) {
       ' lecture hours and ' + expected.labHours + ' lab hours (' + expected.labUnits + ' lab units).' };
   }
   const area = subjectArea(subj.code).trim();
-  const ge = /^(ge|general education)$/i.test(area) || /^GE(?:DC)?[ -]?\d/i.test(subj.code);
+  const ge = /^GE(?:DC)?[ -]?\d/i.test(subj.code);
   const computing = /^it\s*\/\s*computing$/i.test(area) && lab > 0
     && !/^STIC[ -]?100[34]$/i.test(subj.code.trim());
-  if (ge && (lec !== 180 || lab !== 0)) {
+  if (!collegeLab(subj.program, subj.code) && ge && (lec !== 180 || lab !== 0)) {
     return { problem: 'Check the subject set. GE requires three weekly lecture hours and no lab.' };
   }
-  if (computing && (lec !== 120 || lab !== 180)) {
+  if (!collegeLab(subj.program, subj.code) && computing && (lec !== 120 || lab !== 180)) {
     return { problem: 'Check the subject set. IT requires two lecture hours and three computer lab hours.' };
   }
   const minutes = part === 'lec' ? lec : lab;
@@ -382,19 +430,19 @@ function totalSubjectUnits(classes) {
   return +[...seen.values()].reduce((sum, units) => sum + (Number(units) || 0), 0).toFixed(1);
 }
 
-function sectionShiftProblem(cls, sec) {
+function sectionShiftProblem(cls, sec, windows = SHIFT_WINDOWS) {
   const shift = sec.shift || 'AM';
-  const [from, to] = SHIFT_WINDOWS[shift] || SHIFT_WINDOWS.AM;
+  const [from, to] = allowedSectionWindow(sec, windows, timeToMinutes(cls.endTime));
   if (timeToMinutes(cls.startTime) >= from && timeToMinutes(cls.endTime) <= to) return null;
   const clock = minutes => formatTime12(minutesToTime(minutes));
   return `${sec.code} ${cls.subjectCode} on ${cls.day} must fit the ${shift} shift (${clock(from)} to ${clock(to)}).`;
 }
 
-function retainedClassProblem(classes, sections) {
+function retainedClassProblem(classes, sections, windows = SHIFT_WINDOWS) {
   for (const cls of classes) {
     const sec = sections.find(s => s.code === cls.section);
     if (!sec) continue;
-    const issue = sectionShiftProblem(cls, sec);
+    const issue = sectionShiftProblem(cls, sec, windows);
     if (issue) return issue + ' Unlock and move the affected class first.';
     const room = ROOMS.find(r => r.code === cls.room);
     const subj = curriculumSubjectFor(sec, cls.subjectCode, sec.termId);
@@ -413,7 +461,7 @@ function roomFitProblem(room, subj, sec, rooms = ROOMS) {
   const isLecture = room.type === 'Lecture' && !/kitchen|tourism/i.test(room.code);
   if (lec === 0) {
     const kind = labKindFor(sec.program, subj);
-    const needed = kind === 'Kitchen' ? 'the Kitchen Lab'
+    const needed = kind === 'Bar' ? 'the Bar & Dining Lab' : kind === 'Kitchen' ? 'the Kitchen Lab'
       : kind === 'Tourism' && rooms.some(isTourismLab) ? 'the Tourism Lab' : 'a computer lab';
     return `${subj.code} only has lab hours, so it needs ${needed}. ${room.code} is a ${room.type} room.`;
   }
