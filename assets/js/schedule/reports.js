@@ -1,6 +1,6 @@
 const ROOM_WINDOW_HOURS = (CLASS_DAY_END - CLASS_DAY_START) / 60;
-const ROOM_DAY_HOURS = roomWeekMaxHours() / 6;
-const ROOM_WEEKLY_HOURS = roomWeekMaxHours();
+const ROOM_DAY_HOURS = ROOM_WINDOW_HOURS;
+const ROOM_WEEKLY_HOURS = ROOM_DAY_HOURS * DAYS.length;
 
 function reportTable(headings, rows, emptyMessage) {
   if (rows.length === 0) return `<p class="report-empty">${escapeHtml(emptyMessage)}</p>`;
@@ -10,30 +10,16 @@ function reportTable(headings, rows, emptyMessage) {
   </table></div>`;
 }
 
-let utilizationTypeFilter = 'All';
 let utilizationDay = DAYS.includes(DAYS[new Date().getDay() - 1]) ? DAYS[new Date().getDay() - 1] : DAYS[0];
 let utilizationMonth = '';
-let teacherLoadScope = 'level';
-
 window.setUtilizationMonth = function(month) {
   utilizationMonth = month;
   renderUtilizationCard();
 };
 
-window.setUtilizationTypeFilter = function(type) {
-  utilizationTypeFilter = type;
-  renderUtilizationCard();
-  if (typeof renderRoomUseCard === 'function') renderRoomUseCard();
-};
-
 window.setUtilizationDay = function(day) {
   utilizationDay = day;
   renderUtilizationCard();
-};
-
-window.setTeacherLoadScope = function(scope) {
-  teacherLoadScope = scope === 'all' ? 'all' : 'level';
-  renderScheduleReports();
 };
 
 window.openOverviewTimetable = function(mode, value) {
@@ -80,6 +66,140 @@ function occupiedStretches(dayClasses) {
       else stretches.push([s, e]);
     });
   return stretches;
+}
+
+function vacantIntervals(bookings, from, to, minimum) {
+  const free = [];
+  let cursor = from;
+  for (const [start,end] of occupiedStretches(bookings)) {
+    if (start >= to) break;
+    if (start - cursor >= minimum) free.push([cursor,start]);
+    cursor = Math.max(cursor,end);
+  }
+  if (to - cursor >= minimum) free.push([cursor,to]);
+  return free;
+}
+
+function defaultVacancySearch() {
+  return {day:utilizationDay,mode:'open',from:String(CLASS_DAY_START),until:String(CLASS_DAY_END),duration:'60',seats:'',room:''};
+}
+let vacancySearch=defaultVacancySearch();
+let vacancyResults=[];
+
+function browseOpenings(day,mode) {
+  vacancySearch={...defaultVacancySearch(),day,mode,duration:'30'};
+  setReportsTab('vacant');
+}
+function openingTime(start,end) {
+  return reportClock(start)+' – '+reportClock(end);
+}
+
+function openingDuration(minutes) {
+  const hours=Math.floor(minutes/60), rest=minutes%60;
+  return [hours?hours+' hr':'',rest?rest+' min':''].filter(Boolean).join(' ');
+}
+
+function roomDaySummary(rooms,byDay,day,showDays=false) {
+  const open=[];
+  for(const room of rooms) {
+    const list=byDay.get(room.code+'|'+day)||[];
+    if(!list.length) continue;
+    const free=vacantIntervals(list,CLASS_DAY_START,CLASS_DAY_END,30);
+    if(!free.length) continue;
+    const longest=free.reduce((a,b)=>b[1]-b[0]>a[1]-a[0]?b:a);
+    open.push({room,longest});
+  }
+  open.sort((a,b)=>(b.longest[1]-b.longest[0])-(a.longest[1]-a.longest[0]));
+  const column=`<section class="ra-open-list">
+    <h4>Partly utilized <span>${open.length}</span></h4><p>Longest available period of at least 30 minutes per room.</p>
+    ${open.slice(0,4).map(({room,longest})=>`<button type="button" onclick="openRoomReport(${jsArg(room.code)})">
+      <span><strong>${escapeHtml(room.code)}</strong><small>${escapeHtml(reportRoomKind(room))} · ${Number(room.cap)||'—'} seats</small></span>
+      <span class="ra-time">${openingTime(...longest)}
+        <small>${openingDuration(longest[1]-longest[0])} free</small></span></button>`).join('')||'<p class="ra-none">No matching rooms for this day.</p>'}
+    <button class="ra-link" onclick="browseOpenings('${day}','open')">View all openings &rarr;</button>
+    </section>`;
+  const days=showDays?`<div class="ra-days">${DAYS.map(d=>`<button aria-pressed="${d===day}" onclick="utilizationDay='${d}';renderScheduleReports()">${d}</button>`).join('')}</div>`:'';
+  return `<section class="card ra-day-card"><div class="card-header"><div><h3>Room availability · ${day}</h3>
+    <p>Weekly schedule including overlapping terms. Select a room for details.</p></div>${days}</div>
+    <div class="ra-open-lists">${column}</div></section>`;
+}
+
+function vacancyCard() {
+  const f=vacancySearch;
+  const inventory=reportRooms();
+  if(!inventory.some(r=>r.code===f.room)) f.room='';
+  const select=(key,label,values)=>reportSelect(label,values,f[key],`vacancySearch.${key}=this.value;renderVacancies()`);
+  const times=[];
+  for(let t=CLASS_DAY_START;t<=CLASS_DAY_END;t+=30) times.push([t,reportClock(t)]);
+  const modes=[['open','All openings'],['partial','Partly utilized'],['exact','Free for entire time']];
+  return `<section class="card report-card ra-finder">
+    <header class="card-header"><div><h3>Find an available room</h3>
+    <p>Free periods include rooms with no bookings and account for overlapping terms.</p></div></header>
+    <div class="ra-days ra-modes">${modes.map(([mode,name])=>`<button aria-pressed="${mode===f.mode}" onclick="vacancySearch.mode='${mode}';renderScheduleReports()">${name}</button>`).join('')}</div>
+    <form id="vacancyFilters" onsubmit="return false">
+      ${select('day','Day',[['','All days'],...DAYS.map(d=>[d,d])])}
+      ${select('room','Room',[['','All rooms'],...inventory.map(r=>r.code).sort().map(c=>[c,c])])}
+      <label>Minimum seats<input class="form-input" type="number" min="1" step="1" placeholder="Any" value="${escapeHtml(f.seats)}"
+        oninput="vacancySearch.seats=this.value;renderVacancies()"></label>
+      ${select('from','From',times.slice(0,-1))}${select('until','Until',times.slice(1))}
+      ${['open','partial'].includes(f.mode)?select('duration','Minimum length',[30,60,90,120,150,180,240,300,360].map(n=>[n,openingDuration(n)])):''}
+    </form>
+    <div id="vacancyRows" aria-live="polite"></div>
+  </section>`;
+}
+
+function renderVacancies() {
+  const f=vacancySearch,box=document.getElementById('vacancyRows');
+  if(!box) return;
+  vacancyResults=[];
+  const from=Number(f.from), until=Number(f.until);
+  const minimum=f.mode==='exact'?until-from:Number(f.duration);
+  if(from>=until||minimum>until-from||!document.querySelector('#vacancyFilters input').validity.valid) {
+    box.innerHTML='<p class="report-empty">Use a positive seat count and a time window long enough for the requested duration.</p>';
+    return;
+  }
+  const inventory=reportRooms().filter(r=>(!f.room||f.room===r.code)&&(!f.seats||r.cap>=Number(f.seats)));
+  const {rooms,allByRoomDay}=computeRoomUtilization(getActiveAcademicContext().activeTerm,inventory);
+  const used=new Map(rooms.map(r=>[r.code,r.hours]));
+  const cards=[];
+  const found=new Set();
+  let count=0;
+  for(const day of DAYS) {
+    if(f.day&&f.day!==day) continue;
+    const matches=[];
+    for(const room of inventory) {
+      const list=allByRoomDay.get(room.code+'|'+day)||[];
+      if(f.mode==='partial'&&!list.length) continue;
+      const free=vacantIntervals(list,from,until,minimum);
+      if(!free.length) continue;
+      matches.push({room,free,vacant:!list.length,remaining:Math.max(0,roomWeekMaxHours(room)-used.get(room.code))});
+    }
+    if(!matches.length) continue;
+    matches.sort((a,b)=>Number(b.remaining>=minimum/60)-Number(a.remaining>=minimum/60)||Number(b.vacant)-Number(a.vacant)||a.room.code.localeCompare(b.room.code,undefined,{numeric:true}));
+    const items=matches.map(({room,free,vacant,remaining})=>{
+      found.add(room.code);
+      count+=free.length;
+      const type=reportRoomKind(room);
+      const status=vacant?'Unused':'Partly utilized';
+      const spans=free.map(([a,b])=>{
+        vacancyResults.push([day,room.code,type,room.floor||'-',room.cap,status,reportClock(a),reportClock(b),reportHours(b-a)]);
+        return `<li><span>${openingTime(a,b)}</span><b>${openingDuration(b-a)}</b></li>`;
+      }).join('');
+      const bar=free.map(([a,b])=>`<i style="left:${100*(a-CLASS_DAY_START)/(CLASS_DAY_END-CLASS_DAY_START)}%;width:${100*(b-a)/(CLASS_DAY_END-CLASS_DAY_START)}%"></i>`).join('');
+      return `<article class="ra-room">
+        <div><h5>${escapeHtml(room.code)}</h5><span class="ra-status ${vacant?'all':''}">${status}</span></div>
+        <p class="ra-room-meta"><span>${escapeHtml(type)}</span><span>${escapeHtml(String(room.floor||'—'))}</span><strong>${Number(room.cap)||'—'} seats</strong></p>
+        <ul aria-label="Available times">${spans}</ul>
+        <div class="ra-timeline" aria-hidden="true">${bar}</div>
+        <div class="ra-axis"><span>6:30 AM</span><span>7 PM</span></div>
+        <footer><span class="ra-tight">${remaining<=0?'Weekly limit reached':remaining<minimum/60?'Exceeds weekly limit':''}</span>
+        ${reportButton('View room',`openRoomReport(${jsArg(room.code)})`)}</footer>
+      </article>`;
+    });
+    cards.push(`<h4>${day} <small>${matches.length} room${matches.length===1?'':'s'}</small></h4><div class="ra-room-grid">${items.join('')}</div>`);
+  }
+  box.innerHTML=count?`<div class="ra-result-summary"><strong>${found.size} matching room${found.size===1?'':'s'} · ${count} opening${count===1?'':'s'}</strong><span>Matching free time</span></div>${cards.join('')}`:
+    '<p class="report-empty">No rooms match. Try another day, a shorter duration or fewer seats.</p>';
 }
 
 function reportStretchMinutes(stretches) {
@@ -270,26 +390,17 @@ function roomTargetBadge(hours, room = null) {
   return '<span class="badge badge-success">On target</span>';
 }
 
-function roomFilterButtonsHtml() {
-  const types = [...new Set(ROOMS.map(r => r.type))].sort();
-  if (utilizationTypeFilter !== 'All' && !types.includes(utilizationTypeFilter)) utilizationTypeFilter = 'All';
-  return ['All', ...types].map(t => `
-    <button type="button" class="btn btn-sm ${t === utilizationTypeFilter ? 'btn-primary' : 'btn-outline'}" aria-pressed="${t === utilizationTypeFilter}"
-      data-type="${escapeHtml(t)}" onclick="setUtilizationTypeFilter(this.dataset.type)">${escapeHtml(t === 'All' ? 'All Rooms' : t)}</button>`).join('');
-}
-
 function roomHoursNote(concurrent) {
-  const [target, maximum] = ROOM_WEEK_TARGET_HOURS;
-  return `<p>Weekly use = occupied hours / ${ROOM_WEEKLY_HOURS} hours per room. Target: ${target} hours. Maximum: ${maximum} hours for all room types.</p>
-    <p>Mon-Sat, 7 AM-5 PM. Early and evening classes also count.${concurrent ? ' Includes overlapping terms.' : ''}</p>`;
+  return '<p>Operating time runs from 6:30 AM to 7 PM, Monday through Saturday. Percentages use 75 hours per week. The scheduling target is 48 hours and the limit is 60.' +
+    (concurrent ? ' Includes overlapping terms.' : '') + '</p>';
 }
 
 function renderUtilizationCard() {
   const box = document.getElementById('utilizationCard');
   if (!box) return;
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  const filterButtons = roomFilterButtonsHtml();
-  const shown = ROOMS.filter(r => utilizationTypeFilter === 'All' || r.type === utilizationTypeFilter);
+
+  const shown = reportRooms();
   const shownCodes = new Set(shown.map(r => r.code));
 
   const { rooms, days, allByRoomDay, hasConcurrent } = computeRoomUtilization(activeTerm, shown);
@@ -344,15 +455,17 @@ function renderUtilizationCard() {
 
   const inUseHours = inUse.reduce((sum, r) => sum + r.hours, 0);
   const inUseAverage = inUse.length ? inUseHours / (inUse.length * ROOM_WEEKLY_HOURS) * 100 : 0;
-  const categories = utilizationTypeFilter === 'All' ? ['Lecture', 'CompLab'].flatMap(type => {
+  const categories = !reportFilters.kind ? ['Lecture', 'CompLab'].flatMap(type => {
     const group = rooms.filter(r => r.type === type);
     if (!group.length) return [];
     const total = group.reduce((n,r) => n + r.hours, 0);
     return [[pct(total / (group.length * ROOM_WEEKLY_HOURS) * 100),
       type === 'Lecture' ? 'Lecture room utilization' : 'Computer lab utilization']];
   }) : [];
+  const barLabs = rooms.filter(isBarLab);
   const tiles = [
     ...categories,
+    ...(barLabs.length ? [[hrs(barLabs.reduce((sum, room) => sum + room.hours, 0)) + ' hrs', 'Bar & Dining Lab per week']] : []),
     [pct(inUseAverage), `Average use of ${inUse.length} active rooms`],
     [pct(overall), `Across all ${shown.length} rooms`],
     [`${hrs(Math.round(occupied * 10) / 10)} <span class="util-tile-of">of ${hrs(available)} hrs</span>`, 'Hours occupied vs available'],
@@ -369,19 +482,6 @@ function renderUtilizationCard() {
       <span class="util-day-label">${escapeHtml(d.day)}</span>
     </button>`).join('');
 
-  const dayRooms = shown.map(room => {
-    const stretches = occupiedStretches(allByRoomDay.get(`${room.code}|${utilizationDay}`) || []);
-    return { code: room.code, type: room.type, stretches, hours: reportStretchMinutes(stretches).total / 60 };
-  });
-  const usedToday = dayRooms.filter(r => r.hours > 0).sort((a, b) => b.hours - a.hours || a.code.localeCompare(b.code));
-  const vacantToday = dayRooms.filter(r => r.hours === 0).sort((a, b) => a.code.localeCompare(b.code));
-  const usedList = usedToday.length === 0 ? '<p class="util-none">No rooms are used on this day.</p>' : `<ul class="util-used-list">${usedToday.map(r => `
-    <li><span class="util-room"><button type="button" class="report-jump-link" onclick="openOverviewTimetable('room', ${jsArg(r.code)})" title="Open ${escapeHtml(r.code)} timetable"><strong>${escapeHtml(r.code)}</strong></button><small>${escapeHtml(r.type)}</small></span>
-      <span class="util-used-hours">${hrs(Math.round(r.hours * 10) / 10)} hrs</span>
-      <span class="util-used-times">${r.stretches.map(([s, e]) => escapeHtml(utilizationTimeRange(s, e))).join('<br>')}</span></li>`).join('')}</ul>`;
-  const vacantList = vacantToday.length === 0 ? '<p class="util-none">Every room has at least one class on this day.</p>'
-    : `<ul class="util-vacant-list">${vacantToday.map(r => `<li><button type="button" class="report-vacant-btn" onclick="openOverviewTimetable('room', ${jsArg(r.code)})" title="${escapeHtml(r.type)} — click to view timetable">${escapeHtml(r.code)}</button></li>`).join('')}</ul>`;
-
   const roomRows = rooms.map(r => {
     const notes = [];
     if (r.otherHours > 0.01) notes.push(`incl. ${hrs(Math.round(r.otherHours * 10) / 10)} hrs overlapping`);
@@ -391,7 +491,7 @@ function renderUtilizationCard() {
     return `
       <div class="util-row" title="${escapeHtml(r.code)} (${escapeHtml(r.type)}): ${hrs(Math.round(r.hours * 10) / 10)} of ${ROOM_WEEKLY_HOURS} hrs occupied, ${hrs(Math.round(Math.max(0, ROOM_WEEKLY_HOURS - r.hours) * 10) / 10)} hrs free (${pct(r.percent)})${escapeHtml(noteText)}">
         <span class="util-room">
-          <button type="button" class="report-jump-link" onclick="openOverviewTimetable('room', ${jsArg(r.code)})" title="Open ${escapeHtml(r.code)} timetable"><strong>${escapeHtml(r.code)}</strong></button>
+          <button type="button" class="report-jump-link" onclick="openRoomReport(${jsArg(r.code)})" title="Open ${escapeHtml(r.code)} timetable"><strong>${escapeHtml(r.code)}</strong></button>
           <small>${subMeta}</small>
         </span>
         <div class="util-track" role="img" aria-label="${escapeHtml(r.code)} ${pct(r.percent)} occupied"><div class="util-fill" style="width:${barWidth(r.percent)}"></div></div>
@@ -403,7 +503,7 @@ function renderUtilizationCard() {
   box.innerHTML = `
     <div class="card-header util-header">
       <div><h3>Classroom Utilization</h3>${roomHoursNote(hasConcurrent)}</div>
-      <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
+
     </div>
     <div class="util-body">
       ${shown.length === 0 ? '<p class="report-empty">No rooms of this type yet.</p>' : `
@@ -416,218 +516,8 @@ function renderUtilizationCard() {
       </div><div><h4 class="util-subtitle">By day <small>Select a day to see room availability</small></h4>
       <div class="util-days" role="group" aria-label="Day">${dayColumns}</div>
       </div></div>
-      <div class="util-day-rooms">
-        <div class="util-day-col">
-          <h4 class="util-subtitle">In use on ${escapeHtml(utilizationDay)} <span class="util-count">${usedToday.length}</span></h4>
-          ${usedList}
-        </div>
-        <div class="util-day-col">
-          <h4 class="util-subtitle">Vacant all day on ${escapeHtml(utilizationDay)} <span class="util-count">${vacantToday.length}</span></h4>
-          ${vacantList}
-        </div>
-      </div>
-      <h4 class="util-subtitle">Weekly hours by room <small>Select a room to view its timetable</small></h4>
+      ${roomDaySummary(shown,allByRoomDay,utilizationDay)}
+      <h4 class="util-subtitle">Weekly hours by room <small>Select a room to view its details</small></h4>
       <div class="util-rows">${roomRows}</div>`}
     </div>`;
 }
-
-function renderRoomUseCard() {
-  const box = document.getElementById('roomUseCard');
-  if (!box) return;
-  const { activeTerm } = getActiveAcademicContext();
-  const filterButtons = roomFilterButtonsHtml();
-  const shown = ROOMS.filter(r => utilizationTypeFilter === 'All' || r.type === utilizationTypeFilter);
-  const { rooms, hasConcurrent } = computeRoomUtilization(activeTerm, shown);
-  const hrs = h => h.toLocaleString('en-US', { maximumFractionDigits: 1 });
-
-  box.innerHTML = `
-    <div class="card-header util-header">
-      <div><h3>Room Details</h3>${roomHoursNote(hasConcurrent)}</div>
-      <div class="util-filter" role="group" aria-label="Room type">${filterButtons}</div>
-    </div>
-    ${reportTable(
-      ['Room', 'Type', 'Classes', 'Hours', 'Weekly use', 'Target'],
-      rooms.map(r => {
-        const notes = [];
-        if (r.otherHours > 0.01) notes.push(`incl. ${hrs(Math.round(r.otherHours * 10) / 10)} hrs overlapping`);
-        if (r.extendedHours > 0.01) notes.push(`incl. ${hrs(Math.round(r.extendedHours * 10) / 10)} hrs outside 7 AM–5 PM`);
-        return [
-          `<button type="button" class="report-jump-link" onclick="openOverviewTimetable('room', ${jsArg(r.code)})" title="Open ${escapeHtml(r.code)} timetable"><strong>${escapeHtml(r.code)}</strong></button>`,
-          escapeHtml(r.type),
-          r.allClasses,
-          `${r.hours.toFixed(1)} hrs${notes.length ? ` <span class="report-subnote">(${escapeHtml(notes.join('; '))})</span>` : ''}`,
-          `${r.percent}%`,
-          roomTargetBadge(r.hours, r)
-        ];
-      }),
-      'No rooms match this filter.'
-    )}`;
-}
-
-function reportsTermSwitcherHtml(activeSy, activeTerm) {
-  const canEdit = typeof canEditSchedule === 'function' && canEditSchedule();
-  const { currentTerms } = getSchoolCurrentContext();
-  let list = canEdit
-    ? SCHOOL_TERMS.filter(t => t.yearId === activeSy.id).slice().sort((a, b) => (schoolLevelOfTerm(a) === 'shs' ? 1 : 0) - (schoolLevelOfTerm(b) === 'shs' ? 1 : 0) || a.id - b.id)
-    : currentTerms.slice();
-  if (!list.some(t => t.id === activeTerm.id)) list.unshift(activeTerm);
-  if (list.length <= 1) return '';
-  const options = list.map(t => {
-    const lvl = schoolLevelOfTerm(t) === 'shs' ? 'SHS' : 'College';
-    const currentTag = t.isActive ? ' (current)' : '';
-    return `<option value="${t.id}" ${t.id === activeTerm.id ? 'selected' : ''}>${lvl} · ${escapeHtml(t.termName)}${currentTag}</option>`;
-  }).join('');
-  return `<div class="report-term-picker">
-    <label for="reportsTermSelect">Term:</label>
-    <select id="reportsTermSelect" class="form-input" onchange="setViewingTerm(Number(this.value))">${options}</select>
-  </div>`;
-}
-
-function renderScheduleReports() {
-  const root = document.getElementById('reportsContent');
-  if (!root) return;
-
-  const { activeSy, activeTerm } = getActiveAcademicContext();
-  const termLevel = termSchoolLevel(activeTerm.id);
-  const termLevelLabel = termLevel === 'shs' ? 'SHS' : 'College';
-  const classes = activeTermClasses();
-  const canEdit = typeof canEditSchedule === 'function' && canEditSchedule();
-  const publication = !canEdit && typeof termPublication === 'function' ? termPublication(activeTerm.id) : null;
-
-  const byInstructor = new Map();
-  for (const c of classes) {
-    let entry = byInstructor.get(c.instructor);
-    if (!entry) { entry = { count: 0, minutes: 0, units: 0 }; byInstructor.set(c.instructor, entry); }
-    entry.count++;
-    entry.minutes += classMinutes(c);
-    entry.units += classUnits(c);
-  }
-  const otherLoadMap = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
-
-  const allLoads = FACULTY.map(fac => {
-    const otherUnits = otherLoadMap.get(fac.name) || 0;
-    const stats = byInstructor.get(fac.name) || { count: 0, minutes: 0, units: 0 };
-    const level = facultyTeachingLevel(fac);
-    const matchesLevel = facultyTeachesLevel(fac, termLevel) || stats.count > 0;
-    return {
-      name: fac.name,
-      status: fac.status || 'Full-time',
-      level,
-      matchesLevel,
-      classes: stats.count,
-      hours: stats.minutes / 60,
-      units: stats.units + otherUnits,
-      otherUnits,
-      min: facultyMinUnits(fac, termLevel),
-      max: facultyMaxUnits(fac)
-    };
-  }).sort((a, b) => b.units - a.units || a.name.localeCompare(b.name));
-
-  const levelLoads = allLoads.filter(l => l.matchesLevel);
-  const shownLoads = teacherLoadScope === 'all' ? allLoads : levelLoads;
-
-  const missing = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).flatMap(section =>
-    sectionSubjectProgress(section)
-      .filter(p => p.scheduledMinutes < p.requiredMinutes)
-      .map(p => ({
-        section: section.code,
-        subject: p.subject,
-        label: p.label,
-        required: p.requiredMinutes / 60,
-        scheduled: p.scheduledMinutes / 60,
-        remaining: (p.requiredMinutes - p.scheduledMinutes) / 60
-      })));
-
-  const noClasses = l => l.classes === 0 && l.units <= 0.001;
-  const overLimit = levelLoads.filter(l => l.units > l.max + 0.001);
-  const underMin = levelLoads.filter(l => (l.status === 'Full-time' || !noClasses(l)) && l.units < l.min - 0.001);
-
-  const summary = [
-    ['Classes this term', classes.length, 'utilization', 'View Classroom Utilization'],
-    ['Components missing hours', missing.length, 'missing', 'View Subjects Missing Hours'],
-    ['Faculty above maximum', overLimit.length, 'loads', 'View Faculty Loads'],
-    ['Faculty below minimum', underMin.length, 'loads', 'View Faculty Loads']
-  ];
-  const loadBadge = l => l.units > l.max + 0.001 ? '<span class="badge badge-danger">Above maximum</span>'
-    : noClasses(l) ? '<span class="badge">No classes</span>'
-    : l.units < l.min - 0.001 ? '<span class="badge badge-warning">Below minimum</span>' : '<span class="badge badge-success">Within range</span>';
-  const levelLabel = lvl => {
-    const shortLabel = lvl === 'shs' ? 'SHS' : lvl === 'mixed' ? 'Both' : 'College';
-    return `<small class="report-level" title="${escapeHtml(TEACHING_LEVEL_NAMES[lvl] || shortLabel)}">${shortLabel}</small>`;
-  };
-
-  const tabs = [
-    ['utilization', 'Classroom Utilization'],
-    ['missing', `Missing Hours${missing.length ? ` (${missing.length})` : ''}`],
-    ['loads', 'Faculty Loads'],
-    ['rooms', 'Room Details']
-  ];
-  if (!tabs.some(([key]) => key === reportsTab)) reportsTab = 'utilization';
-  const panel = (key, html) => `<div class="report-tab-panel" id="reportPanel-${key}" role="tabpanel" aria-labelledby="reportTab-${key}" ${key === reportsTab ? '' : 'hidden'}>${html}</div>`;
-  const termHeading = `${activeTerm.termName} ${activeSy.yearCode} · ${termLevelLabel}` + (publication ? ` · Published ${publishedAtLabel(publication)}` : '');
-
-  root.innerHTML = `
-    <div class="report-header-bar">
-      <p class="report-term">${escapeHtml(termHeading)}</p>
-      ${reportsTermSwitcherHtml(activeSy, activeTerm)}
-    </div>
-    <div class="stats-row">${summary.map(([label, value, tabKey, title]) => `
-      <button type="button" class="stat-card report-kpi-btn${value && tabKey !== 'utilization' ? ' report-attention' : ''}" onclick="setReportsTab('${tabKey}')" title="${escapeHtml(title)}">
-        <div><div class="stat-value">${value}</div><div class="stat-label">${escapeHtml(label)}</div></div>
-      </button>`).join('')}
-    </div>
-    <div class="report-tabs" role="tablist" aria-label="Schedule Overview sections">
-      ${tabs.map(([key, label]) => `<button type="button" class="report-tab${key === reportsTab ? ' is-active' : ''}" role="tab" id="reportTab-${key}"
-        aria-selected="${key === reportsTab}" aria-controls="reportPanel-${key}" data-tab="${key}" onclick="setReportsTab(this.dataset.tab)">${escapeHtml(label)}</button>`).join('')}
-    </div>
-    ${panel('utilization', '<div class="card report-card" id="utilizationCard"></div>')}
-    ${panel('missing', `<div class="card report-card"><div class="card-header"><div><h3>Missing Hours</h3><p>Each row shows a subject or component with missing weekly hours. Select a section to view its timetable.</p></div></div>
-      ${reportTable(
-        ['Section', 'Subject', 'Required', 'Scheduled', 'Remaining'],
-        missing.map(m => [
-          `<button type="button" class="report-jump-link" onclick="openOverviewTimetable('section', ${jsArg(m.section)})" title="Open ${escapeHtml(m.section)} timetable"><strong>${escapeHtml(m.section)}</strong></button>`,
-          `${escapeHtml(m.label)} ${escapeHtml(m.subject.name)}`,
-          `${formatUnits(m.required)} hrs`,
-          `${formatUnits(m.scheduled)} hrs`,
-          `<strong style="color:var(--warning);">${formatUnits(m.remaining)} hrs</strong>`
-        ]),
-        'Every subject has its full weekly hours.'
-      )}
-    </div>`)}
-    ${panel('loads', `<div class="card report-card"><div class="card-header util-header"><div><h3>Faculty Loads</h3><p>Units include overlapping terms. Hours cover this term only. Each SHS teaching hour counts as one unit.</p></div>
-      <div class="util-filter" role="group" aria-label="Teacher level filter">
-        <button type="button" class="btn btn-sm ${teacherLoadScope === 'level' ? 'btn-primary' : 'btn-outline'}" aria-pressed="${teacherLoadScope === 'level'}" onclick="setTeacherLoadScope('level')">${termLevelLabel} Faculty (${levelLoads.length})</button>
-        <button type="button" class="btn btn-sm ${teacherLoadScope === 'all' ? 'btn-primary' : 'btn-outline'}" aria-pressed="${teacherLoadScope === 'all'}" onclick="setTeacherLoadScope('all')">All Faculty (${allLoads.length})</button>
-      </div></div>
-      ${reportTable(
-        ['Faculty', 'Employment', 'Classes', 'Units / range', 'Term hours', 'Load status'],
-        shownLoads.map(l => [
-          `<button type="button" class="report-jump-link" onclick="openOverviewTimetable('teacher', ${jsArg(l.name)})" title="Open ${escapeHtml(l.name)} timetable"><strong>${escapeHtml(l.name)}</strong></button>${levelLabel(l.level)}`,
-          escapeHtml(l.status),
-          l.classes,
-          `${formatUnits(l.units)} / ${l.min}-${l.max}${l.otherUnits > 0 ? `<small class="report-level">Includes ${formatUnits(l.otherUnits)} overlapping units</small>` : ''}`,
-          l.hours.toFixed(1),
-          loadBadge(l)
-        ]),
-        'No teachers match this filter.'
-      )}
-    </div>`)}
-    ${panel('rooms', '<div class="card report-card" id="roomUseCard"></div>')}
-  `;
-  renderUtilizationCard();
-  renderRoomUseCard();
-}
-
-let reportsTab = 'utilization';
-try { reportsTab = localStorage.getItem('sti_reports_tab') || 'utilization'; } catch (e) { }
-
-window.setReportsTab = function(key) {
-  reportsTab = key;
-  try { localStorage.setItem('sti_reports_tab', key); } catch (e) { }
-  document.querySelectorAll('#reportsContent .report-tab').forEach(tab => {
-    const active = tab.dataset.tab === key;
-    tab.classList.toggle('is-active', active);
-    tab.setAttribute('aria-selected', String(active));
-  });
-  document.querySelectorAll('#reportsContent .report-tab-panel').forEach(p => { p.hidden = p.id !== `reportPanel-${key}`; });
-};

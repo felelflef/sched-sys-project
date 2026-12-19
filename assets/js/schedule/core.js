@@ -65,7 +65,8 @@ const INPUT_RULES = {
   fullName: v => {
     const [first, ...rest] = v.split(/\s+/);
     if (first.length > 50 || rest.join(' ').length > 50) return 'First and last name must each be 50 characters or fewer.';
-    return INPUT_RULES.name('Full name', v);
+    return /^\p{L}[\p{L}\p{M}0-9 .'\u2019-]*$/u.test(v)
+      ? null : 'Start with a letter. Use letters, numbers, spaces, periods, apostrophes or hyphens.';
   }
 };
 

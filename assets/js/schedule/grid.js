@@ -1,3 +1,14 @@
+function timetableYear(c) {
+  const termId = c.termId ?? getActiveAcademicContext().activeTerm.id;
+  if (termSchoolLevel(termId) === 'shs') return 0;
+  const year = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code === c.section)?.year ?? c.year;
+  return /^[1-4]$/.test(String(year)) ? Number(year) : 0;
+}
+
+function applyTimetableColors(body) {
+  body.closest('.timetable-sheet-card').classList.toggle('by-academic-year', activeSchoolLevel() === 'tertiary');
+}
+
 function updateSectionDropdown() {
   const prog = document.getElementById('programFilter')?.value || 'all';
   const yr = document.getElementById('yearFilter')?.value || 'all';
@@ -110,6 +121,7 @@ function setSheetStat(index, label, value) {
 function renderGrid() {
   const tbody = document.getElementById('sectionGridBody');
   if (!tbody) return;
+  applyTimetableColors(tbody);
   applyScheduleRole();
   queueUnassignedBannerRefresh();
   if (!canEditSchedule() && ACTIVE_SCHEDULE_STEP !== 7) {
@@ -270,7 +282,7 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
         ].join('');
 
         rowsHtml += `
-          <td class="class-block-cell type-${escapeHtml(itemType)} room-${roomKind} ${conflictClass}"
+          <td class="class-block-cell type-${escapeHtml(itemType)} room-${roomKind} ${conflictClass}" data-academic-year="${timetableYear(item)}"
               rowspan="${cell.rowspan}"
               ${cellReadOnly ? '' : `draggable="true" data-class-id="${escapeHtml(item.id)}"
               ondragstart="handleClassDragStart(event, '${item.id}')"

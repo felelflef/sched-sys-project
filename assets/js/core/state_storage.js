@@ -18,7 +18,7 @@ function loadStateFromStorage() {
     if (st) SCHOOL_TERMS = JSON.parse(st);
 
     const cs = localStorage.getItem('sti_curriculum_subjects');
-    if (cs) CURRICULUM_SUBJECTS = JSON.parse(cs);
+    if (cs) CURRICULUM_SUBJECTS = JSON.parse(cs).map(applyCollegeLab);
 
     const as = localStorage.getItem('sti_academic_sections');
     if (as) {
@@ -40,7 +40,7 @@ function loadStateFromStorage() {
     if (Array.isArray(storedCatalog) && storedCatalog.length > 0) SUBJECTS = storedCatalog;
 
     const storedSets = JSON.parse(localStorage.getItem('sti_subject_sets') || 'null');
-    if (Array.isArray(storedSets)) SUBJECT_SETS = storedSets;
+    if (Array.isArray(storedSets)) SUBJECT_SETS = storedSets.map(set => ({ ...set, items: set.items.map(applyCollegeLab) }));
 
     const storedDepts = JSON.parse(localStorage.getItem('sti_departments') || 'null');
     if (Array.isArray(storedDepts) && storedDepts.length > 0) DEPARTMENTS = storedDepts;

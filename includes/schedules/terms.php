@@ -317,6 +317,14 @@ if ($action === 'save_term_subject') {
     $lecture_hours = requireValidHours('Lecture hours', $input['lecture_hours'] ?? 3.0);
     $lab_hours = requireValidHours('Lab hours', $input['lab_hours'] ?? 0.0);
     $lab_units = isset($input['lab_units']) && $input['lab_units'] !== '' ? requireIntInRange('Lab units', $input['lab_units'], 0, $units) : null;
+    $rule = collegeLabRule($program, $subject_code);
+    if ($rule) {
+        $lecture_hours = $rule['lecture'];
+        $lab_hours = $rule['labHours'];
+        $lab_units = $rule['labUnits'];
+        $units = $lecture_hours + $lab_units;
+        $subject_type = 'lab';
+    }
     if ($lab_units !== null) {
         if ($lab_units > 0 && $lab_hours <= 0) rejectInput('This subject has lab units, so give it some lab hours a week.');
         if ($lab_units === 0 && $lab_hours > 0) rejectInput('This subject has lab hours but no lab units. Set its lab units, or clear the lab hours.');

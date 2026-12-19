@@ -12,19 +12,9 @@
         <input type="text" id="newUserName" class="form-input" placeholder="e.g. Prof. Maria Santos" />
       </div>
       <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label">Institutional Email</label>
-        <input type="email" id="newUserEmail" class="form-input" placeholder="e.g. maria.santos@sti.edu" />
-      </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label style="display:flex; gap:8px; align-items:flex-start; font-size:0.929rem; cursor:pointer;">
-          <input type="checkbox" id="newUserSendEmail" onchange="updateNewUserPasswordField()" style="margin-top:3px;" />
-          <span>Email the sign-in details to this person<br><small id="newUserSendEmailNote" style="color:var(--text-secondary);"></small></span>
-        </label>
-      </div>
-      <div class="form-group" style="margin-bottom:14px;" id="newUserSendToGroup">
-        <label class="form-label" for="newUserSendTo">Send the sign-in details to <span style="font-size:0.857rem; color:var(--text-secondary); font-weight:normal;">(optional)</span></label>
-        <input type="email" id="newUserSendTo" class="form-input" maxlength="100" placeholder="e.g. maria.santos@gmail.com" />
-        <span class="field-hint">Any email address they can open. Leave blank to send to the @sti.edu email above. They still sign in with the @sti.edu email.</span>
+        <label class="form-label" for="newUsername">Username</label>
+        <input type="text" id="newUsername" class="form-input" placeholder="e.g. maria.santos" maxlength="64" autocapitalize="none" spellcheck="false" />
+        <span class="field-hint">Use letters, numbers, dots, hyphens or underscores. Usernames are case-insensitive.</span>
       </div>
       <div class="form-group" style="margin-bottom:14px;" id="newUserPasswordGroup">
         <label class="form-label">Account Password <span style="font-size:0.857rem; color:var(--text-secondary); font-weight:normal;">(at least 8 characters)</span></label>

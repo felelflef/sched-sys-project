@@ -9,8 +9,14 @@
     </div>
     <label for="viewerSelect" id="viewerSelectLabel">Section:</label>
     <select id="viewerSelect" onchange="setViewerSelection(this.value)"></select>
-    <div class="viewer-export-buttons">
-      <button class="btn btn-outline" onclick="exportViewerPdf()">Download PDF</button>
+    <div class="viewer-export-buttons" role="group" aria-label="Download schedules as PDF">
+      <button class="btn btn-primary" onclick="exportViewerPdf()">Download PDF</button>
+      <select class="form-input" aria-label="Batch PDF type" id="viewerBatchMode">
+        <option value="section">All sections</option>
+        <option value="teacher">All teachers</option>
+        <option value="room">All rooms</option>
+      </select>
+      <button class="btn btn-outline" onclick="exportViewerBatchPdf(document.getElementById('viewerBatchMode').value)">Export all (PDF)</button>
     </div>
   </div>
 

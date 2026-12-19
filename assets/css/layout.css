@@ -113,7 +113,7 @@ html.has-active-session .app {
 .login-field .field-icon {
   position: relative;
 }
-.login-field .field-icon svg {
+.login-field .field-icon > svg {
   position: absolute;
   left: 12px;
   top: 50%;
@@ -126,6 +126,24 @@ html.has-active-session .app {
 .login-field .field-icon select {
   padding-left: 38px;
 }
+#loginPassword { padding-right: 46px; }
+#toggleLoginPassword {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+#toggleLoginPassword svg { width: 19px; height: 19px; }
+#toggleLoginPassword:hover { color: var(--accent-primary); }
+#toggleLoginPassword:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -4px; }
+#loginPassword[type="password"] + button .eye-slash { display: none; }
+#loginPassword::-ms-reveal { display: none; }
 .btn-login {
   width: 100%;
   padding: 11px 20px;

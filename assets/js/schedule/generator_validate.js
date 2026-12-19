@@ -77,7 +77,7 @@ function generatedDraftProblem(classes, termId) {
     used.set(c.room, (used.get(c.room) || 0) + classMinutes(c));
     if (used.get(c.room) > roomWeekMaxHours() * 60)
       return c.room + ' exceeds the ' + roomWeekMaxHours() + '-hour weekly limit including overlapping terms.';
-    const shift = sectionShiftProblem(c, sec);
+    const shift = sectionShiftProblem(c, sec, generationWindows);
     if (shift) return shift;
     const part = classPart(c, subj, sec.program);
     const key = [sec.code, subj.code, part].join('|');
@@ -297,7 +297,7 @@ function auditTimetable(rows, termId) {
       errors.add(label+' invalid meeting.'); return;
     }
     const {sec,s} = entry;
-    const [open,close] = SHIFT_WINDOWS[sec.shift] || SHIFT_WINDOWS.AM;
+    const [open,close] = allowedSectionWindow(sec, generationWindows, end);
     if (start < open || end > close) errors.add(label+' outside shift.');
     const choice = sec.subjectTeachers?.[s.code.toUpperCase()];
     if ((choice && choice.toLowerCase() !== f.email?.toLowerCase()) || !facultyTeachesLevel(f,level) ||

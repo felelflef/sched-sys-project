@@ -3,16 +3,16 @@ const viewerSelection = { section: '', teacher: '', room: '' };
 const VIEWER_LABELS = { section: 'Section', teacher: 'Teacher', room: 'Room' };
 let viewerDefaultedFor = null;
 
-function viewerOptions(activeTerm, termClasses) {
+function viewerOptions(activeTerm, termClasses, mode = viewerMode) {
   const byLabel = (a, b) => a.label.localeCompare(b.label);
 
-  if (viewerMode === 'section') {
+  if (mode === 'section') {
     return ACADEMIC_SECTIONS
       .filter(s => s.termId === activeTerm.id)
       .map(s => ({ value: s.code, label: `${s.code} (${s.name})` }))
       .sort(byLabel);
   }
-  if (viewerMode === 'room') {
+  if (mode === 'room') {
     return ROOMS
       .map(r => ({ value: r.code, label: `${r.code} (${r.type}, ${r.cap} seats)` }))
       .sort(byLabel);
@@ -34,18 +34,18 @@ function viewerOptions(activeTerm, termClasses) {
   }).sort((a, b) => b.units - a.units || a.value.localeCompare(b.value));
 }
 
-function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
+function viewerSheetDetails(selected, classes, activeTerm, termLabel, mode = viewerMode) {
   const totalUnits = totalSubjectUnits(classes);
   const weeklyHours = classes.reduce((sum, c) => sum + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)), 0) / 60;
 
-  if (viewerMode === 'section') {
+  if (mode === 'section') {
     const sec = ACADEMIC_SECTIONS.find(s => s.code === selected && s.termId === activeTerm.id);
     return {
       subtitle: sec ? `${sec.program} • ${yearLevelLabel(sec.year)} (${sec.name}) • ${sec.shift || 'AM'} shift • ${termLabel}` : termLabel,
       stats: [['Total Units', String(totalUnits)], ['# of Students', String(sec ? sec.studentCount : 0)], ['Adviser', sectionAdviserName(sec) || '—']]
     };
   }
-  if (viewerMode === 'room') {
+  if (mode === 'room') {
     const room = ROOMS.find(r => r.code === selected);
     return {
       subtitle: `Room Timetable • ${termLabel}`,
@@ -63,6 +63,7 @@ function viewerSheetDetails(selected, classes, activeTerm, termLabel) {
 function renderScheduleViewer() {
   const body = document.getElementById('viewerGridBody');
   if (!body) return;
+  applyTimetableColors(body);
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const { currentTerms } = getSchoolCurrentContext();
@@ -141,7 +142,7 @@ function renderViewerDayList(classes) {
     const list = classes.filter(c => c.day === day).sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
     if (!list.length) return '';
     return `<section class="viewer-day"><h4>${VIEWER_DAY_NAMES[day]}</h4><ul>${list.map(c => `
-      <li class="viewer-day-class room-${roomKindOf(c.room)}" title="${escapeHtml(c.subjectCode || '')}${classPartTag(c)}">
+      <li class="viewer-day-class room-${roomKindOf(c.room)}" data-academic-year="${timetableYear(c)}" title="${escapeHtml(c.subjectCode || '')}${classPartTag(c)}">
         <div class="viewer-day-time">${formatTime12(c.startTime)} – ${formatTime12(c.endTime)} · <span class="viewer-day-kind">${ROOM_KIND_LABELS[roomKindOf(c.room)]}</span></div>
         ${classBlockHtml(c)}
       </li>`).join('')}</ul></section>`;
@@ -149,9 +150,38 @@ function renderViewerDayList(classes) {
   box.innerHTML = days || '<p class="viewer-day-empty">No classes this week.</p>';
 }
 
-function viewerClassesFor(selected, termClasses) {
-  return termClasses.filter(c => viewerMode === 'section' ? c.section === selected : viewerMode === 'room' ? c.room === selected : c.instructor === selected);
+function viewerClassesFor(selected, termClasses, mode = viewerMode) {
+  return termClasses.filter(c => mode === 'section' ? c.section === selected : mode === 'room' ? c.room === selected : c.instructor === selected);
 }
+
+window.exportViewerBatchPdf = function(mode) {
+  if (pdfExportBusy) return;
+  if (!pdfToolsReady()) return alert(PDF_TOOLS_MISSING);
+  const { activeSy, activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return alert('Select a term to export.');
+  const classes = activeTermClasses();
+  const options = viewerOptions(activeTerm, classes, mode);
+  const label = VIEWER_LABELS[mode] + 's';
+  if (!options.length) return alert('No ' + label.toLowerCase() + ' to export.');
+  const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
+  const termLabel = activeTerm.termName + ' ' + activeSy.yearCode +
+    (publication ? ' - Published ' + publishedAtLabel(publication) : '');
+  pdfExportBusy = true;
+  try {
+    const pdf = newTimetablePdf();
+    options.forEach(({ value }, index) => {
+      const rows = viewerClassesFor(value, classes, mode);
+      const head = viewerSheetDetails(value, rows, activeTerm, termLabel, mode);
+      drawTimetablePage(pdf, null, rows, mode, index === 0, { ...head, title: value });
+    });
+    pdf.save(exportFileName('All ' + label + ' Timetables', 'pdf'));
+  } catch (error) {
+    console.error('Viewer batch PDF failed', error);
+    alert('Could not create the PDF. Please try again.');
+  } finally {
+    pdfExportBusy = false;
+  }
+};
 
 window.exportViewerPdf = function() {
   const selected = viewerSelection[viewerMode];

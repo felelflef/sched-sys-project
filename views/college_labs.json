@@ -1,0 +1,44 @@
+[
+  {
+    "programs": ["HRS"], "room": "Bar", "lecture": 2, "labUnits": 3, "labHours": 3,
+    "codes": ["HOSP1012"]
+  },
+  {
+    "programs": ["HRS"], "room": "Kitchen", "lecture": 2, "labUnits": 5, "labHours": 5,
+    "codes": ["HOSP1001"]
+  },
+  {
+    "programs": ["HRS"], "room": "Kitchen", "lecture": 2, "labUnits": 3, "labHours": 3,
+    "codes": ["HOSP1004", "HOSP1006", "HOSP1010", "HOSP1011"]
+  },
+  {
+    "programs": ["BSTM"], "room": "Tourism", "lecture": 2, "labUnits": 1, "labHours": 3,
+    "codes": ["CTHC1011", "TOUR1021"]
+  },
+  {
+    "programs": ["BSTM"], "room": "CompLab", "lecture": 2, "labUnits": 1, "labHours": 3,
+    "codes": ["TOUR1012", "TOUR1016", "TOUR1022"]
+  },
+  {
+    "programs": ["BSCS", "BSIT"], "room": "CompLab", "lecture": 2, "labUnits": 1, "labHours": 3,
+    "codes": [
+      "CITE1003", "CITE1004", "CITE1006", "CITE1008", "CITE1010", "CITE1011",
+      "COSC1003", "COSC1007", "COSC1008", "COSC1015", "COSC1020", "COSC1021",
+      "COSC1023", "COSC1025", "COSC1026", "COSC1042", "COSC1049", "COSC1050",
+      "INSY1005", "INSY1010", "INSY1011", "INTE1005", "INTE1006", "INTE1010",
+      "INTE1015", "INTE1019", "INTE1021", "INTE1024", "INTE1027", "INTE1030",
+      "INTE1031", "INTE1039", "INTE1040", "INTE1041", "INTE1056", "INTE1083", "INTE1084",
+      "COSC1010", "COSC1012", "COSC1030", "COSC1031", "COSC1032", "COSC1033",
+      "ENGR1035", "ENGR1037", "INTE1044", "INTE1047", "INTE1048", "INTE1049",
+      "INTE1050", "INTE1051", "INTE1054", "INTE1055", "INTE1085", "INTE1086"
+    ]
+  },
+  {
+    "programs": ["BSTM"], "room": "CompLab", "lecture": 0, "labUnits": 1, "labHours": 3,
+    "codes": ["STIC1003"]
+  },
+  {
+    "programs": ["HRS"], "room": "CompLab", "lecture": 0, "labUnits": 3, "labHours": 3,
+    "codes": ["STIC1004"]
+  }
+]

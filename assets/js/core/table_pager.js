@@ -31,9 +31,11 @@ function pagerPageNumbers(page, pages) {
 function pageList(list) {
   const items = [...list.children];
   let state = pagerState.get(list);
-  const firstText = items[0] ? items[0].textContent : '';
-  const sameList = state && ((state.first && list.contains(state.first)) || (state.firstText === firstText && items.length >= state.count));
-  if (!sameList) state = { page: 1 };
+  const firstText = items[0]?.textContent || '';
+  // A removal rebuilds the rows. Keep the current page and clamp it below.
+  const removed = state && items.length === state.count - 1 && state.firstText === firstText;
+  if (!state || (!removed && !list.contains(state.first) &&
+      (state.firstText !== firstText || items.length < state.count))) state = { page: 1 };
   const size = pagerSize || items.length || 1;
   const pages = Math.max(1, Math.ceil(items.length / size));
   state.page = Math.min(Math.max(1, state.page), pages);

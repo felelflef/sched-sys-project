@@ -12,10 +12,6 @@
       <div class="stat-icon orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
       <div><div class="stat-value" id="statPartTimeFaculty">0</div><div class="stat-label">Part-time</div></div>
     </div>
-    <div class="stat-card">
-      <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg></div>
-      <div><div class="stat-value" id="statFccCertificates">0</div><div class="stat-label">FCC Certificates</div></div>
-    </div>
   </div>
 
   <div class="card">
@@ -28,7 +24,6 @@
         <button class="btn btn-outline" id="btnManageDepts" onclick="openDeptModal()">Manage Departments</button>
         <button class="btn btn-outline" id="btnManageCerts" onclick="openCertModal()">FCC Certificates</button>
         <button class="btn btn-outline" id="btnDefaultLoads" onclick="openDefaultLoadsModal()">Default Loads</button>
-        <button class="btn btn-primary" id="btnAddFaculty" onclick="openAddFacultyModal()">+ Add Faculty</button>
       </div>
     </div>
     <div class="card-body card-filters">
@@ -58,7 +53,7 @@
         </div>
         <div class="filter-group">
           <label for="facultySearchInput">Search:</label>
-          <input type="search" id="facultySearchInput" class="form-input filter-search" placeholder="Name or email..." oninput="renderFacultyCards()" />
+          <input type="search" id="facultySearchInput" class="form-input filter-search" placeholder="Name or username..." oninput="renderFacultyCards()" />
         </div>
       </div>
     </div>
@@ -71,7 +66,7 @@
               <th style="width:140px;">Department</th>
               <th style="width:110px;">Status</th>
               <th style="width:110px;">Teaches</th>
-              <th title="Each certificate lets this teacher teach every catalog subject in its areas">FCC Certificates</th>
+              <th>Load (units)</th>
               <th style="text-align:right;">Actions</th>
             </tr>
           </thead>

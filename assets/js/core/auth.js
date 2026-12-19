@@ -94,14 +94,13 @@ window.addEventListener('storage', (e) => {
 document.addEventListener('DOMContentLoaded', () => {
   restoreUserSession();
   const btnLogin = document.getElementById('btnLogin');
-  if (btnLogin) btnLogin.addEventListener('click', handleLogin);
-
-  const loginForm = document.getElementById('loginForm');
-  if (loginForm) {
-    loginForm.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') handleLogin();
-    });
-  }
+  btnLogin?.form?.addEventListener('submit', event => {
+    event.preventDefault();
+    handleLogin();
+  });
+  document.getElementById('toggleLoginPassword')?.addEventListener('click', () => {
+    setLoginPasswordVisible(document.getElementById('loginPassword').type === 'password');
+  });
 });
 
 function restoreUserSession() {
@@ -195,7 +194,14 @@ function stopSessionHeartbeat() {
   }
 }
 
-function showSignInPage(clearEmail) {
+function setLoginPasswordVisible(visible) {
+  const button = document.getElementById('toggleLoginPassword');
+  document.getElementById('loginPassword').type = visible ? 'text' : 'password';
+  button.title = visible ? 'Hide password' : 'Show password';
+  button.setAttribute('aria-label', button.title);
+}
+
+function showSignInPage(clearUsername) {
   stopSessionHeartbeat();
 
   document.documentElement.classList.remove('has-active-session');
@@ -215,7 +221,8 @@ function showSignInPage(clearEmail) {
     appShell.style.display = 'none';
     loginPage.style.display = 'flex';
     loginPage.classList.remove('hidden');
-    if (clearEmail) document.getElementById('loginEmail').value = '';
+    if (clearUsername) document.getElementById('loginUsername').value = '';
+    setLoginPasswordVisible(false);
     document.getElementById('loginPassword').value = '';
   }
 }
@@ -395,36 +402,38 @@ async function syncUsersFromDB() {
 }
 
 async function handleLogin() {
-  const email = document.getElementById('loginEmail').value.trim();
+  const username = document.getElementById('loginUsername').value.trim().toLowerCase();
   const password = document.getElementById('loginPassword').value.trim();
   const btn = document.getElementById('btnLogin');
   const errorEl = document.getElementById('loginError');
 
   errorEl.classList.remove('show');
 
-  if (!email || !password) {
-    document.getElementById('loginErrorMsg').textContent = 'Please enter both email and password.';
+  if (!username || !password || !/^[a-z0-9._-]+$/.test(username)) {
+    document.getElementById('loginErrorMsg').textContent = !username || !password
+      ? 'Please enter your username and password.'
+      : 'Use the part of your school email before @sti.edu.';
     errorEl.classList.add('show');
     return;
   }
 
   if (btn.classList.contains('loading')) return;
   btn.classList.add('loading');
-  const normalizedEmail = email.toLowerCase();
+  setLoginPasswordVisible(false);
 
   try {
     const res = await fetch('api/auth.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: normalizedEmail, password })
+      body: JSON.stringify({ username, password })
     });
     const data = await res.json().catch(() => null);
     if (res.ok && data && data.success && data.user) {
       btn.classList.remove('loading');
       csrfToken = data.csrf_token || null;
-      completeLoginTransition(data.user, normalizedEmail, data.session_token);
+      document.getElementById('loginPassword').value = '';
+      completeLoginTransition(data.user, data.user.email, data.session_token);
       if (data.user.must_change_password && typeof requirePasswordChange === 'function') {
-        document.getElementById('loginPassword').value = '';
         requirePasswordChange(password);
         return;
       }
@@ -450,12 +459,7 @@ async function handleLogin() {
   setTimeout(() => {
     btn.classList.remove('loading');
 
-    if (!normalizedEmail.endsWith('@sti.edu')) {
-      document.getElementById('loginErrorMsg').textContent = 'Access restricted to @sti.edu accounts only.';
-      errorEl.classList.add('show');
-      return;
-    }
-
+    const normalizedEmail = username + '@sti.edu';
     const user = VALID_USERS[normalizedEmail];
     if (!user) {
       document.getElementById('loginErrorMsg').textContent = 'Account not found. Please contact an administrator.';
@@ -470,6 +474,7 @@ async function handleLogin() {
       return;
     }
 
+    document.getElementById('loginPassword').value = '';
     completeLoginTransition(user, normalizedEmail, 'offline_' + CURRENT_INSTANCE_ID);
   }, 400);
 }

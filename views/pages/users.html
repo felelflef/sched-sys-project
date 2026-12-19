@@ -22,7 +22,7 @@
       <div class="grid-controls">
         <div class="filter-group">
           <label for="userSearchInput">Search:</label>
-          <input type="search" id="userSearchInput" class="form-input filter-search" placeholder="Name, email, or department..." oninput="renderUserTable()" />
+          <input type="search" id="userSearchInput" class="form-input filter-search" placeholder="Name, username, or department..." oninput="renderUserTable()" />
         </div>
         <div class="filter-group">
           <label for="userRoleFilter">Role:</label>
@@ -48,7 +48,7 @@
       <div class="data-table-wrapper">
         <table class="data-table" id="userTable">
           <thead>
-            <tr><th>User</th><th>Email</th><th>Role</th><th>Employment Status</th><th style="width:130px; text-align:right;">Actions</th></tr>
+            <tr><th>User</th><th>Username</th><th>Role</th><th>Employment Status</th><th style="width:130px; text-align:right;">Actions</th></tr>
           </thead>
           <tbody id="userTableBody">
           </tbody>

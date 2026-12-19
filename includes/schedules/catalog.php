@@ -186,6 +186,15 @@ if ($action === 'save_catalog_subject') {
         }
     }
     $qualificationCode = $isRename ? strtoupper($original) : $code;
+    $db->prepare("LOCK TABLE fcc_certificates IN SHARE ROW EXCLUSIVE MODE")->execute();
+    foreach (loadCertificateRows($db) as $cert) {
+        $selected = json_decode($cert['subjects_json'] ?: '[]', true, 512, JSON_THROW_ON_ERROR);
+        $areas = json_decode($cert['areas_json'], true, 512, JSON_THROW_ON_ERROR);
+        if (in_array($qualificationCode, array_map('strtoupper', $selected), true) && !in_array($department, $areas, true)) {
+            $db->rollBack();
+            jsonResponse(['success'=>false, 'error'=>"Update {$cert['cert_name']} first. It lists {$qualificationCode} but does not cover {$department}."], 409);
+        }
+    }
     $lost = classesLosingQualification($db, ['catalogArea' => [$qualificationCode => $department]]);
     if ($lost) {
         $db->rollBack();
@@ -213,10 +222,19 @@ if ($action === 'save_catalog_subject') {
 if ($action === 'delete_catalog_subject') {
     $code = strtoupper(trim($input['subject_code'] ?? ''));
     $db->beginTransaction();
+    $db->prepare("LOCK TABLE subject_catalog IN SHARE ROW EXCLUSIVE MODE")->execute();
     $db->query("SELECT term_id FROM school_terms ORDER BY term_id FOR UPDATE")->fetchAll();
+    $db->prepare("LOCK TABLE fcc_certificates IN SHARE ROW EXCLUSIVE MODE")->execute();
     if (classesLosingQualification($db, ['catalogArea' => [$code => null]])) {
         $db->rollBack();
         jsonResponse(['success' => false, 'message' => "Some {$code} classes are taught through an FCC certificate, which only covers catalog subjects. Reassign them before removing {$code}. No changes were made."], 409);
+    }
+    foreach (loadCertificateRows($db) as $cert) {
+        $codes = json_decode($cert['subjects_json'] ?: '[]', true, 512, JSON_THROW_ON_ERROR);
+        if ($codes && !array_diff(array_map('strtoupper', $codes), [$code])) {
+            $db->rollBack();
+            jsonResponse(['success'=>false, 'error'=>"{$code} is the only selected subject in {$cert['cert_name']}. Edit or retire that certificate first."], 409);
+        }
     }
     rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'subjects_json',
         fn(array $codes) => array_values(array_filter($codes, fn($c) => strtoupper((string)$c) !== $code)));
@@ -226,40 +244,60 @@ if ($action === 'delete_catalog_subject') {
 }
 
 if ($action === 'save_departments') {
-    $names = array_values(array_unique(array_filter(array_map('trim', is_array($input['departments'] ?? null) ? $input['departments'] : []))));
-    if (!$names) {
-        jsonResponse(['success' => false, 'message' => 'At least one department must remain.'], 400);
+    $operation = $input['operation'] ?? '';
+    if (!in_array($operation, ['add', 'rename', 'delete'], true)) {
+        rejectInput('Reload Manage Departments before changing the list.');
     }
-    foreach ($names as $name) {
-        requireFieldLengths(['Department' => [$name, 100]]);
-    }
-
-    $existing = $db->query("SELECT department_name FROM departments")->fetchAll(PDO::FETCH_COLUMN);
-    foreach (array_diff($names, $existing) as $name) {
+    $original = trim((string)($input['original'] ?? ''));
+    $name = preg_replace('/\s+/u', ' ', trim((string)($input['name'] ?? '')));
+    if ($operation !== 'delete') {
+        if (!$name || mb_strtolower($name) === 'all') rejectInput('Enter a non-reserved department name.');
         requireFieldLengths(['Department' => [$name, 50]]);
         requireValidText('Department', $name);
     }
     $db->beginTransaction();
-    $moveSubjects = $db->prepare("UPDATE subject_catalog SET department = ? WHERE department = ?");
-    $moveUsers = $db->prepare("UPDATE users SET subject_role = ? WHERE subject_role = ?");
-    $remove = $db->prepare("DELETE FROM departments WHERE department_name = ?");
-    $removedDepartments = array_diff($existing, $names);
-    $fallbackUserDept = mb_substr($names[0], 0, 50, 'UTF-8');
-    foreach ($removedDepartments as $removed) {
-        $moveSubjects->execute([$names[0], $removed]);
-        $moveUsers->execute([$fallbackUserDept, $removed]);
-        $remove->execute([$removed]);
+    $conflict = static function (string $message) use ($db): never {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'error' => $message], 409);
+    };
+    $db->prepare("LOCK TABLE departments, subject_catalog, users, fcc_certificates IN SHARE ROW EXCLUSIVE MODE")->execute();
+    $list = $db->prepare("SELECT department_name FROM departments");
+    $list->execute();
+    $existing = $list->fetchAll(PDO::FETCH_COLUMN);
+    if ($operation !== 'add' && !in_array($original, $existing, true)) {
+        $conflict('That department has changed. Reload the page before retrying.');
     }
-    if ($removedDepartments) {
+    if ($operation !== 'delete') {
+        foreach ($existing as $department) {
+            if (mb_strtolower($department) === mb_strtolower($name) && !($operation === 'rename' && $department === $original)) {
+                $conflict('This department name is already in use.');
+            }
+        }
+    }
+    if ($operation === 'add') {
+        $db->prepare("INSERT INTO departments (department_name) VALUES (?)")->execute([$name]);
+    } elseif ($operation === 'rename') {
+        $db->prepare("UPDATE departments SET department_name = ? WHERE department_name = ?")->execute([$name, $original]);
+        $db->prepare("UPDATE subject_catalog SET department = ? WHERE department = ?")->execute([$name, $original]);
+        $db->prepare("UPDATE users SET subject_role = ? WHERE subject_role = ?")->execute([$name, $original]);
         rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'areas_json',
-            fn(array $areas) => array_values(array_unique(array_map(fn($a) => in_array($a, $removedDepartments, true) ? $names[0] : $a, $areas))));
-    }
-    $add = $db->prepare("INSERT INTO departments (department_name) VALUES (?) ON CONFLICT DO NOTHING");
-    foreach ($names as $name) {
-        $add->execute([$name]);
+            fn(array $areas) => array_values(array_unique(array_map(fn($area) => $area === $original ? $name : $area, $areas))));
+    } else {
+        if (count($existing) <= 1) $conflict('At least one department must remain.');
+        $linked = $db->prepare("SELECT 1 FROM users WHERE subject_role = ?
+            UNION ALL SELECT 1 FROM subject_catalog WHERE department = ?
+            UNION ALL SELECT 1 FROM fcc_certificates WHERE jsonb_exists(areas_json::jsonb, ?) LIMIT 1");
+        $linked->execute([$original, $original, $original]);
+        if ($linked->fetchColumn()) $conflict('Move linked accounts, subjects and FCC certificates before deleting this department.');
+        $db->prepare("DELETE FROM departments WHERE department_name = ?")->execute([$original]);
     }
     $db->commit();
-    jsonResponse(['success' => true, 'message' => 'Departments saved']);
+    setActivitySummary(match ($operation) {
+        'add' => "Added department {$name}",
+        'rename' => "Renamed department {$original} to {$name}",
+        'delete' => "Deleted unused department {$original}",
+    });
+    jsonResponse(['success' => true, 'data' => ['operation' => $operation]]);
 }
 
 if ($action === 'save_subject_set') {

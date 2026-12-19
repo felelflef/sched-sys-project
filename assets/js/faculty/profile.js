@@ -41,6 +41,26 @@ function availabilityFormProblem(status, picked) {
   return null;
 }
 
+function updateProfileLoad() {
+  const status = document.getElementById('changeFacultyStatusSelect').value;
+  const level = document.getElementById('changeFacultyLevelSelect').value;
+  const custom = document.getElementById('facultyCustomLoad').checked;
+  const fields = document.getElementById('facultyLoadFields');
+  const range = defaultLoadUnits(status);
+  const full = status === 'Full-time';
+  const shs = full && level !== 'tertiary';
+  const min = document.getElementById('changeFacultyMinLoad');
+  const max = document.getElementById('changeFacultyMaxLoad');
+  if (!custom && fields.dataset.custom !== 'true') setLoadInputs('changeFaculty', range.min, range.max);
+  if (custom) fields.dataset.custom = 'true';
+  fields.hidden = !custom;
+  min.min = full ? 24 : 0;
+  max.min = shs ? 30 : full ? 24 : 3;
+  min.max = max.max = full ? 39 : 40;
+  setText('facultyLoadSummary', (custom ? 'Custom load' : 'Default: ' + range.min + '–' + range.max + ' units')
+    + (shs ? ' · SHS minimum 30 units' : ''));
+}
+
 window.openChangeFacultyDeptModal = function(identifier) {
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
@@ -53,10 +73,9 @@ window.openChangeFacultyDeptModal = function(identifier) {
   const nameInput = document.getElementById('changeFacultyNameInput');
   if (nameInput) nameInput.value = fac.name;
 
-  const emailDisplay = document.getElementById('changeFacultyDeptEmailDisplay');
-  if (emailDisplay) emailDisplay.textContent = `${fac.email} · Current Dept: ${fac.dept}`;
-
-  fillDepartmentSelect(document.getElementById('changeFacultyDeptSelect'), fac.dept);
+  document.getElementById('changeFacultyDeptEmailDisplay').value = fac.email.split('@')[0];
+  fillDepartmentSelect(document.getElementById('changeFacultyDeptSelect'), fac.dept, '<option value="">Unassigned</option>');
+  document.getElementById('facultyCertSearch').value = '';
 
   const statusSelect = document.getElementById('changeFacultyStatusSelect');
   if (statusSelect) {
@@ -66,7 +85,24 @@ window.openChangeFacultyDeptModal = function(identifier) {
   renderCertificatePicker('changeFacultyCertPicker', fac.certificates || []);
   document.getElementById('changeFacultySeasoned').checked = !!fac.seasoned;
   renderAvailabilityPicker('changeFaculty', fac.status || 'Full-time', fac.availableDays || [], fac.availableShifts || []);
-  setLoadInputs('changeFaculty', facultyMinUnits(fac), facultyMaxUnits(fac));
+  const originalHours = readAvailabilityPicker('changeFaculty');
+  const availability = document.getElementById('changeFacultyAvailability');
+  availability.dataset.hours = JSON.stringify(originalHours.shifts);
+  if (fac.availableShifts?.length > 1) {
+    const hint = document.createElement('p');
+    hint.className = 'field-hint';
+    hint.textContent = 'Saved hours: ' + availabilityHoursLabel(fac.availableShifts) +
+      '. Changing From or To replaces these windows with a single range.';
+    availability.append(hint);
+  }
+  const range = defaultLoadUnits(statusSelect.value);
+  const min = fac.minLoad ?? range.min;
+  const max = facultyMaxUnits(fac);
+  setLoadInputs('changeFaculty', min, max);
+  document.getElementById('facultyCustomLoad').checked = min !== range.min || max !== range.max;
+  document.getElementById('facultyLoadFields').dataset.custom = 'false';
+  updateProfileLoad();
+  document.querySelector('#changeFacultyDeptModal .faculty-body').scrollTop = 0;
 
   document.getElementById('changeFacultyDeptModal').style.display = 'flex';
 };
@@ -81,7 +117,7 @@ window.submitChangeFacultyDept = async function() {
   const email = document.getElementById('changeFacultyDeptTargetEmail').value;
   const newDept = document.getElementById('changeFacultyDeptSelect').value;
   const nameInput = document.getElementById('changeFacultyNameInput');
-  const newName = nameInput ? nameInput.value.trim() : '';
+  const newName = nameInput ? nameInput.value.trim().replace(/\s+/g, ' ') : '';
 
   if (!newName) {
     alert('Please enter a valid faculty name.');
@@ -103,25 +139,27 @@ window.submitChangeFacultyDept = async function() {
   const teachingLevel = document.getElementById('changeFacultyLevelSelect').value;
   const settings = readFacultySettings('changeFaculty', newStatus, teachingLevel);
   if (!settings) return;
-  const removal = await confirmFacultyChanges(fac, settings);
-  if (!removal) return;
+  if (newStatus === 'Part-time' && fac.availableShifts?.length > 1 &&
+      JSON.stringify(settings.availableShifts) === document.getElementById('changeFacultyAvailability').dataset.hours) {
+    settings.availableShifts = [...fac.availableShifts];
+  }
+  if (!confirmFacultyChanges(fac, settings)) return;
+  if (!(await saveFacultyProfile({...fac,...settings,name:newName,dept:newDept}))) return;
 
   const oldName = fac.name;
   Object.assign(fac, settings, { name: newName });
-  if (newDept) fac.dept = newDept;
+  fac.dept = newDept;
   syncRenamedUser(email, oldName, newName);
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (user) user.employmentType = newStatus;
 
   if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  saveFacultyQualifications(fac, removal.removeClasses);
-  saveFacultyAvailability(fac);
-  saveUserName(email, newName, { subject_role: newDept });
-
   closeChangeFacultyDeptModal();
   renderFacultyCards();
   renderUserTable();
   renderGrid();
+  if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
+  if (typeof renderScheduleReports === 'function') renderScheduleReports();
   const deptModal = document.getElementById('deptModal');
   if (deptModal && deptModal.style.display === 'flex') renderDeptList();
   renderDeptFilterOptions();

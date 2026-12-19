@@ -76,7 +76,7 @@ function applyServerState(data) {
 
   CURRICULUM_SUBJECTS = data.subjects.map(s => {
     const term = SCHOOL_TERMS.find(t => t.id === Number(s.term_id));
-    return {
+    return applyCollegeLab({
       id: Number(s.subject_id),
       termId: Number(s.term_id),
       termName: term ? term.termName : undefined,
@@ -91,7 +91,7 @@ function applyServerState(data) {
       year: Number(s.year_level),
       curriculum: s.curriculum,
       isIncluded: Number(s.is_included) === 1
-    };
+    });
   });
 
   ACADEMIC_SECTIONS = data.sections.map(s => ({
@@ -136,7 +136,7 @@ function applyServerState(data) {
     SUBJECT_SETS = data.subjectSets.map(s => {
       let items = [];
       try { items = JSON.parse(s.items_json) || []; } catch (e) {}
-      return { id: Number(s.set_id), name: s.set_name, items };
+      return { id: Number(s.set_id), name: s.set_name, items: items.map(applyCollegeLab) };
     });
   }
   if (Array.isArray(data.certificates)) {
@@ -203,7 +203,7 @@ function applyServerFaculty(data) {
       facByEmail.set(email, fac);
     }
     fac.name = `${row.first_name} ${row.last_name}`.trim();
-    if (DEPARTMENTS.includes(row.subject_role) || !fac.dept) fac.dept = row.subject_role || DEPARTMENTS[0];
+    fac.dept = row.subject_role || '';
     fac.status = row.employment_status || 'Full-time';
     fac.maxLoad = Number(row.max_load) || defaultLoadUnits(fac.status).max;
     fac.minLoad = row.min_load === null || row.min_load === undefined ? null : Number(row.min_load);
@@ -466,19 +466,31 @@ function postScheduleAction(body) {
 }
 
 function saveFacultyQualifications(fac, removeClasses = false, { removeProfile = false } = {}) {
-  return postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_classes: removeClasses, remove_profile: removeProfile });
+  return postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_profile: removeProfile });
 }
 
 function saveCertificateToServer(cert, isNew, removeClasses = false) {
-  postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, subjects: cert.subjects || [], remove_classes: removeClasses });
+  return postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, subjects: cert.subjects || [], remove_classes: removeClasses });
 }
 
 function deleteCertificateFromServer(certId, removeClasses = false) {
-  postScheduleAction({ action: 'delete_certificate', cert_id: certId, remove_classes: removeClasses });
+  return postScheduleAction({ action: 'delete_certificate', cert_id: certId, remove_classes: removeClasses });
 }
 
-function saveFacultyAvailability(fac) {
-  const body = { action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: facultyMinUnits(fac), teaching_level: facultyTeachingLevel(fac), seasoned: fac.seasoned ? 1 : 0 };
+async function saveFacultyProfile(fac) {
+  if (IS_STANDALONE) return true;
+  const response = await saveFacultyAvailability(fac, {
+    profile_name: fac.name, subject_role: fac.dept, cert_ids: fac.certificates || []
+  });
+  const data = await response?.json().catch(()=>null);
+  if (response?.ok && data?.success) return true;
+  alert(data?.error || data?.message || 'Could not save the faculty profile. Please retry.');
+  return false;
+}
+
+function saveFacultyAvailability(fac, profile = null) {
+  const body = { action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: fac.minLoad ?? defaultLoadUnits(fac.status).min, teaching_level: facultyTeachingLevel(fac), seasoned: fac.seasoned ? 1 : 0 };
+  if (profile) return postScheduleAction({...body,...profile});
   return flushScheduleSave().then(() => postScheduleAction(body));
 }
 
@@ -510,6 +522,11 @@ async function clearScheduledClassesForRemoval(affected) {
   return true;
 }
 
-function saveDepartmentsToServer() {
-  postScheduleAction({ action: 'save_departments', departments: DEPARTMENTS });
+async function saveDepartmentsToServer(operation, original, name) {
+  if (IS_STANDALONE) return true;
+  const response = await postScheduleAction({ action: 'save_departments', operation, original, name });
+  if (!response?.ok) return false;
+  const result = await response.json().catch(() => null);
+  if (!result?.success) alert(result?.error || 'Could not confirm the department change. Reload before retrying.');
+  return !!result?.success;
 }
