@@ -1,7 +1,7 @@
 <?php
 // Both features retry the same transient failures and send the API key via header.
 function requestGemini(array $payload, string $apiKey, bool $forSchedule): array {
-    $models = array_values(array_unique([getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest', 'gemini-3.5-flash']));
+    $models = array_values(array_unique([getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest', 'gemini-3.8-flash']));
     $body = json_encode($payload);
     $headers = ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey];
 

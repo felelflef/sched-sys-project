@@ -8,21 +8,23 @@ const SHIFT_WINDOWS = {
 };
 
 const COLLEGE_GENERATOR_WINDOWS = {
-  AM: [CLASS_DAY_START, 13 * 60 + 30],
+  AM: [CLASS_DAY_START, 12 * 60 + 30],
   MIDSHIFT: [9 * 60 + 30, 15 * 60 + 30],
   PM: [12 * 60 + 30, CLASS_DAY_END]
 };
 
-const COLLEGE_AM_FALLBACK_END = 14 * 60;
+const COLLEGE_EXTENDED_WINDOWS = {
+  AM: [CLASS_DAY_START, 14 * 60 + 30],
+  MIDSHIFT: [9 * 60, 17 * 60],
+  PM: [11 * 60, CLASS_DAY_END]
+};
+const NORMAL_COLLEGE_WEEK = 36 * 60;
 
-function needsAmExtension(sec) {
-  if ((sec.shift || 'AM') !== 'AM') return false;
-  const [start, end] = COLLEGE_GENERATOR_WINDOWS.AM;
-  const daily = Math.max(MAX_STRETCH_MINUTES, end - start - BREAK_MINUTES);
+function needsShiftExtension(sec) {
   const required = CURRICULUM_SUBJECTS.reduce((sum, subject) =>
     subject.isIncluded !== false && subject.termId === sec.termId && subject.program === sec.program &&
       Number(subject.year) === Number(sec.year) ? sum + subjectWeeklyMinutes(subject) : sum, 0);
-  return required > DAYS.length * daily;
+  return required > NORMAL_COLLEGE_WEEK;
 }
 
 function localGenerationWindows(termId) {
@@ -32,27 +34,34 @@ function localGenerationWindows(termId) {
 // The local generator and its audits run synchronously. Gemini also calls
 // the engine, so only opt in for the duration of a local College operation.
 let generationWindows = SHIFT_WINDOWS;
+let extendedSections = new Set();
 function withLocalGenerationWindows(termId, run) {
   const previous = generationWindows;
+  const previousExtensions = extendedSections;
   generationWindows = localGenerationWindows(termId);
+  extendedSections = new Set();
   try {
     return run();
   } finally {
     generationWindows = previous;
+    extendedSections = previousExtensions;
   }
 }
 
-function generationWindow(shift) {
-  return generationWindows[shift] || generationWindows.AM;
+function generationWindow(shift, sectionCode) {
+  const windows = generationWindows === COLLEGE_GENERATOR_WINDOWS && extendedSections.has(sectionCode)
+    ? COLLEGE_EXTENDED_WINDOWS : generationWindows;
+  return windows[shift] || windows.AM;
 }
 
-// Only check the exception for a late meeting. Normal searches keep the preferred cutoff.
-function allowedSectionWindow(sec, windows, end) {
-  const window = windows[sec.shift || 'AM'] || windows.AM;
-  if (windows === COLLEGE_GENERATOR_WINDOWS && end > window[1] && needsAmExtension(sec)) {
-    return [window[0], COLLEGE_AM_FALLBACK_END];
+// Retained meetings may already occupy a valid extended slot from a previous run.
+function allowedSectionWindow(sec, windows, start, end) {
+  const shift = sec.shift || 'AM';
+  const normal = windows[shift] || windows.AM;
+  if (windows === COLLEGE_GENERATOR_WINDOWS && (start < normal[0] || end > normal[1]) && needsShiftExtension(sec)) {
+    return COLLEGE_EXTENDED_WINDOWS[shift] || normal;
   }
-  return window;
+  return normal;
 }
 
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
@@ -295,9 +304,17 @@ function formatUnits(units) {
   return +Number(units || 0).toFixed(1);
 }
 
-function sectionSubjectProgress(section) {
+function classesBySection(classes) {
+  const groups = new Map();
+  for (const row of classes) {
+    if (!groups.has(row.section)) groups.set(row.section, []);
+    groups.get(row.section).push(row);
+  }
+  return groups;
+}
+
+function sectionSubjectProgress(section, classes = activeTermClasses().filter(c => c.section === section.code)) {
   const { activeTerm } = getActiveAcademicContext();
-  const classes = activeTermClasses().filter(c => c.section === section.code);
   return CURRICULUM_SUBJECTS
     .filter(s => s.isIncluded !== false && s.termId === activeTerm.id && s.program === section.program && Number(s.year) === Number(section.year))
     .flatMap(subject => subjectParts(subject).map(({ part, minutes }) => ({
@@ -310,9 +327,10 @@ function sectionSubjectProgress(section) {
     })));
 }
 
-function isSectionFullyScheduled(section) {
-  const progress = sectionSubjectProgress(section);
-  return progress.length > 0 && progress.every(p => p.scheduledMinutes >= p.requiredMinutes);
+function isSectionFullyScheduled(section, rows) {
+  const progress = sectionSubjectProgress(section, rows);
+  return progress.length > 0 && progress.every(p => p.scheduledMinutes >= p.requiredMinutes)
+    && sectionReview(section, rows, progress).state === 'Complete';
 }
 
 function canEditSchedule() {
@@ -432,7 +450,7 @@ function totalSubjectUnits(classes) {
 
 function sectionShiftProblem(cls, sec, windows = SHIFT_WINDOWS) {
   const shift = sec.shift || 'AM';
-  const [from, to] = allowedSectionWindow(sec, windows, timeToMinutes(cls.endTime));
+  const [from, to] = allowedSectionWindow(sec, windows, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime));
   if (timeToMinutes(cls.startTime) >= from && timeToMinutes(cls.endTime) <= to) return null;
   const clock = minutes => formatTime12(minutesToTime(minutes));
   return `${sec.code} ${cls.subjectCode} on ${cls.day} must fit the ${shift} shift (${clock(from)} to ${clock(to)}).`;

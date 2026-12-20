@@ -131,7 +131,6 @@ function renderRoomPlan() {
 }
 
 function saveSectionPlan(sec) {
-  saveStateToStorage();
   postScheduleAction({ action: 'save_section_plan', section_id: sec.id, home_room: sec.homeRoom || '', subject_teachers: sec.subjectTeachers || {} });
   renderRoomPlan();
   updateScheduleStats();

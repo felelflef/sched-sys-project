@@ -13,7 +13,7 @@ function updateCurriculumTermFilter() {
     <option value="${t.id}" ${t.id === activeTerm.id ? 'selected' : ''}>
       ${escapeHtml(t.termName)}${t.id === activeTerm.id ? ' (working on)' : ''}${t.isActive ? ' (current)' : ''}
     </option>`;
-  sel.innerHTML = `<option value="all">All Terms</option>` + Object.keys(LEVEL_NAMES)
+  sel.innerHTML = `<option value="all">All Semesters</option>` + Object.keys(LEVEL_NAMES)
     .map(level => [level, terms.filter(t => termSchoolLevel(t.id) === level)])
     .filter(([, levelTerms]) => levelTerms.length > 0)
     .map(([level, levelTerms]) => `<optgroup label="${escapeHtml(LEVEL_NAMES[level])}">${levelTerms.map(termOption).join('')}</optgroup>`)
@@ -24,6 +24,24 @@ function updateCurriculumTermFilter() {
   } else if (activeTerm) {
     sel.value = String(activeTerm.id);
   }
+}
+
+// Both Master Schedule tables keep their search fields outside the rendered rows.
+function clearBuilderSearch(id) {
+  const input = document.getElementById(id);
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.focus();
+}
+
+function builderSearchMatcher(id) {
+  const query = document.getElementById(id)?.value.trim().toLowerCase();
+  if (!query) return null;
+  const terms = query.split(/\s+/);
+  return (code, ...fields) => {
+    const text = [code, String(code || '').replace(/\s+/g, ''), ...fields].join(' ').toLowerCase();
+    return terms.every(term => text.includes(term));
+  };
 }
 
 function filteredCurriculumSubjects() {
@@ -43,6 +61,12 @@ function filteredCurriculumSubjects() {
   if (yrFilter !== 'all') {
     list = list.filter(s => String(s.year) === yrFilter);
   }
+  const status = document.getElementById('offeringStatus')?.value;
+  if (status === 'Included' || status === 'Excluded') list = list.filter(s => !!s.isIncluded === (status === 'Included'));
+  if (status === 'Without qualified teachers') list = list.filter(s => !qualifiedForOffering(s).length);
+  if (status === 'Scheduled' || status === 'Unscheduled') list = list.filter(s => !!curriculumSubjectClasses(s).length === (status === 'Scheduled'));
+  const matches = builderSearchMatcher('curriculumSearch');
+  if (matches) list = list.filter(s => matches(s.code, s.name, s.program, subjectArea(s.code)));
   return list;
 }
 
@@ -53,13 +77,23 @@ function fillCurriculumFilterOptions() {
   fillLevelSelect('curriculumYearFilter', levels.flatMap(level => LEVEL_YEARS[level]), yearLevelOptionLabel);
 }
 
-function renderSubjectOfferingTable() {
-  fillCurriculumFilterOptions();
-  updateScheduleStats();
+function renderSubjectOfferingTable(searchOnly = false) {
+  if (searchOnly !== true) {
+    fillCurriculumFilterOptions();
+    curriculum.coverage();
+    updateScheduleStats();
+  }
   const tbody = document.getElementById('subjectOfferingTableBody');
   if (!tbody) return;
 
   const list = filteredCurriculumSubjects();
+  const searching = !!document.getElementById('curriculumSearch')?.value.trim();
+  for (const action of ['Include', 'Exclude']) {
+    const button = document.getElementById(action.toLowerCase() + 'ListedSubjects');
+    if (!button) continue;
+    button.disabled = !list.length;
+    button.textContent = searching || list.length !== CURRICULUM_SUBJECTS.length ? `${action} ${list.length} ${list.length === 1 ? 'Match' : 'Matches'}` : action + ' All';
+  }
   const countLabel = document.getElementById('subjectOfferingCountLabel');
   const includedCount = list.filter(s => s.isIncluded).length;
   if (countLabel) {
@@ -67,7 +101,7 @@ function renderSubjectOfferingTable() {
   }
 
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:24px; color:var(--text-secondary);">No subjects found matching filters.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:24px; color:var(--text-secondary);">No subjects found. Try a different search or change the filters.</td></tr>`;
     return;
   }
 
@@ -77,6 +111,7 @@ function renderSubjectOfferingTable() {
     special: ['#F3E8FF', '#6B21A8', 'Special / NSTP']
   };
   tbody.innerHTML = list.map(subj => {
+    const teachers = qualifiedForOffering(subj);
     const [bg, color, fallback] = typeBadges[subj.type] || ['#DBEAFE', '#1E40AF', 'Lecture'];
     const label = collegeLabLabel(subj.program, subj.code) || fallback;
     const typeBadge = `<span class="badge" style="background:${bg}; color:${color}; font-size:0.857rem; font-weight:700;">${escapeHtml(label)}</span>`;
@@ -89,6 +124,7 @@ function renderSubjectOfferingTable() {
         <td style="font-weight:700; color:var(--accent-primary); font-size:0.929rem;">${escapeHtml(subj.code)}</td>
         <td style="font-weight:600; color:var(--text-primary);">${escapeHtml(subj.name)}</td>
         <td><span class="badge" style="background:#F8FAFC; border:1px solid var(--border-subtle); color:var(--text-primary); font-size:0.857rem;">${escapeHtml(subjectArea(subj.code) || 'Not in catalog')}</span></td>
+        <td data-sort="${teachers.length}">${teachers.length ? '<details><summary>' + teachers.length + ' qualified</summary>' + teachers.map(f=>escapeHtml(f.name)).join('<br>') + '</details>' : '<strong class="save-error">None</strong>'}</td>
         <td><strong>${subj.units}</strong>${subjectLabUnits(subj) > 0 ? `<div style="font-size:0.857rem; color:var(--text-secondary);">${subjectLecUnits(subj)} lec + ${subjectLabUnits(subj)} lab</div>` : ''}</td>
         <td>${typeBadge}</td>
         <td>${subj.lecHours || 0}h</td>
@@ -115,18 +151,6 @@ function curriculumSubjectClasses(subj) {
   });
 }
 
-function removeClassesAndSave(classes) {
-  if (classes.length === 0) return;
-  const termIds = [...new Set(classes.map(c => c.termId))];
-  MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !classes.includes(c));
-  saveStateToStorage();
-  const { activeTerm } = getActiveAcademicContext();
-  termIds.forEach(termId => {
-    if (termId === activeTerm.id) queueScheduleSave();
-    else if (!IS_STANDALONE) saveTermSchedule('bulk_save_schedules', termId, MASTER_SCHEDULE_DATA.filter(c => c.termId === termId)).catch(() => {});
-  });
-}
-
 function scheduledClassesNote(classes) {
   return `${classes.length} scheduled class${classes.length === 1 ? '' : 'es'}`;
 }
@@ -139,12 +163,10 @@ async function toggleSubjectInclusion(id, isIncluded) {
       renderSubjectOfferingTable();
       return;
     }
-    removeClassesAndSave(scheduled);
-    subj.isIncluded = isIncluded;
-    saveStateToStorage();
+    if (await saveSubjectChange({ action: 'toggle_term_subject', subject_id: id, is_included: isIncluded })) {
+      return; // The refreshed server state has already rendered the table.
+    }
     renderSubjectOfferingTable();
-
-    postScheduleAction({ action: 'toggle_term_subject', subject_id: id, is_included: isIncluded });
   }
 }
 
@@ -153,12 +175,10 @@ async function toggleAllSubjectInclusion(status) {
   if (listed.length === 0) return;
   const scheduled = status ? [] : [...new Set(listed.flatMap(curriculumSubjectClasses))];
   if (scheduled.length > 0 && !(await askConfirm(`The listed subjects have ${scheduledClassesNote(scheduled)}. Excluding them also takes those classes off the schedule.`, { title: `Exclude ${listed.length} subject${listed.length === 1 ? '' : 's'}?`, confirmLabel: 'Exclude and Unschedule', danger: true }))) return;
-  removeClassesAndSave(scheduled);
-  listed.forEach(s => s.isIncluded = status);
-  saveStateToStorage();
+  if (await saveSubjectChange({ action: 'set_all_subjects_included', is_included: status, subject_ids: listed.map(s => s.id) })) {
+    return;
+  }
   renderSubjectOfferingTable();
-
-  postScheduleAction({ action: 'set_all_subjects_included', is_included: status, subject_ids: listed.map(s => s.id) });
 }
 
 let curricFormTermId = null;
@@ -421,63 +441,14 @@ async function submitAddSubjectModal() {
     alert(areaProblem);
     return;
   }
-  removeClassesAndSave(brokenBySubject);
-
-  let catalogEntry = SUBJECTS.find(s => s.code.toUpperCase() === code.toUpperCase());
-  if (!catalogEntry) {
-    catalogEntry = { code: code.toUpperCase(), title: name, dept: area, units, level: curricFormLevel() };
-    SUBJECTS.push(catalogEntry);
-    saveCatalogSubject(catalogEntry);
-  } else if (catalogEntry.dept !== area) {
-    catalogEntry.dept = area;
-    saveCatalogSubject(catalogEntry);
-  }
-
-  let newSubjectTermId;
-  let savedIncluded = true;
-  if (idVal) {
-    const subj = CURRICULUM_SUBJECTS.find(s => s.id === parseInt(idVal, 10));
-    if (subj) {
-      savedIncluded = subj.isIncluded !== false;
-      subj.code = code;
-      subj.name = name;
-      subj.units = units;
-      subj.labUnits = labUnits;
-      subj.lecHours = lecHrs;
-      subj.labHours = labHrs;
-      subj.type = type;
-      subj.program = program;
-      subj.year = year;
-    }
-  } else {
-    const termId = subjectTermId;
-    newSubjectTermId = termId;
-    const newId = CURRICULUM_SUBJECTS.length ? Math.max(...CURRICULUM_SUBJECTS.map(s => s.id)) + 1 : 1;
-    CURRICULUM_SUBJECTS.push({
-      id: newId,
-      termId,
-      code,
-      name,
-      units,
-      labUnits,
-      lecHours: lecHrs,
-      labHours: labHrs,
-      type,
-      program,
-      year,
-      curriculum: '2024 Revised',
-      isIncluded: true
-    });
-  }
-
-  saveStateToStorage();
-  closeAddSubjectModal();
-  renderSubjectOfferingTable();
-
-  postScheduleAction({
+  const existing = SUBJECTS.find(s => s.code.toUpperCase() === code.toUpperCase());
+  const catalogEntry = !existing
+    ? { code: code.toUpperCase(), title: name, dept: area, units, level: curricFormLevel() }
+    : existing.dept !== area ? { ...existing, dept: area } : null;
+  const saved = await saveSubjectChange({
     action: 'save_term_subject',
     subject_id: idVal,
-    term_id: newSubjectTermId,
+    term_id: subjectTermId,
     subject_code: code,
     subject_name: name,
     units,
@@ -487,9 +458,11 @@ async function submitAddSubjectModal() {
     subject_type: type,
     program,
     year_level: year,
-    curriculum: '2024 Revised',
-    is_included: savedIncluded ? 1 : 0
-  });
+    curriculum: editedSubj?.curriculum || '2024 Revised',
+    is_included: editedSubj?.isIncluded === false ? 0 : 1,
+    unschedule: brokenBySubject.map(({section, room}) => ({section, room}))
+  }, catalogEntry);
+  if (saved) closeAddSubjectModal();
 }
 
 async function deleteSubjectOffering(id) {
@@ -499,10 +472,5 @@ async function deleteSubjectOffering(id) {
     ? `The subject will no longer be offered in this term, and its ${scheduledClassesNote(scheduled)} will be taken off the schedule.`
     : 'The subject will no longer be offered in this term.';
   if (!(await askConfirm(message, { title: 'Remove this subject from the term?', confirmLabel: scheduled.length > 0 ? 'Remove and Unschedule' : 'Remove Subject', danger: true }))) return;
-  removeClassesAndSave(scheduled);
-  CURRICULUM_SUBJECTS = CURRICULUM_SUBJECTS.filter(s => s.id !== id);
-  saveStateToStorage();
-  renderSubjectOfferingTable();
-
-  postScheduleAction({ action: 'delete_term_subject', subject_id: id });
+  await saveSubjectChange({ action: 'delete_term_subject', subject_id: id });
 }

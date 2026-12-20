@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     expectActivity($db, 'schedules', (string)$action, $input);
 
     // each group file answers its own actions and ends the request
-    foreach (['publish', 'faculty', 'catalog', 'terms', 'sections', 'timetable'] as $group) {
+    foreach (['faculty', 'catalog', 'curriculum', 'terms', 'sections', 'timetable'] as $group) {
         require __DIR__ . "/../includes/schedules/{$group}.php";
     }
 

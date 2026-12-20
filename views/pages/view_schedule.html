@@ -1,7 +1,7 @@
 <div class="module-page" id="page-viewer">
   <div class="viewer-controls">
-    <label for="viewerTermSelect" id="viewerTermLabel" hidden>Term:</label>
-    <select id="viewerTermSelect" onchange="setViewingTerm(Number(this.value))" hidden></select>
+    <label for="viewerTermSelect" id="viewerTermLabel" hidden>Viewing semester:</label>
+    <select id="viewerTermSelect" onchange="viewerTermId=Number(this.value);renderScheduleViewer()" hidden></select>
     <div class="viewer-mode-buttons" role="group" aria-label="View schedule by">
       <button class="btn btn-primary btn-sm" data-viewer-mode="section" onclick="setViewerMode('section')">Section</button>
       <button class="btn btn-outline btn-sm" data-viewer-mode="teacher" onclick="setViewerMode('teacher')">Teacher</button>
@@ -9,6 +9,13 @@
     </div>
     <label for="viewerSelect" id="viewerSelectLabel">Section:</label>
     <select id="viewerSelect" onchange="setViewerSelection(this.value)"></select>
+<div class="sheet-nav" id="viewerNav">
+          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetable(true,-1)" title="Previous (Alt+←)">‹ Previous</button>
+          <span role="status"></span>
+          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetable(true,1)" title="Next (Alt+→)">Next ›</button>
+        </div>
+    <label><input type="checkbox" id="viewerOccupied" checked onchange="renderScheduleViewer()"> Scheduled only</label>
+    <button class="btn btn-outline" onclick="window.print()">Print</button>
     <div class="viewer-export-buttons" role="group" aria-label="Download schedules as PDF">
       <button class="btn btn-primary" onclick="exportViewerPdf()">Download PDF</button>
       <select class="form-input" aria-label="Batch PDF type" id="viewerBatchMode">
@@ -16,7 +23,7 @@
         <option value="teacher">All teachers</option>
         <option value="room">All rooms</option>
       </select>
-      <button class="btn btn-outline" onclick="exportViewerBatchPdf(document.getElementById('viewerBatchMode').value)">Export all (PDF)</button>
+      <button class="btn btn-outline" onclick="exportViewerBatchPdf(document.getElementById('viewerBatchMode').value)">Batch PDF…</button>
     </div>
   </div>
 

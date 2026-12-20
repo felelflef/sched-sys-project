@@ -1,19 +1,26 @@
 <?php
 
 function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifications = null, ?array $draft = null): array {
-    $roomStmt = $db->prepare("SELECT room_id FROM classrooms WHERE room_name_number = ? LIMIT 1");
-    $facultyStmt = $db->prepare("SELECT user_id FROM users WHERE TRIM(CONCAT(first_name, ' ', last_name)) = ? LIMIT 1");
-    $facultyByEmail = $db->prepare("SELECT user_id FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
     $roomCache = [];
+    foreach ($db->query("SELECT room_id, room_name_number FROM classrooms")->fetchAll() as $row) {
+        $roomCache[(string)$row['room_name_number']] ??= (int)$row['room_id'];
+    }
     $facultyNameCache = [];
     $facultyEmailCache = [];
+    $teachingLevels = [];
+    foreach ($db->query("SELECT user_id, teaching_level, email, TRIM(CONCAT(first_name, ' ', last_name)) AS full_name, role FROM users")->fetchAll() as $row) {
+        $uid = (int)$row['user_id'];
+        $teachingLevels[$uid] = ($row['teaching_level'] ?? '') ?: 'tertiary';
+        $fullName = (string)($row['full_name'] ?? '');
+        if ($fullName !== '') $facultyNameCache[$fullName] ??= $uid;
+        if (in_array($row['role'] ?? '', ['faculty', 'program-head'], true)) {
+            $email = strtolower((string)($row['email'] ?? ''));
+            if ($email !== '') $facultyEmailCache[$email] ??= $uid;
+        }
+    }
     $validDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     $availability = loadAvailability($db);
     $rows = [];
-    $teachingLevels = [];
-    foreach ($db->query("SELECT user_id, teaching_level FROM users")->fetchAll() as $row) {
-        $teachingLevels[(int)$row['user_id']] = $row['teaching_level'] ?: 'tertiary';
-    }
     $termLevels = [];
     foreach ($draft['terms'] ?? [] as $term) {
         $termLevels[(int)$term['id']] = ($term['level'] ?? '') === 'shs' ? 'shs' : 'tertiary';
@@ -23,11 +30,7 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         $roomName = (string)($item['room'] ?? '');
         $roomId = (int)($item['room_id'] ?? 0);
         if (!$roomId && $roomName !== '') {
-            if (!array_key_exists($roomName, $roomCache)) {
-                $roomStmt->execute([$roomName]);
-                $roomCache[$roomName] = (int)$roomStmt->fetchColumn();
-            }
-            $roomId = $roomCache[$roomName];
+            $roomId = $roomCache[$roomName] ?? 0;
         }
         if (!$roomId) {
             jsonResponse(['success' => false, 'message' => "Room '{$roomName}' was not found in the database. No changes were made."], 400);
@@ -37,19 +40,10 @@ function resolveScheduleRows(PDO $db, array $items, int $termId, ?array $qualifi
         $facultyId = (int)($item['faculty_id'] ?? 0);
         $facultyEmail = trim((string)($item['faculty_email'] ?? ''));
         if (!$facultyId && $facultyEmail !== '') {
-            $emailKey = strtolower($facultyEmail);
-            if (!array_key_exists($emailKey, $facultyEmailCache)) {
-                $facultyByEmail->execute([$facultyEmail]);
-                $facultyEmailCache[$emailKey] = (int)$facultyByEmail->fetchColumn();
-            }
-            $facultyId = $facultyEmailCache[$emailKey];
+            $facultyId = $facultyEmailCache[strtolower($facultyEmail)] ?? 0;
         }
         if (!$facultyId && $instructor !== '') {
-            if (!array_key_exists($instructor, $facultyNameCache)) {
-                $facultyStmt->execute([$instructor]);
-                $facultyNameCache[$instructor] = (int)$facultyStmt->fetchColumn();
-            }
-            $facultyId = $facultyNameCache[$instructor];
+            $facultyId = $facultyNameCache[$instructor] ?? 0;
         }
         if (!$facultyId) {
             jsonResponse(['success' => false, 'message' => "Faculty '{$instructor}' has no user account in the database. No changes were made."], 400);
@@ -112,15 +106,22 @@ function scheduleIsTourismLab(array $room): bool {
     return $room['room_type'] === 'Special' && stripos($room['room_name_number'], 'tourism') !== false;
 }
 
-// Initial publishing validates against the submitted data before it is inserted.
-function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): void {
-    if (!$rows) return;
+function scheduleRoomInventory(PDO $db): array {
+    $stmt = $db->prepare("SELECT room_id, room_name_number, room_type, capacity FROM classrooms");
+    $stmt->execute();
     $rooms = [];
     $hasTourismLab = false;
-    foreach ($db->query("SELECT room_id, room_name_number, room_type, capacity FROM classrooms")->fetchAll() as $room) {
+    foreach ($stmt as $room) {
         $rooms[(int)$room['room_id']] = $room;
         $hasTourismLab = $hasTourismLab || scheduleIsTourismLab($room);
     }
+    return [$rooms, $hasTourismLab];
+}
+
+// Initial publishing validates against the submitted data before it is inserted.
+function requireScheduleResources(PDO $db, array $rows, ?array $draft = null): void {
+    if (!$rows) return;
+    [$rooms, $hasTourismLab] = scheduleRoomInventory($db);
     $teachers = array_fill_keys($db->query("SELECT user_id FROM users WHERE role IN ('faculty', 'program-head')")->fetchAll(PDO::FETCH_COLUMN), true);
     $terms = [];
     $sections = [];
@@ -677,6 +678,24 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             $db->rollBack();
             jsonResponse(['success' => false, 'error' => $issue], 409);
         }
+    } elseif (!$allowOverload) {
+        $oldPreps = $newPreps = [];
+        foreach ($otherRows as $r) {
+            $code = strtoupper(trim((string)$r[3]));
+            $oldPreps[(int)$r[2]][$code] = true;
+            $newPreps[(int)$r[2]][$code] = true;
+        }
+        foreach ($oldRows as $r) $oldPreps[(int)$r[2]][strtoupper(trim((string)$r[3]))] = true;
+        foreach ($rows as $r) $newPreps[(int)$r[2]][strtoupper(trim((string)$r[3]))] = true;
+        foreach ($teachers as $t) {
+            if (($t['employment_status'] ?? '') !== 'Full-time') continue;
+            $id = (int)$t['user_id'];
+            $after = count($newPreps[$id] ?? []);
+            if ($after > 4 && $after > count($oldPreps[$id] ?? [])) {
+                if ($db->inTransaction()) $db->rollBack();
+                jsonResponse(['success' => false, 'error' => "{$t['name']} exceeds the PTFL limit of four different courses across overlapping terms. No changes were made."], 409);
+            }
+        }
     }
     $warnings = [];
     foreach ($teachers as $t) {
@@ -697,17 +716,6 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
 
 function isStatePublished(PDO $db): bool {
     return (bool)$db->query("SELECT COUNT(*) FROM app_settings WHERE setting_key = 'state_published'")->fetchColumn();
-}
-
-function removeScheduleRows(PDO $db, array $rows): void {
-    if (!$rows) return;
-    $ids = array_map(fn($r) => (int)$r['schedule_id'], $rows);
-    $db->prepare("DELETE FROM schedules WHERE schedule_id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")")->execute($ids);
-    $termIds = array_unique(array_filter(array_map(fn($r) => (int)($r['term_id'] ?? 0), $rows)));
-    if (!$termIds) $termIds = $db->query("SELECT term_id FROM school_terms WHERE is_active = 1")->fetchAll(PDO::FETCH_COLUMN);
-    foreach ($termIds as $changedTermId) {
-        bumpScheduleVersion($db, (int)$changedTermId);
-    }
 }
 
 function cleanCertificate(PDO $db, array $input): array {
@@ -878,7 +886,7 @@ function lockScheduleVersion(PDO $db, int $termId, $expected): int {
     $current = (int)$version;
     if ($expected !== null && (int)$expected !== $current) {
         $db->rollBack();
-        jsonResponse(['success' => false, 'message' => 'Someone else changed this schedule while you were working. The latest version has been loaded, so please make your change again.'], 409);
+        jsonResponse(['success' => false, 'message' => 'The saved timetable changed since you opened it. Review the latest saved timetable before trying again.'], 409);
     }
     return $current + 1;
 }
@@ -918,12 +926,20 @@ function bumpScheduleVersion(PDO $db, int $termId): void {
 }
 
 function insertScheduleRows(PDO $db, array $rows): void {
-    $ins = $db->prepare("
-        INSERT INTO schedules (term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, ai_generated, is_locked)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ");
-    foreach ($rows as $row) {
-        $ins->execute(array_pad(array_slice($row, 0, 11), 11, 0));
+    if (!$rows) return;
+    $rowPlaceholder = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+    foreach (array_chunk($rows, 150) as $chunk) {
+        $params = [];
+        foreach ($chunk as $row) {
+            foreach (array_pad(array_slice($row, 0, 11), 11, 0) as $val) {
+                $params[] = $val;
+            }
+        }
+        $ins = $db->prepare(
+            "INSERT INTO schedules (term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, ai_generated, is_locked) VALUES "
+            . implode(', ', array_fill(0, count($chunk), $rowPlaceholder))
+        );
+        $ins->execute($params);
     }
 }
 
@@ -952,12 +968,7 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
     $requirements = $find->fetchAll();
     if (!$requirements) return ['Add at least one section before publishing.'];
 
-    $rooms = [];
-    $hasTourismLab = false;
-    foreach ($db->query("SELECT room_id, room_name_number, room_type, capacity FROM classrooms")->fetchAll() as $room) {
-        $rooms[(int)$room['room_id']] = $room;
-        $hasTourismLab = $hasTourismLab || scheduleIsTourismLab($room);
-    }
+    [$rooms, $hasTourismLab] = scheduleRoomInventory($db);
     $subjects = [];
     foreach ($requirements as $subject) {
         $subjects[strtoupper($subject['section_code'])][strtoupper($subject['subject_code'] ?? '')] = $subject;

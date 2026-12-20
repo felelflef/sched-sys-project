@@ -97,28 +97,6 @@ function applyCurrentSchoolYear(yearId, termIds) {
   SCHOOL_TERMS.forEach(t => { t.isActive = t.yearId === yearId && termIds.includes(t.id); });
 }
 
-function fillSavedYearsMissingLevelTerms() {
-  try {
-    if (localStorage.getItem('sti_term_levels_filled')) return;
-    localStorage.setItem('sti_term_levels_filled', '1');
-  } catch (e) {
-    return;
-  }
-  let nextId = Math.max(0, ...SCHOOL_TERMS.map(t => Number(t.id) || 0)) + 1;
-  let added = false;
-  SCHOOL_YEARS.forEach(year => {
-    const { startYr, endYr } = yearSpanOf(year.yearCode);
-    ['tertiary', 'shs'].forEach(level => {
-      if (SCHOOL_TERMS.some(t => t.yearId === year.id && schoolLevelOfTerm(t) === level)) return;
-      defaultTermsFor(level, startYr, endYr).forEach(d => {
-        SCHOOL_TERMS.push({ id: nextId++, yearId: year.id, ...d, level, status: 'draft', isActive: false });
-        added = true;
-      });
-    });
-  });
-  if (added) saveStateToStorage();
-}
-
 function yearSpanOf(yearCode) {
   const yearMatches = String(yearCode || '').match(/\b(20\d{2})\b/g);
   const startYr = yearMatches && yearMatches[0] ? parseInt(yearMatches[0], 10) : new Date().getFullYear();
@@ -262,7 +240,6 @@ async function submitSchoolYearModal() {
     yearTerms.forEach(t => { t.isActive = false; });
   }
 
-  saveStateToStorage();
   closeSchoolYearModal();
   termViewYearCode = codeVal;
   refreshAllSchedulingViews();
@@ -273,15 +250,13 @@ async function submitSchoolYearModal() {
 }
 
 async function setActiveSchoolYear(id) {
-  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_year', year_id: id }, id);
+  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_year', year_id: id });
   if (!currentIds) return;
   applyCurrentSchoolYear(id, currentIds);
-  saveStateToStorage();
   setViewingTerm(null);
 }
 
-async function saveCurrentSchoolTerms(action, yearId, term) {
-  if (IS_STANDALONE) return currentTermIdsForYear(yearId, term);
+async function saveCurrentSchoolTerms(action) {
   const res = await postScheduleAction(action);
   if (!res?.ok) return null;
   const { data } = await res.json();
@@ -306,7 +281,7 @@ async function deleteSchoolYear(id) {
   if (!(await askConfirm('This school year will be removed from the system.', { title: 'Delete this school year?', confirmLabel: 'Delete School Year', danger: true }))) return;
   await flushScheduleSave();
   const res = await postScheduleAction({ action: 'delete_school_year', year_id: id });
-  if (!IS_STANDALONE && (!res || !res.ok)) return;
+  if (!res || !res.ok) return;
   const removedTerms = new Set(SCHOOL_TERMS.filter(t => t.yearId === id).map(t => t.id));
   SCHOOL_YEARS = SCHOOL_YEARS.filter(y => y.id !== id);
   SCHOOL_TERMS = SCHOOL_TERMS.filter(t => !removedTerms.has(t.id));
@@ -320,7 +295,6 @@ async function deleteSchoolYear(id) {
     const yearId = SCHOOL_YEARS[0].id;
     applyCurrentSchoolYear(yearId, currentTermIdsForYear(yearId));
   }
-  saveStateToStorage();
   refreshAllSchedulingViews();
 }
 
@@ -350,15 +324,7 @@ function renderSchoolTermTable() {
     return;
   }
 
-  let terms = termsOfYear(viewSy.id);
-  if (terms.length === 0 && IS_STANDALONE) {
-    const { startYr, endYr } = yearSpanOf(viewSy.yearCode);
-    const baseId = nextLocalTermId();
-    terms = defaultYearTerms(startYr, endYr)
-      .map((d, i) => ({ id: baseId + i, yearId: viewSy.id, ...d, status: 'draft', isActive: false }));
-    SCHOOL_TERMS.push(...terms);
-    saveStateToStorage();
-  }
+  const terms = termsOfYear(viewSy.id);
 
   const { activeTerm } = getActiveAcademicContext();
   const sub2 = document.getElementById('stepSub-2');
@@ -406,7 +372,6 @@ function updateTermStatusDirectly(termId, newStatus) {
   const term = SCHOOL_TERMS.find(t => t.id === termId);
   if (term) {
     term.status = newStatus;
-    saveStateToStorage();
     renderSchoolTermTable();
 
     postScheduleAction({ action: 'save_term', term_id: term.id, status: newStatus, term_name: term.termName, level: schoolLevelOfTerm(term), start_date: term.startDate, end_date: term.endDate });
@@ -424,10 +389,9 @@ async function setActiveSchoolTerm(termId) {
   if (!(await askConfirm(`This makes ${termLabel} the current ${levelLabel} term for everyone.${changesYear ? ` The current school year will also change to ${targetYear.yearCode}, and the other level will use its first term in that year if available.` : ''}`,
     { title: `Make Current ${levelLabel}?`, confirmLabel: `Make Current ${levelLabel}` }))) return;
 
-  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_term', term_id: termId }, targetTerm.yearId, targetTerm);
+  const currentIds = await saveCurrentSchoolTerms({ action: 'set_active_term', term_id: termId });
   if (!currentIds) return;
   applyCurrentSchoolYear(targetTerm.yearId, currentIds);
-  saveStateToStorage();
   setViewingTerm(termId);
 }
 
@@ -510,7 +474,6 @@ async function deleteSchoolTerm(termId) {
     viewingTermId = null;
     try { localStorage.removeItem('sti_viewing_term'); } catch (e) {}
   }
-  saveStateToStorage();
   refreshAllSchedulingViews();
   postScheduleAction({ action: 'delete_term', term_id: termId });
 }
@@ -556,7 +519,6 @@ function submitTermModal() {
     SCHOOL_TERMS.push({ id: nextLocalTermId(), yearId, termName: nameVal, level: levelVal, startDate: startVal, endDate: endVal, status: statusVal, isActive: false });
   }
 
-  saveStateToStorage();
   closeTermModal();
   refreshAllSchedulingViews();
 

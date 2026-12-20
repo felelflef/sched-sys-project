@@ -9,12 +9,14 @@ const BACKUP_TABLES = [
     'fcc_certificates'      => ['cols' => ['cert_id', 'cert_name', 'areas_json', 'subjects_json'], 'seq' => 'cert_id'],
     'subject_catalog'       => ['cols' => ['subject_code', 'subject_title', 'department', 'it_only', 'units', 'level', 'catalog_id'], 'seq' => 'catalog_id'],
     'subject_sets'          => ['cols' => ['set_id', 'set_name', 'items_json'], 'seq' => 'set_id'],
+    'program_curricula'     => ['cols' => ['version_id', 'program', 'courses'], 'seq' => null],
     'classrooms'            => ['cols' => ['room_id', 'room_name_number', 'room_type', 'capacity', 'floor_level', 'current_status'], 'seq' => 'room_id'],
     'users'                 => ['cols' => ['user_id', 'first_name', 'last_name', 'email', 'password_hash', 'role', 'subject_role', 'employment_status', 'available_days', 'available_shifts', 'max_load', 'min_load', 'teaching_level', 'seasoned', 'must_change_password', 'created_at'], 'seq' => 'user_id'],
     'faculty_certificates'  => ['cols' => ['user_id', 'cert_id'], 'seq' => null],
     'faculty_qualifications'=> ['cols' => ['user_id', 'subject_code'], 'seq' => null],
     'school_years'          => ['cols' => ['year_id', 'year_code', 'is_active', 'created_at'], 'seq' => 'year_id'],
     'school_terms'          => ['cols' => ['term_id', 'year_id', 'term_name', 'level', 'start_date', 'end_date', 'status', 'is_active', 'schedule_version'], 'seq' => 'term_id'],
+    'curriculum_assignments'=> ['cols' => ['term_id', 'program', 'year_level', 'version_id', 'semester', 'choices'], 'seq' => null],
     'term_subjects'         => ['cols' => ['subject_id', 'term_id', 'subject_code', 'subject_name', 'units', 'lab_units', 'lecture_hours', 'lab_hours', 'subject_type', 'program', 'year_level', 'curriculum', 'is_included'], 'seq' => 'subject_id'],
     'academic_sections'     => ['cols' => ['section_id', 'term_id', 'section_code', 'section_name', 'program', 'year_level', 'student_count', 'adviser', 'shift', 'home_room', 'subject_teachers'], 'seq' => 'section_id'],
     'schedules'             => ['cols' => ['schedule_id', 'term_id', 'room_id', 'faculty_id', 'subject_code', 'subject_category', 'section_name', 'day_of_week', 'start_time', 'end_time', 'ai_generated', 'is_locked'], 'seq' => 'schedule_id'],
@@ -98,6 +100,7 @@ if ($method === 'POST') {
                     foreach ($cols as $col) {
                         $val = $row[$col] ?? null;
                         if (is_bool($val)) $val = $val ? 'true' : 'false';
+                        elseif (is_array($val)) $val = json_encode($val, JSON_THROW_ON_ERROR);
                         $values[] = $val;
                     }
                 }
@@ -122,6 +125,7 @@ if ($method === 'POST') {
         }
 
         $db->commit();
+        clearSchemaStamp();
     } catch (Throwable $e) {
         if ($db->inTransaction()) $db->rollBack();
         error_log('backup.php restore: ' . $e->getMessage());

@@ -104,7 +104,7 @@ if ($action === 'save_faculty_availability') {
         rejectInput('Choose at least one day and the available hours.');
     }
 
-    $findUser = $db->prepare("SELECT user_id, max_load, available_days, employment_status, teaching_level, subject_role FROM users WHERE email = ? AND role IN ('faculty', 'program-head')");
+    $findUser = $db->prepare("SELECT user_id, first_name, last_name, max_load, available_days, employment_status, teaching_level, subject_role FROM users WHERE email = ? AND role IN ('faculty', 'program-head')");
     $findUser->execute([trim((string)($input['email'] ?? ''))]);
     $current = $findUser->fetch();
     $userId = (int)($current['user_id'] ?? 0);
@@ -152,6 +152,8 @@ if ($action === 'save_faculty_availability') {
     $update = $db->prepare("UPDATE users SET employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?, seasoned = ?
             WHERE user_id = ? AND (employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned) IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?)");
     if ($profile) {
+        $oldFullName = trim("{$current['first_name']} {$current['last_name']}");
+        $newFullName = trim("{$first} {$last}");
         $db->beginTransaction();
         try {
             $update->execute([...$values, $userId, ...$values]);
@@ -159,6 +161,15 @@ if ($action === 'save_faculty_availability') {
             $db->prepare('DELETE FROM faculty_certificates WHERE user_id=?')->execute([$userId]);
             $insert = $db->prepare('INSERT INTO faculty_certificates (user_id,cert_id) VALUES (?,?)');
             foreach ($certIds as $id) $insert->execute([$userId,$id]);
+            if ($oldFullName !== $newFullName) {
+                rewriteJsonColumn($db, 'schedule_publications', 'term_id', 'schedule_json', function(array $rows) use ($userId, $newFullName) {
+                    foreach ($rows as &$row) {
+                        if ((int)($row['faculty_id'] ?? 0) === $userId) $row['faculty_name'] = $newFullName;
+                    }
+                    unset($row);
+                    return $rows;
+                });
+            }
             $db->commit();
         } catch (Throwable $e) {
             if ($db->inTransaction()) $db->rollBack();

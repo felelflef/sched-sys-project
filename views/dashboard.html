@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>STI Marikina · AI-Assisted Classroom Scheduling System</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231C3664'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='Arial,sans-serif' font-weight='700' font-size='13' fill='%23FFD100'%3ESTI%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="assets/css/variables.css" />
   <link rel="stylesheet" href="assets/css/layout.css" />
   <link rel="stylesheet" href="assets/css/schedule.css" />
   <link rel="stylesheet" href="assets/css/modules.css" />
   <link rel="stylesheet" href="assets/css/reports.css" />
-  <script src="assets/vendor/html2canvas-1.4.1.min.js"></script>
-  <script src="assets/vendor/jspdf-4.2.1.umd.min.js" defer></script>
+  <link rel="stylesheet" href="assets/css/curriculum.css" />
   <script>
     try {
       if (localStorage.getItem('sti_auth_user')) {
@@ -35,7 +35,7 @@
         <div class="page-heading-actions">
         <button class="btn btn-outline" id="aiPanelToggle" onclick="toggleAiPanel()" aria-controls="aiPanel" aria-expanded="false" hidden>AI Assistant</button>
         <div class="global-search" role="search">
-          <input type="search" id="globalSearchInput" placeholder="Find a section, teacher, room or subject" aria-label="Find a section, teacher, room or subject"
+          <input type="search" id="globalSearchInput" placeholder="Find a section, teacher, room or subject" aria-label="Find a section, teacher, room or subject" title="Find a section, teacher, room or subject (Ctrl+K or /)"
             autocomplete="off" role="combobox" aria-expanded="false" aria-controls="globalSearchResults" aria-autocomplete="list" />
           <ul id="globalSearchResults" class="global-search-results" role="listbox" hidden></ul>
         </div>
@@ -99,6 +99,7 @@
   <!-- @include dialogs/subjects/subject_set.html -->
 
   <!-- @include dialogs/setup/load_subject_set.html -->
+  <!-- @include dialogs/subjects/curriculum.html -->
 
   <!-- @include dialogs/setup/curriculum_subject.html -->
 
@@ -114,51 +115,53 @@
 
   <!-- @include dialogs/setup/auto_sections.html -->
 
-  <script src="assets/js/core/ui_helpers.js"></script>
-  <script src="assets/js/core/table_pager.js"></script>
+  <script src="assets/js/core/ui_helpers.js" defer></script>
+  <script src="assets/js/core/builder_controls.js" defer></script>
+  <script src="assets/js/schedule/schedule_review.js" defer></script>
+  <script src="assets/js/core/table_pager.js" defer></script>
   <script type="application/json" id="collegeLabs">
     <!-- @include college_labs.json -->
   </script>
-  <script src="assets/js/core/state.js"></script>
-  <script src="assets/js/core/state_storage.js"></script>
-  <script src="assets/js/core/auth.js"></script>
-  <script src="assets/js/core/navigation.js"></script>
-  <script src="assets/js/schedule/core.js"></script>
-  <script src="assets/js/schedule/years_terms.js"></script>
-  <script src="assets/js/schedule/subjects.js"></script>
-  <script src="assets/js/schedule/rooms_validate.js"></script>
-  <script src="assets/js/schedule/sections.js"></script>
-  <script src="assets/js/schedule/generator_validate.js"></script>
-  <script src="assets/js/schedule/generator_optimize.js"></script>
-  <script src="assets/js/schedule/generator.js"></script>
-  <script src="assets/js/schedule/generator_ui.js"></script>
-  <script src="assets/js/schedule/publish.js"></script>
-  <script src="assets/js/schedule/grid.js"></script>
-  <script src="assets/js/schedule/rules.js"></script>
-  <script src="assets/js/schedule/class_forms.js"></script>
-  <script src="assets/js/schedule/dragdrop.js"></script>
-  <script src="assets/js/schedule/export.js"></script>
-  <script src="assets/js/schedule/viewer.js"></script>
-  <script src="assets/js/schedule/reports.js"></script>
-  <script src="assets/js/schedule/analytics.js"></script>
-  <script src="assets/js/schedule/report_export.js"></script>
-  <script src="assets/js/schedule/recommend.js"></script>
-  <script src="assets/js/rooms/rooms.js"></script>
-  <script src="assets/js/faculty/faculty.js"></script>
-  <script src="assets/js/faculty/certificates.js"></script>
-  <script src="assets/js/faculty/departments.js"></script>
-  <script src="assets/js/faculty/profile.js"></script>
-  <script src="assets/js/subjects/subjects.js"></script>
-  <script src="assets/js/subjects/subject_sets.js"></script>
-  <script src="assets/js/users/users.js"></script>
-  <script src="assets/js/core/import.js"></script>
-  <script src="assets/js/faculty/import.js"></script>
-  <script src="assets/js/subjects/catalog_import.js"></script>
-  <script src="assets/js/activity/activity.js"></script>
-  <script src="assets/js/ai/ai.js"></script>
-  <script src="assets/js/core/sync.js"></script>
-  <script src="assets/js/ai/ai_schedule.js"></script>
-  <script src="assets/js/core/search.js"></script>
-  <script src="assets/js/core/app.js"></script>
+  <script src="assets/js/core/state.js" defer></script>
+  <script src="assets/js/core/auth.js" defer></script>
+  <script src="assets/js/core/navigation.js" defer></script>
+  <script src="assets/js/schedule/core.js" defer></script>
+  <script src="assets/js/schedule/years_terms.js" defer></script>
+  <script src="assets/js/schedule/subjects.js" defer></script>
+  <script src="assets/js/schedule/rooms_validate.js" defer></script>
+  <script src="assets/js/schedule/sections.js" defer></script>
+  <script src="assets/js/schedule/generator_validate.js" defer></script>
+  <script src="assets/js/schedule/generator_optimize.js" defer></script>
+  <script src="assets/js/schedule/generator.js" defer></script>
+  <script src="assets/js/schedule/generator_ui.js" defer></script>
+  <script src="assets/js/schedule/publish.js" defer></script>
+  <script src="assets/js/schedule/grid.js" defer></script>
+  <script src="assets/js/schedule/rules.js" defer></script>
+  <script src="assets/js/schedule/class_forms.js" defer></script>
+  <script src="assets/js/schedule/dragdrop.js" defer></script>
+  <script src="assets/js/schedule/export.js" defer></script>
+  <script src="assets/js/schedule/viewer.js" defer></script>
+  <script src="assets/js/schedule/reports.js" defer></script>
+  <script src="assets/js/schedule/analytics.js" defer></script>
+  <script src="assets/js/schedule/report_export.js" defer></script>
+  <script src="assets/js/schedule/recommend.js" defer></script>
+  <script src="assets/js/rooms/rooms.js" defer></script>
+  <script src="assets/js/faculty/faculty.js" defer></script>
+  <script src="assets/js/faculty/certificates.js" defer></script>
+  <script src="assets/js/faculty/departments.js" defer></script>
+  <script src="assets/js/faculty/profile.js" defer></script>
+  <script src="assets/js/subjects/subjects.js" defer></script>
+  <script src="assets/js/subjects/subject_sets.js" defer></script>
+  <script src="assets/js/users/users.js" defer></script>
+  <script src="assets/js/core/import.js" defer></script>
+  <script src="assets/js/faculty/import.js" defer></script>
+  <script src="assets/js/subjects/catalog_import.js" defer></script>
+  <script src="assets/js/subjects/curriculum.js" defer></script>
+  <script src="assets/js/activity/activity.js" defer></script>
+  <script src="assets/js/ai/ai.js" defer></script>
+  <script src="assets/js/core/sync.js" defer></script>
+  <script src="assets/js/ai/ai_schedule.js" defer></script>
+  <script src="assets/js/core/search.js" defer></script>
+  <script src="assets/js/core/app.js" defer></script>
 </body>
 </html>

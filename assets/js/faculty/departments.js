@@ -89,7 +89,6 @@ async function saveDepartmentsAndRefresh(operation, original, name) {
       for (const item of [...FACULTY, ...SUBJECTS]) item.dept = rename(item.dept);
       for (const cert of FCC_CERTIFICATES) cert.areas = cert.areas.map(rename);
     }
-    saveStateToStorage();
     editDepartment();
     renderDeptList();
     for (const id of ['facultyDeptFilter', 'subjectDeptFilter']) {

@@ -13,9 +13,15 @@ function renderUserTable() {
   if (importBtn) {
     importBtn.style.display = isAdmin ? 'inline-flex' : 'none';
   }
+  if (isAdmin) {
+    try {
+      const last = localStorage.getItem('backup-start:' + CURRENT_USER.email);
+      if (last) setText('lastBackupInfo','Last backup download started in this browser · ' + new Date(last).toLocaleString());
+    } catch {}
+  }
   const backupCard = document.getElementById('backupRecoveryCard');
   if (backupCard) {
-    backupCard.style.display = isAdmin && !IS_STANDALONE ? '' : 'none';
+    backupCard.style.display = isAdmin ? '' : 'none';
   }
 
   const search = (document.getElementById('userSearchInput')?.value || '').trim().toLowerCase();
@@ -53,7 +59,8 @@ function renderUserTable() {
         actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
       } else if (isAdmin) {
         actionCellHtml = `
-          <div style="display:inline-flex; gap:4px; align-items:center;">
+          <div style="display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center;">
+            <button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>
             <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
             <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
           </div>
@@ -111,9 +118,12 @@ window.downloadDatabaseBackup = async function() {
       a.download = filename;
       a.click();
     }
+    const now = new Date();
+    try { localStorage.setItem('backup-start:' + CURRENT_USER.email,now.toISOString()); } catch {}
+    setText('lastBackupInfo','Backup download started · ' + now.toLocaleString());
     const c = body.data.counts || {};
-    if (hint) hint.textContent = `Saved ${filename} (${c.schedules || 0} classes, ${c.users || 0} users, ${c.subject_catalog || 0} catalog subjects, ${c.academic_sections || 0} sections).`;
-    alert(`Backup downloaded: ${filename}`);
+    if (hint) hint.textContent = `Prepared ${filename} (${c.schedules || 0} classes, ${c.users || 0} users, ${c.subject_catalog || 0} catalog subjects, ${c.academic_sections || 0} sections).`;
+    alert(`Backup download started · ${filename}`);
   } catch (e) {
     alert(e.message || 'Could not download the database backup.');
   } finally {
@@ -144,7 +154,16 @@ window.restoreDatabaseBackup = async function(input) {
   const exportedAt = parsed.exported_at ? new Date(parsed.exported_at).toLocaleString() : 'unknown date';
   const summary = [
     `File: ${file.name} (exported ${exportedAt})`,
-    `Contains: ${(t.school_years || []).length} school years, ${(t.school_terms || []).length} terms, ${(t.users || []).length} users, ${(t.classrooms || []).length} rooms, ${(t.subject_catalog || []).length} catalog subjects, ${(t.academic_sections || []).length} sections, ${(t.schedules || []).length} scheduled classes.`,
+    'Current records → backup records (difference)',
+    ...[
+      ['School years',SCHOOL_YEARS,'school_years'], ['Semesters',SCHOOL_TERMS,'school_terms'],
+      ['Accounts',USERS,'users'], ['Rooms',ROOMS,'classrooms'], ['Catalog subjects',SUBJECTS,'subject_catalog'],
+      ['Sections',ACADEMIC_SECTIONS,'academic_sections'], ['Classes',MASTER_SCHEDULE_DATA,'schedules']
+    ].map(([label,list,key])=>{
+      const next = (t[key] || []).length, diff = next-list.length;
+      return label + '   ' + list.length + ' → ' + next + ' (' + (diff>0?'+':'') + diff + ')';
+    }),
+    'These counts compare the loaded records only. Download a current backup before restoring.',
     '',
     'Restoring replaces ALL current scheduling data with this backup. If any error happens, the restore rolls back and nothing is changed.'
   ].join('\n');
@@ -207,6 +226,7 @@ window.openAddUserModal = function() {
   document.getElementById('newUserLevel').value = 'tertiary';
   const statusEl = document.getElementById('newUserStatus');
   if (statusEl) statusEl.value = 'Full-time';
+  setText('newAccountFeedback','Use 8–72 characters with at least one letter and one number.');
   updateNewUserRoleFields();
   document.getElementById('addUserModal').style.display = 'flex';
 };
@@ -266,9 +286,7 @@ window.submitAddUser = async function() {
   }
   const email = username + '@sti.edu';
 
-  if (!password && IS_STANDALONE) {
-    password = 'password';
-  } else if (INPUT_RULES.password(password)) {
+  if (INPUT_RULES.password(password)) {
     showAddUserError(INPUT_RULES.password(password));
     return;
   }
@@ -288,38 +306,36 @@ window.submitAddUser = async function() {
   const firstName = parts[0];
   const lastName = parts.slice(1).join(' ') || parts[0];
   const status = role === 'admin' ? 'Full-time' : (document.getElementById('newUserStatus')?.value || 'Full-time');
-  if (!IS_STANDALONE) {
-    if (addUserSaving) return;
-    addUserSaving = true;
-    let data;
-    try {
-      const res = await fetch('api/users.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        quietFailure: true,
-        body: JSON.stringify({
-          action: 'add',
-          first_name: firstName,
-          last_name: lastName,
-          email: email,
-          password: password,
-          role: role,
-          subject_role: dept,
-          employment_status: status,
-          teaching_level: document.getElementById('newUserLevel').value
-        })
-      });
-      data = await res.json();
-    } catch (err) {
-      showAddUserError('Could not reach the server, so the account was not created.');
-      return;
-    } finally {
-      addUserSaving = false;
-    }
-    if (!data.success) {
-      showAddUserError(data.message || 'The account could not be created.');
-      return;
-    }
+  if (addUserSaving) return;
+  addUserSaving = true;
+  let data;
+  try {
+    const res = await fetch('api/users.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      quietFailure: true,
+      body: JSON.stringify({
+        action: 'add',
+        first_name: firstName,
+        last_name: lastName,
+        email: email,
+        password: password,
+        role: role,
+        subject_role: dept,
+        employment_status: status,
+        teaching_level: document.getElementById('newUserLevel').value
+      })
+    });
+    data = await res.json();
+  } catch (err) {
+    showAddUserError('Could not reach the server, so the account was not created.');
+    return;
+  } finally {
+    addUserSaving = false;
+  }
+  if (!data.success) {
+    showAddUserError(data.message || 'The account could not be created.');
+    return;
   }
 
   USERS.push({
@@ -331,9 +347,6 @@ window.submitAddUser = async function() {
     status: 'Online',
     employmentType: status
   });
-
-  const initials = nameInitials(name);
-  VALID_USERS[email] = IS_STANDALONE ? { name, role, initials, password } : { name, role, initials };
 
   if (role === 'faculty' || role === 'program-head') {
     if (!FACULTY.some(f => f.email.toLowerCase() === email.toLowerCase())) {
@@ -356,6 +369,12 @@ window.submitAddUser = async function() {
   closeAddUserModal();
   renderUserTable();
 };
+
+function explainEditRole() {
+  setText('editRoleHint', document.getElementById('editUserRoleSelect').value === 'program-head'
+    ? 'Can manage resources and schedules. Account management requires an administrator.'
+    : 'Can view permitted timetables and download schedules.');
+}
 
 window.openEditUserModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
@@ -380,6 +399,7 @@ window.openEditUserModal = function(email) {
   if (roleGroup) roleGroup.style.display = canChangeRole ? '' : 'none';
   if (roleSelect && canChangeRole) roleSelect.value = user.role === 'program-head' ? 'program-head' : 'faculty';
 
+  explainEditRole();
   const modal = document.getElementById('editUserModal');
   if (modal) modal.style.display = 'flex';
 };
@@ -391,7 +411,6 @@ window.closeEditUserModal = function() {
 
 function saveUserName(email, name, extra = {}) {
   const nameParts = name.trim().split(/\s+/);
-  if (IS_STANDALONE) return Promise.resolve({ ok: true });
   return fetch('api/users.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -412,10 +431,6 @@ function syncRenamedUser(email, oldName, newName) {
   if (typeof FACULTY !== 'undefined') {
     const fac = FACULTY.find(f => f.email && f.email.toLowerCase() === lower);
     if (fac) fac.name = newName;
-  }
-  if (VALID_USERS[lower]) {
-    VALID_USERS[lower].name = newName;
-    VALID_USERS[lower].initials = nameInitials(newName);
   }
   if (oldName && oldName !== newName && typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
     MASTER_SCHEDULE_DATA.forEach(c => {
@@ -473,14 +488,8 @@ window.submitEditUser = async function() {
     const fac = typeof FACULTY !== 'undefined' ? FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase()) : null;
     const dept = fac?.dept || (user.roleLabel && user.roleLabel.includes('–') ? user.roleLabel.split('–').slice(1).join('–').trim() : '');
     user.roleLabel = dept ? `${roleName(newRole)} – ${dept}` : (ROLE_NAMES[newRole] || newRole);
-    const lower = email.toLowerCase();
-    if (VALID_USERS[lower]) {
-      VALID_USERS[lower].role = newRole;
-      VALID_USERS[lower].roleLabel = user.roleLabel;
-    }
   }
 
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
   closeEditUserModal();
   renderUserTable();
   if (typeof renderFacultyCards === 'function') renderFacultyCards();
@@ -488,7 +497,16 @@ window.submitEditUser = async function() {
 };
 
 let passwordChangeRequired = false;
+function showPasswordFeedback() {
+  const value = document.getElementById('newPasswordInput').value;
+  const repeat = document.getElementById('confirmPasswordInput').value;
+  const issue = INPUT_RULES.password(value);
+  setText('passwordFeedback', issue || (!repeat ? 'Password meets the requirements. Confirm it below.' :
+    repeat === value ? 'Passwords match.' : 'Passwords do not match.'));
+}
+
 function showPasswordModal({ title, note, email, askCurrent, required = false, knownCurrent = '' }) {
+  setText('passwordFeedback','');
   passwordChangeRequired = required;
   document.getElementById('passwordModalTitle').textContent = title;
   document.getElementById('passwordModalNote').textContent = note;
@@ -516,20 +534,12 @@ window.requirePasswordChange = function(knownCurrent = '') {
 window.openChangePasswordModal = function() {
   const menu = document.getElementById('userDropdownMenu');
   if (menu) menu.style.display = 'none';
-  if (IS_STANDALONE) {
-    alert('Passwords cannot be changed in demo mode.');
-    return;
-  }
   showPasswordModal({ title: 'Change Password', note: 'Choose a new password for your account.', email: '', askCurrent: true });
 };
 
 window.openResetPasswordModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
     alert('Access denied: Only system administrators are authorized to reset passwords.');
-    return;
-  }
-  if (IS_STANDALONE) {
-    alert('Passwords cannot be changed in demo mode.');
     return;
   }
   showPasswordModal({ title: 'Reset Password', note: `Set a new password for ${email.split('@')[0]}. They will be signed out of any device they are using.`, email, askCurrent: false });
@@ -608,7 +618,7 @@ window.promptDeleteUser = async function(email) {
   }
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
-  const userClasses = IS_STANDALONE ? [] : MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name);
+  const userClasses = MASTER_SCHEDULE_DATA.filter(c => c.instructor === user.name);
   let ok;
   if (userClasses.length > 0) {
     const count = userClasses.length;
@@ -630,31 +640,28 @@ window.promptDeleteUser = async function(email) {
         return;
       }
     }
-    if (!IS_STANDALONE) {
-      let res;
-      try {
-        await flushScheduleSave();
-        res = await fetch('api/users.php', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'delete_by_email', email: user.email })
-        });
-      } catch (e) {
-        if (!e || !e.reported) alert("Couldn't reach the server, so this account wasn't deleted. Check your connection and try again.");
-        return;
-      }
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        if (body && (body.message || body.error)) alert(body.message || body.error);
-        await loadServerState();
-        return;
-      }
+    let res;
+    try {
+      await flushScheduleSave();
+      res = await fetch('api/users.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_by_email', email: user.email })
+      });
+    } catch (e) {
+      if (!e || !e.reported) alert("Couldn't reach the server, so this account wasn't deleted. Check your connection and try again.");
+      return;
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      if (body && (body.message || body.error)) alert(body.message || body.error);
+      await loadServerState();
+      return;
     }
 
     const userName = user.name;
     const emailLower = user.email.toLowerCase();
     USERS = USERS.filter(u => u.email.toLowerCase() !== emailLower);
-    delete VALID_USERS[emailLower];
     if (userName) {
       FACULTY = FACULTY.filter(f => f.email.toLowerCase() !== emailLower);
       if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
@@ -671,7 +678,6 @@ window.promptDeleteUser = async function(email) {
         }
       });
     }
-    if (typeof saveStateToStorage === 'function') saveStateToStorage();
     renderUserTable();
     renderFacultyCards();
     renderGrid();

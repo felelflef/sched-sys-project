@@ -143,7 +143,6 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             $set = activityLookup($db, "SELECT set_name FROM subject_sets WHERE set_id = ?", [(int)($in['set_id'] ?? 0)]);
             return ['Resources', 'Removed the saved subject set' . ($set !== '' ? " \"{$set}\"" : '')];
 
-        case 'schedules:publish_state': return ['Setup', 'Published the scheduling data in their browser to the shared database'];
         case 'schedules:save_school_year':
             return ['Setup', ((int)($in['year_id'] ?? 0) > 0 ? 'Updated' : 'Added') . " school year {$text('year_code')}"];
         case 'schedules:set_active_year':

@@ -358,6 +358,17 @@ select:focus, input:focus {
   .timetable-table-container { overflow-x: visible; }
   .section-spreadsheet-table thead th { position: sticky; top: var(--timetable-head-top, 0px); z-index: 5; }
 }
+@media screen and (max-width: 1199px) {
+  .section-spreadsheet-table th.time-col-header,
+  .section-spreadsheet-table td.time-col-cell,
+  .section-spreadsheet-table tfoot th.time-col-footer {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    box-shadow: 2px 0 6px -2px rgba(15, 23, 42, 0.16);
+  }
+  .section-spreadsheet-table th.time-col-header { z-index: 6; }
+}
 
 .section-spreadsheet-table {
   --tt-line: #000000;
@@ -694,10 +705,6 @@ select:focus, input:focus {
   flex-wrap: wrap;
   font-size: 0.857rem;
   color: var(--text-secondary);
-}
-.timetable-legend-bar .legend-label {
-  font-weight: 700;
-  color: var(--text-primary);
 }
 .timetable-legend-bar .legend-item {
   display: inline-flex;

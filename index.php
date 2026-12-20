@@ -12,7 +12,10 @@ function renderView(string $file): string {
 }
 
 header('Cache-Control: no-cache');
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: DENY');
+header('Referrer-Policy: strict-origin-when-cross-origin');
 echo preg_replace_callback('#(assets/(?:css|js)/[a-z_/]+\.(?:css|js))"#', function (array $match): string {
     $file = __DIR__ . '/' . $match[1];
-    return $match[1] . (is_file($file) ? '?v=' . substr(md5_file($file), 0, 8) : '') . '"';
+    return $match[1] . (is_file($file) ? '?v=' . filemtime($file) : '') . '"';
 }, renderView('dashboard.html'));

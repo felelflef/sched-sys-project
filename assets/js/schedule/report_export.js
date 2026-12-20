@@ -1,4 +1,4 @@
-// Build all three formats from the same filtered report. Keep separate table headers.
+// Build printable and PDF formats from the same filtered report. Keep separate table headers.
 function overviewDocument() {
   const root=document.getElementById('reportsContent');
   const panel=document.getElementById('reportPanel-'+reportsTab);
@@ -7,25 +7,25 @@ function overviewDocument() {
     .filter(s=>s.value && s.selectedOptions.length)
     .map(s=>s.parentElement.firstChild.textContent.trim()+' '+s.selectedOptions[0].textContent.trim());
   const availability=reportsTab==='vacant' ? [panel.querySelector('.ra-modes [aria-pressed="true"]').textContent,
-    vacancySearch.seats?'At least '+vacancySearch.seats+' seats':''].filter(Boolean) : [];
+    vacancySearch.allFree?'All free periods':'Available for scheduling only',vacancySearch.seats?'At least '+vacancySearch.seats+' seats':''].filter(Boolean) : [];
   const context=[root.querySelector('.report-term').textContent,...filters.slice(3),...availability].join(' · ');
   const sections=[];
   const metrics=[...panel.querySelectorAll('.ra-metric')].map(el=>[...el.children].map(c=>c.textContent));
   if(reportsTab==='vacant' && vacancyResults.length) {
     sections.push({name:'Available rooms',note:'Bookings from overlapping terms are excluded. Free periods are clipped to the selected window.',
-      headers:['Day','Room','Room type','Floor','Seats','Day status','Free from','Until','Duration'],rows:vacancyResults});
+      headers:['Day','Room','Room type','Floor','Seats','Day status','Free from','Until','Duration','Week left (h)'],rows:vacancyResults});
   }
   if(metrics.length) sections.push({name:'Summary',headers:['Measure','Value','Details'],rows:metrics});
+  let utilization;
   if(reportsTab==='utilization') {
-    const {activeTerm}=getActiveAcademicContext();
-    const shown=reportRooms();
-    const {allByRoomDay}=computeRoomUtilization(activeTerm,shown);
+    utilization = reportUtilization(getActiveAcademicContext().activeTerm);
+    const {inventory:shown,allByRoomDay}=utilization;
     const periods=[...panel.querySelectorAll('.util-period-tiles .util-tile')].map(tile=>[...tile.children].map(el=>el.textContent));
     if(periods.length) sections.push({name:'Operating time used',headers:['Period','Use','Room-hours'],rows:periods});
     const rows=shown.map(r=>{
       const daily=DAYS.map(day=>reportStretchMinutes(occupiedStretches(allByRoomDay.get(r.code+'|'+day)||[])).total/60);
       const used=reportSum(daily,Number);
-      return [r.code,reportRoomKind(r),...daily.map(n=>formatUnits(n)),formatUnits(used),reportPct(used,ROOM_WEEKLY_HOURS),reportPct(used,roomWeekMaxHours(r))];
+      return [r.code,reportRoomKind(r),...daily.map(n=>`${formatUnits(n)} h (${reportPct(n,ROOM_DAY_HOURS)})`),formatUnits(used),reportPct(used,ROOM_WEEKLY_HOURS),reportPct(used,roomWeekMaxHours(r))];
     });
     if(rows.length) sections.push({name:'Weekly hours including overlapping terms',headers:['Room','Type',...DAYS,'Hours','Operating','Limit'],rows,weekly:true});
   }
@@ -41,31 +41,16 @@ function overviewDocument() {
     const values=tr=>Array.from(tr.cells,cell=>cell.innerText.trim().replace(/\s+/g,' '));
     sections.push({name,note,headers:values(table.tHead.rows[0]),rows:Array.from(table.tBodies[0].rows,values)});
   }
-  return {title,context,sections,filename:'schedule-'+reportsTab+'-term-'+getActiveAcademicContext().activeTerm.id};
+  return {title,context,sections,utilization,filename:'schedule-'+reportsTab+'-term-'+getActiveAcademicContext().activeTerm.id};
 }
 
 function exportOverview(format) {
   const data=overviewDocument();
   if(!data.sections.length) return alert('No report rows to export.');
   if(format==='pdf') return exportAnalyticsPdf(data);
-  if(format==='csv') {
-    const quote=value=>{
-      const s=String(value??'');
-      return '"'+(/^\s*[=+@-]/.test(s)?"'":"")+s.replaceAll('"','""')+'"';
-    };
-    const rows=[[data.title],[data.context]];
-    for(const part of data.sections) rows.push([], [part.name],part.headers,...part.rows);
-    const csv='\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n');
-    const link=document.createElement('a');
-    link.download=data.filename+'.csv';
-    link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    return;
-  }
+  document.getElementById('reportPrintFrame')?.remove();
   const frame=document.createElement('iframe');
+  frame.id='reportPrintFrame';
   frame.style.cssText='position:fixed;left:-10000px;width:1000px;height:700px';
   document.body.append(frame);
   const doc=frame.contentDocument;
@@ -78,8 +63,19 @@ function exportOverview(format) {
   frame.contentWindow.print();
 }
 
-function exportAnalyticsPdf(data) {
-  if(!pdfToolsReady()) return alert('The PDF library is unavailable. Use Print to save a PDF instead.');
+async function exportAnalyticsPdf(data) {
+  if (pdfExportBusy) return;
+  pdfExportBusy = true;
+  try {
+    await withPdfBusyNotice(async () => {
+      if(!await ensurePdfTools()) return alert('The PDF library is unavailable. Use Print to save a PDF instead.');
+      buildAnalyticsPdf(data);
+    });
+  } finally {
+    pdfExportBusy = false;
+  }
+}
+function buildAnalyticsPdf(data) {
   const pdf=newTimetablePdf();
   const width=pdf.internal.pageSize.getWidth()-24;
   const bottom=pdf.internal.pageSize.getHeight()-15;
@@ -102,11 +98,10 @@ function exportAnalyticsPdf(data) {
     y=34+context.length*4;
   }
   page();
-  // Add subject names only to the PDF, keeping CSV and print column order stable.
+  // Add subject names only to the PDF, keeping print column order stable.
   const parts=data.sections.slice();
   if(['overview','utilization','rooms'].includes(reportsTab)) {
-    const inventory=reportRooms();
-    const {rooms,allByRoomDay}=computeRoomUtilization(getActiveAcademicContext().activeTerm,inventory);
+    const {rooms,allByRoomDay}=data.utilization || reportUtilization(getActiveAcademicContext().activeTerm);
     if(reportsTab==='overview' && rooms.length) {
       parts.push({name:'Weekly room utilization',note:'Includes bookings from overlapping terms.',
         headers:['Room','Type','Used (h)','Utilization'],rows:rooms.map(r=>[r.code,reportRoomKind(r),

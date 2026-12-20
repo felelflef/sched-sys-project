@@ -10,8 +10,17 @@ RUN apt-get update \
     && docker-php-ext-install pdo pdo_pgsql mbstring \
     && rm -rf /var/lib/apt/lists/*
 
-# Enable Apache mod_rewrite for .htaccess support
-RUN a2enmod rewrite
+# Enable Apache mod_rewrite, mod_headers (cache/security headers), and mod_deflate (gzip)
+RUN a2enmod rewrite headers deflate
+
+# Configure built-in PHP 8.5 OPcache for immutable container production performance
+RUN printf '%s\n' \
+    'opcache.enable=1' \
+    'opcache.memory_consumption=64' \
+    'opcache.interned_strings_buffer=8' \
+    'opcache.max_accelerated_files=2000' \
+    'opcache.validate_timestamps=0' \
+    > /usr/local/etc/php/conf.d/opcache.ini
 
 # Set Apache document root to project root
 ENV APACHE_DOCUMENT_ROOT=/var/www/html

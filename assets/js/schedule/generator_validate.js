@@ -126,10 +126,14 @@ function draftBreakIssue(classes) {
   return null;
 }
 
-// A one-hour gap is justified only if the next lesson would exceed the limit
-// when moved directly after the previous one.
-function needsSectionPause(blocks, from, nextLength) {
+// College can take the break earlier if joining both stretches would exceed six hours.
+function needsSectionPause(blocks, from, nextLength, college = false) {
   if (blocks.some(([s, e]) => s < from + BREAK_MINUTES && e > from)) return false;
+  if (college) {
+    const resume = from + BREAK_MINUTES;
+    const [, end] = teachingStretch(blocks, resume, resume + nextLength, BREAK_MINUTES);
+    nextLength = end - resume;
+  }
   const earlier = blocks.filter(([, end]) => end <= from);
   return !sectionGetsBreakIn(earlier, from, from + nextLength);
 }
@@ -153,7 +157,7 @@ function shsSectionGaps(classes, alongside = []) {
         if (to - from === BREAK_MINUTES) {
           const blocks = meetings.filter(c => c !== right)
             .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
-          sectionBreak = needsSectionPause(blocks, from, classMinutes(right));
+          sectionBreak = needsSectionPause(blocks, from, classMinutes(right), termSchoolLevel(right.termId) === 'tertiary');
         }
         gaps.push({ section: right.section, day: right.day, from, to, sectionBreak, betweenLocked: left.locked && right.locked });
       }
@@ -244,6 +248,38 @@ function resourceGapCost(classes, field) {
 // Phase 10: Independent post-generation schedule verification.
 // Reconstruct demand directly from the curriculum, without placement tasks,
 // cached calendars, draft scores or the generator's meeting splitter.
+// Blocks are [start, end, sourceTerm]. Only a full break resets the six-hour run.
+function instructorRunFits(blocks, start, end, termId) {
+  if (sectionGetsBreakIn(blocks, start, end)) return true;
+  // Two SHS terms can overlap the college semester at different times.
+  // Check the busiest combinations that actually coexist, including boundary dates.
+  const ids = new Set(blocks.map(b => b[2]).filter(id => id && id !== termId));
+  if (ids.size < 2) return false;
+  const terms = new Map(SCHOOL_TERMS.filter(t => ids.has(t.id) || t.id === termId).map(t => [t.id,t]));
+  const active = terms.get(termId);
+  if (!active?.startDate || !active.endDate) return false;
+  for (const {startDate} of terms.values()) {
+    if (startDate < active.startDate || startDate > active.endDate) continue;
+    const present = blocks.filter(([, , id]) => !id || id === termId ||
+      (terms.get(id)?.startDate <= startDate && terms.get(id)?.endDate >= startDate));
+    if (!sectionGetsBreakIn(present, start, end)) return false;
+  }
+  return true;
+}
+
+function instructorGroupFits(existing, incoming, termId) {
+  const days = new Map();
+  for (const row of incoming) {
+    if (!days.has(row.day)) days.set(row.day, existing.filter(c => c.day === row.day)
+      .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime), c.termId]));
+    const blocks = days.get(row.day);
+    const start = timeToMinutes(row.startTime), end = timeToMinutes(row.endTime);
+    if (!instructorRunFits(blocks, start, end, termId)) return false;
+    blocks.push([start, end, termId]);
+  }
+  return true;
+}
+
 function auditTimetable(rows, termId) {
   const level = termSchoolLevel(termId), college = level === 'tertiary';
   const errors = new Set(), parts = new Map(), loads = new Map(), courses = new Map();
@@ -270,7 +306,7 @@ function auditTimetable(rows, termId) {
     }
   }
   const external = concurrentClasses(termId), roomUse = concurrentRoomMinutes(external);
-  const slots = new Map(), days = new Map();
+  const slots = new Map(), days = new Map(), teacherDays = new Map();
   const clock = t => typeof t==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d(?::00)?$/.test(t)
     ? Number(t.slice(0,2))*60 + Number(t.slice(3,5)) : NaN;
   const add = (map,k,v) => map.set(k,(map.get(k)||0)+v);
@@ -281,6 +317,13 @@ function auditTimetable(rows, termId) {
   function record(c,other) {
     const start = clock(c.startTime), end = clock(c.endTime);
     const label = c.section+' '+c.subjectCode;
+    const teacherDay = JSON.stringify([c.instructor,c.day]);
+    if (!teacherDays.has(teacherDay)) teacherDays.set(teacherDay, []);
+    const blocks = teacherDays.get(teacherDay);
+    if (!other && !instructorRunFits(blocks,start,end,termId)) {
+      errors.add(c.instructor+' on '+c.day+' exceeds six hours without a one-hour break.');
+    }
+    blocks.push([start,end,c.termId]);
     if (!courses.has(c.instructor)) courses.set(c.instructor,new Set());
     courses.get(c.instructor).add(c.subjectCode.trim().toUpperCase());
     for (const field of other ? ['room','instructor'] : ['section','room','instructor']) {
@@ -297,7 +340,7 @@ function auditTimetable(rows, termId) {
       errors.add(label+' invalid meeting.'); return;
     }
     const {sec,s} = entry;
-    const [open,close] = allowedSectionWindow(sec, generationWindows, end);
+    const [open,close] = allowedSectionWindow(sec, generationWindows, start, end);
     if (start < open || end > close) errors.add(label+' outside shift.');
     const choice = sec.subjectTeachers?.[s.code.toUpperCase()];
     if ((choice && choice.toLowerCase() !== f.email?.toLowerCase()) || !facultyTeachesLevel(f,level) ||
@@ -333,9 +376,15 @@ function auditTimetable(rows, termId) {
   for (const [id,list] of days) {
     list.sort((a,b)=>a.start-b.start);
     let from=list[0].start, last=from;
-    for (const r of list) {
+    for (const [index,r] of list.entries()) {
       const gap=r.start-last;
-      if (gap>0 && !(gap===60 && last-from+r.end-r.start>360)) gaps++;
+      if (gap>0) {
+        let end=r.end;
+        if (college && gap===BREAK_MINUTES) {
+          for (let j=index+1;j<list.length && list[j].start-end<BREAK_MINUTES;j++) end=list[j].end;
+        }
+        if (gap!==BREAK_MINUTES || last-from+end-r.start<=MAX_STRETCH_MINUTES) gaps++;
+      }
       if (gap>=60) from=r.start;
       if (r.end-from>360) errors.add(JSON.parse(id)[1]+' exceeds six continuous hours.');
       last=r.end;
@@ -370,22 +419,36 @@ function minimumPairSpread(lengths) {
   }
   return min;
 }
+function worsensFacultyPriority(before, after) {
+  return after.ptflBelowMin > before.ptflBelowMin ||
+    after.ptflDeficit > before.ptflDeficit + 0.001 || after.ptUnits > before.ptUnits + 0.001;
+}
+
+function instructorWaitsWorsen(a, b) {
+  return b.maxGap > a.maxGap || b.over60 > a.over60 || b.over30 > a.over30;
+}
+
 function finalGapImproves(before, after) {
   if (after.problem || after.missingHours || after.unnecessarySectionGaps ||
-      after.ptflBelowMin>before.ptflBelowMin || after.ptZeroLoad>before.ptZeroLoad ||
-      after.openingDays < before.openingDays || after.roomsAtTarget < before.roomsAtTarget ||
+      worsensFacultyPriority(before, after) || after.ptZeroLoad>before.ptZeroLoad ||
+      after.roomsAtTarget < before.roomsAtTarget ||
+      after.openingDays < before.openingDays ||
       after.shortDays > before.shortDays || after.spreadExcess > before.spreadExcess ||
       after.unevenSections > before.unevenSections) return false;
   const a = before.instructorGaps, b = after.instructorGaps;
-  const withinBudget = b.over60<=a.over60 || (b.over60<=20 && a.maxGap>120 && b.maxGap<a.maxGap);
-  return b.maxGap <= a.maxGap && withinBudget &&
-    (b.maxGap < a.maxGap || b.over60 < a.over60 || after.unevenSections < before.unevenSections ||
-     after.spreadExcess < before.spreadExcess || b.excess < a.excess);
+  if (instructorWaitsWorsen(a,b)) return false;
+  if (b.maxGap < a.maxGap || b.over60 < a.over60 || b.over30 < a.over30 ||
+      b.excess < a.excess || (b.excess === a.excess && b.minutes < a.minutes)) return true;
+  return b.excess <= a.excess && b.minutes <= a.minutes && after.roomsAtTarget >= before.roomsAtTarget &&
+    (after.unevenSections < before.unevenSections || after.spreadExcess < before.spreadExcess);
 }
 function collegeDraftImproves(before, after) {
   if (after.problem || after.missingHours || after.unnecessarySectionGaps) return false;
   if (before.problem || before.missingHours || before.unnecessarySectionGaps) return true;
+  if (worsensFacultyPriority(before, after)) return false;
+  if (finalGapImproves(before, after)) return true;
   const gains = [before.ptflBelowMin-after.ptflBelowMin, after.roomsAtTarget-before.roomsAtTarget,
+    (before.ptflDeficit ?? 0)-(after.ptflDeficit ?? 0), (before.ptUnits ?? 0)-(after.ptUnits ?? 0),
     before.unevenSections-after.unevenSections, after.openingDays-before.openingDays,
     before.ptZeroLoad-after.ptZeroLoad, before.shortDays-after.shortDays,
     before.spreadExcess-after.spreadExcess];
@@ -393,32 +456,38 @@ function collegeDraftImproves(before, after) {
     gains.push(before[key][field]-after[key][field]);
   return gains.every(n=>n>=0) && gains.some(n=>n>0);
 }
+function resourceGapStats(classes, field) {
+  let over30 = 0, over60 = 0, maxGap = 0, minutes = 0, excess = 0;
+  for (const idle of collectResourceGaps(classes, field)) {
+    minutes += idle;
+    excess += Math.max(0,idle-120);
+    if (idle > 30) over30++;
+    if (idle > 60) over60++;
+    if (idle > maxGap) maxGap = idle;
+  }
+  return { over30, over60, maxGap, minutes, excess };
+}
+
 function verifyGeneratedSchedule(classes, tasks, termId) {
   const level = termSchoolLevel(termId);
   const audit = auditTimetable(classes,termId);
   const problem = audit.errors[0] || generatedDraftProblem(classes, termId);
-  const gapStats = field => {
-    let over30 = 0, over60 = 0, maxGap = 0, minutes = 0, excess = 0;
-    for (const idle of collectResourceGaps(classes, field)) {
-      minutes += idle;
-      excess += Math.max(0,idle-120);
-      if (idle > 30) over30++;
-      if (idle > 60) over60++;
-      if (idle > maxGap) maxGap = idle;
-    }
-    return { over30, over60, maxGap, minutes, excess };
-  };
-  const instructorGaps = gapStats('instructor');
-  const roomGaps = gapStats('room');
+  const instructorGaps = resourceGapStats(classes,'instructor');
+  const roomGaps = resourceGapStats(classes,'room');
   const loads = audit.loads;
-  let ptflBelowMin = 0, ptZeroLoad = 0;
+  let ptflBelowMin = 0, ptZeroLoad = 0, ptflDeficit = 0, ptUnits = 0;
   const ptLoads = [];
   for (const f of FACULTY) {
     if (!facultyTeachesLevel(f, level)) continue;
     const total = (loads.get(f.name) || 0) + concurrentLoadUnits(f.name, termId);
     if (f.status === 'Full-time') {
-      if (total < facultyMinUnits(f, level) - 0.001) ptflBelowMin++;
+      const deficit = facultyMinUnits(f, level) - total;
+      if (deficit > 0.001) {
+        ptflBelowMin++;
+        ptflDeficit += deficit;
+      }
     } else {
+      ptUnits += loads.get(f.name) || 0;
       if (!loads.has(f.name)) ptZeroLoad++;
       ptLoads.push(total);
     }
@@ -437,7 +506,7 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
   const openingDays = new Set(classes.filter(c => timeToMinutes(c.startTime) === CLASS_DAY_START).map(c => c.day)).size;
   return {
     problem, errors: audit.errors, missingHours: audit.missingMinutes / 60, unnecessarySectionGaps: audit.gaps,
-    instructorGaps, roomGaps, ptflBelowMin, ptZeroLoad,
+    instructorGaps, roomGaps, ptflBelowMin, ptflDeficit, ptUnits, ptZeroLoad,
     ptMinLoad: ptLoads.length ? Math.min(...ptLoads) : 0,
     ptMaxLoad: ptLoads.length ? Math.max(...ptLoads) : 0,
     roomsAtTarget, unevenSections, openingDays, shortDays, spreadExcess

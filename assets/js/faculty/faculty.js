@@ -32,23 +32,48 @@ function renderFacultyCards() {
   setText('statFullTimeFaculty', fullTime);
   setText('statPartTimeFaculty', FACULTY.length - fullTime);
 
+  const levelFilter = document.getElementById('facultyLevelFilter')?.value;
+  const openUnits = Number(document.getElementById('facultyOpenUnits')?.value || 0);
+  const qualification = document.getElementById('facultySubjectFilter')?.value.trim().toLowerCase();
+  const courses = qualification && SUBJECTS.filter(s => (s.code+' '+s.title).toLowerCase().includes(qualification)
+    && (!levelFilter || catalogFitsLevel(s,levelFilter)));
+  setText('facultyLoadTerm',termLabelFor(getActiveAcademicContext().activeTerm.id)+' · Assigned units include overlapping semesters.');
+  const loadFilter = document.getElementById('facultyLoadFilter')?.value || 'all';
+  const totals = peakConcurrentUsage(concurrentClasses(getActiveAcademicContext().activeTerm.id),'instructor',classUnits);
+  for (const c of activeTermClasses()) totals.set(c.instructor,(totals.get(c.instructor)||0)+classUnits(c));
+  const workload = new Map(FACULTY.map(f=>{
+    const units = totals.get(f.name)||0, max = facultyMaxUnits(f), min = facultyMinUnits(f);
+    const state = units>max ? 'Over maximum' : !units ? 'Unassigned' : units===max ? 'At maximum'
+      : units<min ? 'Below minimum' : 'Within load';
+    return [f,{units,max,min,state}];
+  }));
   const facIndex = new Map(FACULTY.map((f, i) => [f, i]));
   const filtered = sortByChoice(FACULTY.filter(fac => {
     const matchDept = deptFilter === 'all' || fac.dept === deptFilter;
     const matchStatus = statusFilter === 'all' || fac.status === statusFilter;
     const matchSearch = !searchVal || fac.name.toLowerCase().includes(searchVal) || fac.email.split('@')[0].toLowerCase().includes(searchVal);
-    return matchDept && matchStatus && matchSearch;
+    const {units,max,min,state} = workload.get(fac);
+    if (openUnits>0 && max-units<openUnits) return false;
+    if (levelFilter && !facultyTeachesLevel(fac,levelFilter)) return false;
+    if (courses && !courses.some(s=>isFacultyQualified(fac,s.code) &&
+        ['shs','tertiary'].some(l=>facultyTeachesLevel(fac,l) && catalogFitsLevel(s,l)))) return false;
+    const matches = loadFilter==='all' || loadFilter===state ||
+      (loadFilter==='Remaining capacity' && units<max) || (loadFilter==='Below minimum' && units<min) ||
+      (loadFilter==='No qualifications' && !fac.certificates?.length) ||
+      (loadFilter==='Limited availability' && hasLimitedTeachingHours(fac));
+    return matches && matchDept && matchStatus && matchSearch;
   }), sortChoice, fac => facIndex.get(fac), fac => fac.name);
   setText('facultySummaryText', filtered.length === FACULTY.length
     ? `${FACULTY.length} faculty profiles`
     : `Showing ${filtered.length} of ${FACULTY.length} teachers`);
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No faculty members match the selected filters or search.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No faculty members match the selected filters or search.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered.map(fac => {
+    const {units,max,min,state} = workload.get(fac);
     const initials = nameInitials(fac.name);
     const facultyActionBtns = isAdmin
       ? `<button class="btn btn-outline btn-sm" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>`
@@ -77,7 +102,10 @@ function renderFacultyCards() {
           ${fac.seasoned ? '<span class="badge" style="background:#FEF9C3; color:#854D0E;" title="Preferred when the generator hands out classes">Seasoned</span>' : ''}
         </div>
       </td>
-      <td>${facultyMinUnits(fac)}–${facultyMaxUnits(fac)}</td>
+      <td data-sort="${units}">${formatUnits(units)} / ${max}<br><small>Minimum ${min}</small></td>
+      <td>${formatUnits(Math.max(0,max-units))}</td>
+      <td><span class="work-badge" data-state="${state}">${state}</span>
+        <button type="button" class="report-jump-link" onclick="viewTeacherSheet(${jsArg(fac.name)})">Timetable</button></td>
       <td style="text-align:right;">${facultyActionBtns}</td>
     </tr>`;
   }).join('');
@@ -131,11 +159,9 @@ window.submitDefaultLoads = async function() {
   const n = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, parseInt(v, 10)]));
   if (n.full_min > n.full_max || n.part_min > n.part_max) return showError("A minimum load can't be more than its maximum.");
   const old = { 'Full-time': { ...DEFAULT_LOAD_UNITS['Full-time'] }, 'Part-time': { ...DEFAULT_LOAD_UNITS['Part-time'] } };
-  if (!IS_STANDALONE) {
-    const res = await fetch('api/schedules.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, quietFailure: true, body: JSON.stringify({ action: 'save_default_loads', ...n }) }).catch(() => null);
-    const body = res ? await res.json().catch(() => ({})) : {};
-    if (!res || !res.ok || !body.success) return showError(body.message || "Couldn't reach the server, so the default loads weren't saved.");
-  }
+  const res = await fetch('api/schedules.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, quietFailure: true, body: JSON.stringify({ action: 'save_default_loads', ...n }) }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (!res || !res.ok || !body.success) return showError(body.message || "Couldn't reach the server, so the default loads weren't saved.");
   const onOldDefaults = FACULTY.filter(f => {
     const status = f.status === 'Part-time' ? 'Part-time' : 'Full-time';
     return (f.minLoad ?? old[status].min) === old[status].min && facultyMaxUnits(f) === old[status].max;
@@ -154,26 +180,23 @@ window.submitDefaultLoads = async function() {
         skippedOver++;
         continue;
       }
-      if (!IS_STANDALONE) {
-        const res = await postScheduleAction({
-          action: 'save_faculty_availability',
-          email: f.email,
-          status: f.status || 'Full-time',
-          days: f.availableDays || [],
-          shifts: f.availableShifts || [],
-          max_load: nextMax,
-          min_load: nextMin,
-          teaching_level: facultyTeachingLevel(f),
-          seasoned: f.seasoned ? 1 : 0
-        });
-        if (!res || !res.ok) { skippedOver++; continue; }
-      }
+      const res = await postScheduleAction({
+        action: 'save_faculty_availability',
+        email: f.email,
+        status: f.status || 'Full-time',
+        days: f.availableDays || [],
+        shifts: f.availableShifts || [],
+        max_load: nextMax,
+        min_load: nextMin,
+        teaching_level: facultyTeachingLevel(f),
+        seasoned: f.seasoned ? 1 : 0
+      });
+      if (!res || !res.ok) { skippedOver++; continue; }
       f.minLoad = nextMin;
       f.maxLoad = nextMax;
       moved++;
     }
   }
-  saveStateToStorage();
   closeDefaultLoadsModal();
   renderFacultyCards();
   alert(`Default loads saved: full-time ${n.full_min}–${n.full_max} units, part-time ${n.part_min}–${n.part_max} units.${moved ? ` ${moved} teacher${moved === 1 ? '' : 's'} on the old defaults now use them.` : ''}${skippedOver ? ` ${skippedOver} teacher${skippedOver === 1 ? ' was' : 's were'} kept on their current load because their assigned classes exceed the new maximum.` : ''}`);

@@ -15,6 +15,16 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
             ORDER BY s.day_of_week, s.start_time
         ) t), '[]'::json)";
 
+    $usersSelect = $isFaculty
+        ? "'[]'::json"
+        : "COALESCE((SELECT json_agg(t) FROM (SELECT user_id, first_name, last_name, email, role, subject_role, created_at FROM users ORDER BY user_id ASC) t), '[]'::json)";
+    $curriculaSelect = $isFaculty
+        ? "'[]'::json"
+        : "COALESCE((SELECT json_agg(t) FROM (SELECT version_id, program, courses::text AS courses FROM program_curricula ORDER BY version_id DESC) t), '[]'::json)";
+    $assignmentsSelect = $isFaculty
+        ? "'[]'::json"
+        : "COALESCE((SELECT json_agg(t) FROM (SELECT term_id, program, year_level, version_id, semester, choices::text AS choices FROM curriculum_assignments ORDER BY term_id, program, year_level) t), '[]'::json)";
+
     $payload = json_decode((string)$db->query("
         SELECT json_build_object(
             'initialized', EXISTS (SELECT 1 FROM app_settings WHERE setting_key = 'state_published'),
@@ -25,6 +35,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
             'sections', COALESCE((SELECT json_agg(t) FROM (SELECT * FROM academic_sections ORDER BY year_level ASC, section_code ASC) t), '[]'::json),
             'rooms', COALESCE((SELECT json_agg(t) FROM (SELECT room_id, room_name_number, room_type, capacity, floor_level, current_status FROM classrooms ORDER BY floor_level, room_name_number) t), '[]'::json),
             'faculty', COALESCE((SELECT json_agg(t) FROM (SELECT user_id, first_name, last_name, email, role, subject_role, employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned FROM users WHERE role IN ('faculty', 'program-head')) t), '[]'::json),
+            'users', {$usersSelect},
             'schedules', {$schedSelect},
             'publications', COALESCE((SELECT json_agg(t) FROM ({$pubSelect}) t), '[]'::json),
             'catalog', COALESCE((SELECT json_agg(t) FROM (SELECT * FROM subject_catalog ORDER BY subject_code) t), '[]'::json),
@@ -32,9 +43,15 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
             'snapshots', COALESCE((SELECT json_agg(t) FROM (SELECT term_id, saved_at FROM schedule_snapshots) t), '[]'::json),
             'certificates', COALESCE((SELECT json_agg(t) FROM (SELECT cert_id, cert_name, areas_json, subjects_json FROM fcc_certificates ORDER BY cert_name) t), '[]'::json),
             'facultyCertificates', COALESCE((SELECT json_agg(t) FROM (SELECT u.email, fc.cert_id FROM faculty_certificates fc JOIN users u ON u.user_id = fc.user_id) t), '[]'::json),
-            'subjectSets', COALESCE((SELECT json_agg(t) FROM (SELECT set_id, set_name, items_json FROM subject_sets ORDER BY set_name) t), '[]'::json)
+            'subjectSets', COALESCE((SELECT json_agg(t) FROM (SELECT set_id, set_name, items_json FROM subject_sets ORDER BY set_name) t), '[]'::json),
+            'curricula', {$curriculaSelect},
+            'curriculumAssignments', {$assignmentsSelect}
         )::text
     ")->fetchColumn(), true);
+
+    if ($isFaculty) {
+        unset($payload['users'], $payload['curricula'], $payload['curriculumAssignments']);
+    }
 
     if ($isFaculty) {
         $schedules = [];
@@ -57,6 +74,7 @@ if ($action === 'get_lifecycle' || isset($_GET['lifecycle'])) {
     }
     unset($payload['defaultLoadsRaw']);
     $payload['defaultLoads'] = $loads;
+    $payload['csrf_token'] = generateCSRF();
 
     jsonResponse(['success' => true, 'data' => $payload]);
 }
@@ -86,11 +104,9 @@ if ($action === 'publish_preview') {
         jsonResponse(['success' => false, 'error' => 'Could not check the timetable. Please try again.'], 500);
     }
     $difference = scheduleDifference($before ?? [], $after);
-    require_once __DIR__ . '/../mailer.php';
     jsonResponse(['success' => true, 'data' => [
         'term_id' => $termId,
         'schedule_version' => (int)$version,
-        'mailConfigured' => mailConfigured(),
         'neverPublished' => $before === null,
         'classes' => count($after),
         'added' => $difference['added'],

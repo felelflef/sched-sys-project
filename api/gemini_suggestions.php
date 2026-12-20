@@ -2,15 +2,17 @@
 require_once __DIR__ . '/../includes/gemini.php';
 require_once __DIR__ . '/../includes/api.php';
 
+requireMethod('POST');
 requireLogin();
 requireCSRF();
+$sessionUserId = (int)($_SESSION['user_id'] ?? 0);
+$sessionRole = (string)($_SESSION['role'] ?? '');
+session_write_close();
 
 $input = [];
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $raw = file_get_contents('php://input');
-    if (!empty($raw)) {
-        $input = json_decode($raw, true) ?: [];
-    }
+$raw = file_get_contents('php://input');
+if (!empty($raw)) {
+    $input = json_decode($raw, true) ?: [];
 }
 
 $apiKey = defined('GEMINI_API_KEY') ? trim((string)GEMINI_API_KEY) : trim((string)getenv('GEMINI_API_KEY'));
@@ -22,17 +24,25 @@ if ($apiKey === '' || $apiKey === 'your_gemini_api_key_here') {
     ], 400);
 }
 
-$action = $input['action'] ?? ($_GET['action'] ?? 'full_audit');
-$userQuestion = trim($input['question'] ?? ($_GET['question'] ?? ''));
+$action = (string)($input['action'] ?? 'full_audit');
+$userQuestion = trim((string)($input['question'] ?? ''));
+requireFieldLengths(['Question' => [$userQuestion, 1000]]);
+
+$db = getDB();
+$aiLimitKey = hash('sha256', 'ai-assist|' . $sessionUserId);
+$aiLockSeconds = attemptLockSeconds($db, $aiLimitKey, 15);
+if ($aiLockSeconds > 0) {
+    jsonResponse(['success' => false, 'error' => 'Too many AI requests. Please wait ' . ceil($aiLockSeconds / 60) . ' minute(s) and try again.'], 429);
+}
+recordFailedAttempt($db, $aiLimitKey);
 
 $schedText = "";
 $roomsText = "";
 
 try {
-    $db = getDB();
 
     $termParam = (int)($input['term_id'] ?? 0);
-    if (($_SESSION['role'] ?? '') === 'faculty') {
+    if ($sessionRole === 'faculty') {
         $published = $db->prepare("SELECT schedule_json FROM schedule_publications
             WHERE term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 LIMIT 1))");
         $published->execute([$termParam]);
@@ -54,24 +64,35 @@ try {
     }
 
     foreach ($schedules as $sched) {
-        $schedText .= "Room {$sched['room_name_number']} | Day: {$sched['day_of_week']} | Time: {$sched['start_time']}-{$sched['end_time']} | Subject: {$sched['subject_code']} | Section: {$sched['section_name']} | Faculty: {$sched['first_name']} {$sched['last_name']}\n";
+        $start = substr((string)$sched['start_time'], 0, 5);
+        $end = substr((string)$sched['end_time'], 0, 5);
+        $faculty = trim("{$sched['first_name']} {$sched['last_name']}");
+        $schedText .= "{$sched['room_name_number']}|{$sched['day_of_week']} {$start}-{$end}|{$sched['subject_code']}|{$sched['section_name']}|{$faculty}\n";
     }
 
     $stmtRooms = $db->query("SELECT room_name_number, room_type, capacity, floor_level FROM classrooms ORDER BY floor_level, room_name_number");
     $rooms = $stmtRooms->fetchAll();
     foreach ($rooms as $r) {
-        $roomsText .= "Room {$r['room_name_number']} (Floor {$r['floor_level']}, Type: {$r['room_type']}, Capacity: {$r['capacity']})\n";
+        $roomsText .= "{$r['room_name_number']}|F{$r['floor_level']}|{$r['room_type']}|{$r['capacity']} seats\n";
     }
 } catch (\Throwable $dbErr) {
+    error_log('gemini_suggestions DB load failed: ' . $dbErr->getMessage());
 }
 
 $systemGuardrail = "You are the STI College Classroom & Schedule AI Optimization Assistant for STI College Marikina.
 
-CAMPUS ROOM DIRECTORY:
-" . (!empty($roomsText) ? $roomsText : "15 Lecture Rooms (LR-101 to LR-306), 4 Computer Labs (CL-101 to CL-104), Kitchen Lab, Tourism Lab.") . "
+STI SCHEDULING POLICIES:
+- Operating hours: Mon-Sat, 06:30-19:00 (12.5 hrs/day, 75 hrs/week per room; target 48-60 hrs/week).
+- Prioritize compact section schedules with minimal idle gaps; max 6 continuous class hours before a 1-hour break.
+- College meetings pair on Mon/Thu, Tue/Fri, or Wed/Sat with equal session lengths (GE 3h = 2x1.5h; IT/CS lab = 2h lec as 2x1h + 3h lab as 2x1.5h; 1h courses = 1x1h).
+- Prioritize PTFL (Full-time) teachers (24-39 units, max 4 different courses/preparations) before assigning load to PT (Part-time) teachers.
+- Evaluate Lecture Room utilization separately from Computer Laboratory utilization.
 
-CURRENT MASTER SCHEDULES:
-" . (!empty($schedText) ? $schedText : "Schedules across BSCS, BSIT, BSTM and HRS college sections and HTCUA, HTTO, ASSH, B&E and ICT-SCPT senior high sections.") . "
+CAMPUS ROOMS (Room|Floor|Type|Capacity):
+" . (!empty($roomsText) ? $roomsText : "Lecture Rooms, Computer Labs, Kitchen Lab, Bar Lab, Tourism Lab.") . "
+
+CURRENT SCHEDULES (Room|Day Start-End|Subject|Section|Faculty):
+" . (!empty($schedText) ? $schedText : "No scheduled classes loaded for this term.") . "
 
 STRICT DOMAIN GUARDRAILS:
 1. You are an expert AI dedicated EXCLUSIVELY to STI College classroom scheduling, room space utilization, faculty timetable assignments, conflict detection, and academic scheduling logistics.
@@ -108,7 +129,6 @@ $postData = [
     ]
 ];
 
-session_write_close();
 set_time_limit(120);
 [$response, $httpCode, $curlError] = requestGemini($postData, $apiKey, forSchedule: false);
 
@@ -125,7 +145,14 @@ if ($httpCode !== 200 || !$response) {
     } else {
         $errDetail = 'HTTP ' . $httpCode;
     }
-    jsonResponse(['success' => false, 'error' => 'Gemini API Error: ' . $errDetail], 500);
+    error_log('Gemini suggestions failed: ' . $errDetail);
+    $isQuota = $httpCode === 429 || stripos($errDetail, 'quota') !== false || stripos($errDetail, 'ResourceExhausted') !== false;
+    jsonResponse([
+        'success' => false,
+        'error' => $isQuota
+            ? 'The AI service has reached its usage limit (quota). Please wait a moment and try again.'
+            : 'The AI service could not complete this request right now. Please try again shortly.'
+    ], $isQuota ? 429 : 502);
 }
 
 $responseData = json_decode($response, true);

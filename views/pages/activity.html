@@ -21,6 +21,11 @@
           </select>
         </div>
         <div class="filter-group">
+          <label for="activityUser">User</label><input class="form-input compact-filter" type="search" id="activityUser" placeholder="Name or email" oninput="queueActivitySearch()">
+        </div><div class="filter-group">
+          <label for="activityFrom">From</label><input type="date" id="activityFrom" onchange="loadActivityLog(true)">
+          <label for="activityTo">To (PHT)</label><input type="date" id="activityTo" onchange="loadActivityLog(true)">
+        </div><div class="filter-group">
           <label for="activitySearchInput">Search:</label>
           <input type="search" id="activitySearchInput" class="form-input filter-search" placeholder="Name, subject, section, room..." oninput="queueActivitySearch()" />
         </div>
@@ -41,8 +46,10 @@
           </tbody>
         </table>
       </div>
-      <div style="padding:12px 22px; text-align:center;">
-        <button class="btn btn-outline" id="activityLoadMore" onclick="loadActivityLog(false)" style="display:none;">Load Older Changes</button>
+      <div class="sheet-nav activity-nav">
+        <button class="btn btn-outline" id="activityPrev" onclick="loadActivityLog(false,-1)" disabled>‹ Previous</button>
+        <span id="activityPage" role="status"></span>
+        <button class="btn btn-outline" id="activityNext" onclick="loadActivityLog(false,1)" disabled>Next ›</button>
       </div>
     </div>
   </div>

@@ -1,4 +1,5 @@
-const ACTIVITY_PAGE_SIZE = 100;
+const ACTIVITY_PAGE_SIZE = 25;
+let activityCursors = [0];
 const ACTIVITY_CATEGORY_STYLES = {
   Schedule: 'background:#DBEAFE; color:#1E40AF;',
   Setup: 'background:#F3E8FF; color:#6B21A8;',
@@ -25,11 +26,11 @@ function activityTrail(row) {
     case 'Schedule':
       return { label: section ? `Open ${section}'s timetable` : 'Open the timetable', page: 'schedule', step: 7, section };
     case 'Setup':
-      if (/\bsections?\b/i.test(text)) return { label: 'Open Step 4: Create Sections', page: 'schedule', step: 4 };
+      if (/\bsections?\b/i.test(text)) return { label: 'Open Step 4: Sections', page: 'schedule', step: 4 };
       if (/school year/i.test(text)) return { label: 'Open Step 1: School Year', page: 'schedule', step: 1 };
-      if (/\bthe term\b|active term/i.test(text)) return { label: 'Open Step 2: School Term', page: 'schedule', step: 2 };
+      if (/\bthe term\b|active term/i.test(text)) return { label: 'Open Step 2: Semester', page: 'schedule', step: 2 };
       if (/^Published/i.test(text)) return { label: 'Open the timetable', page: 'schedule', step: 7 };
-      return { label: 'Open Step 3: Load Subjects', page: 'schedule', step: 3 };
+      return { label: 'Open Step 3: Select Subjects', page: 'schedule', step: 3 };
     case 'Resources':
       if (/^(Added|Updated|Removed) room\b/i.test(text)) return { label: 'Open Room Information', page: 'rooms' };
       if (/\bsubject/i.test(text)) return { label: 'Open the Subject Catalog', page: 'subjects' };
@@ -52,6 +53,8 @@ window.openActivityTrail = function(index) {
   if (trail.section && ACADEMIC_SECTIONS.some(s => s.code === trail.section && (!activeTerm || s.termId === activeTerm.id))) {
     if (typeof setGridMode === 'function') setGridMode('section');
     ['programFilter', 'yearFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'all'; });
+    document.getElementById('gridAttention').checked = false;
+    document.getElementById('sectionSearchInput').value = '';
     currentSelectedSection = trail.section;
     updateSectionDropdown();
     renderGrid();
@@ -80,7 +83,7 @@ function activityTypeBadge(row, index) {
 function renderActivityTable() {
   const body = document.getElementById('activityTableBody');
   if (!body) return;
-  const filtered = !!(document.getElementById('activityCategoryFilter')?.value || document.getElementById('activitySearchInput')?.value.trim());
+  const filtered = ['activityUser','activityFrom','activityTo'].some(id=>document.getElementById(id).value) || !!(document.getElementById('activityCategoryFilter')?.value || document.getElementById('activitySearchInput')?.value.trim());
   body.innerHTML = activityRows.length === 0
     ? activityMessageRow(filtered ? 'No changes match these filters.' : 'No changes have been recorded yet. Saved changes appear here.')
     : activityRows.map((row, index) => `
@@ -94,48 +97,56 @@ function renderActivityTable() {
         <td style="overflow-wrap:anywhere;">${escapeHtml(row.summary)}</td>
       </tr>
     `).join('');
-  const more = document.getElementById('activityLoadMore');
-  if (more) more.style.display = activityHasMore ? 'inline-flex' : 'none';
+  const offset = (activityCursors.length-1)*ACTIVITY_PAGE_SIZE;
+  document.getElementById('activityPage').textContent = activityRows.length ? 'Showing ' + (offset+1) + '–' + (offset+activityRows.length) : 'No changes';
+  document.getElementById('activityPrev').disabled = !offset;
+  document.getElementById('activityNext').disabled = !activityHasMore;
 }
 
 let activityReqSeq = 0;
 
-async function loadActivityLog(reset = true) {
+async function loadActivityLog(reset = true, direction = 1) {
   const body = document.getElementById('activityTableBody');
   if (!body) return;
-  if (IS_STANDALONE) {
-    body.innerHTML = activityMessageRow('The activity log is kept by the server, so it is not available in the offline demo.');
-    return;
-  }
-  if (!reset && activityLoading) return;
+  if (!reset && (activityLoading || (direction>0 ? !activityHasMore : activityCursors.length<2))) return;
+  clearTimeout(activitySearchTimer);
+  const cursors = reset ? [0] : direction<0 ? activityCursors.slice(0,-1) : [...activityCursors,activityRows.at(-1).log_id];
   const reqSeq = ++activityReqSeq;
   activityLoading = true;
   if (reset) {
     activityRows = [];
+    activityHasMore = false;
+    document.getElementById('activityPage').textContent = '';
+    document.getElementById('activityPrev').disabled = document.getElementById('activityNext').disabled = true;
     body.innerHTML = activityMessageRow('Loading the activity log…');
   }
 
-  const params = new URLSearchParams({ limit: String(ACTIVITY_PAGE_SIZE) });
+  const params = new URLSearchParams({ limit: String(ACTIVITY_PAGE_SIZE+1) });
   const category = document.getElementById('activityCategoryFilter')?.value || '';
   const search = document.getElementById('activitySearchInput')?.value.trim() || '';
   if (category) params.set('category', category);
   if (search) params.set('q', search);
-  if (!reset && activityRows.length) params.set('before', String(activityRows[activityRows.length - 1].log_id));
+  if (cursors.at(-1)) params.set('before',String(cursors.at(-1)));
+  for (const key of ['User','From','To']) {
+    const value = document.getElementById('activity'+key).value.trim();
+    if (value) params.set(key.toLowerCase(),value);
+  }
 
   try {
     const res = await fetch(`api/activity.php?${params}`, { headers: { Accept: 'application/json' } });
     const data = await res.json().catch(() => ({}));
     if (reqSeq !== activityReqSeq) return;
-    if (!res.ok || !data.success) throw new Error(data.message || 'The activity log could not be loaded.');
+    if (!res.ok || !data.success) throw new Error(data.error || data.message || 'The activity log could not be loaded.');
     const serverNow = Date.parse(res.headers.get('Date') || '');
     if (!Number.isNaN(serverNow)) activityClockOffset = serverNow - Date.now();
-    activityRows = activityRows.concat(data.data || []);
-    activityHasMore = (data.data || []).length === ACTIVITY_PAGE_SIZE;
+    activityCursors = cursors;
+    activityRows = data.data.slice(0,ACTIVITY_PAGE_SIZE);
+    activityHasMore = data.data.length > ACTIVITY_PAGE_SIZE;
     renderActivityTable();
   } catch (e) {
     if (reqSeq !== activityReqSeq) return;
     if (reset) {
-      body.innerHTML = activityMessageRow('Could not load the activity log. Check your connection, then choose Refresh.');
+      body.innerHTML = activityMessageRow(params.get('from') && params.get('to') && params.get('from')>params.get('to') ? 'Choose a start date on or before the end date.' : 'Could not load the activity log. Check your connection, then choose Refresh.');
     } else {
       alert('Could not load older changes. Check your connection and try again.');
     }
@@ -146,5 +157,7 @@ async function loadActivityLog(reset = true) {
 
 function queueActivitySearch() {
   clearTimeout(activitySearchTimer);
+  document.getElementById('activityNext').disabled = true;
+  document.getElementById('activityPrev').disabled = true;
   activitySearchTimer = setTimeout(() => loadActivityLog(true), 300);
 }

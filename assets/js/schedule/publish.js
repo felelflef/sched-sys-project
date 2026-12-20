@@ -13,7 +13,7 @@ function publishedAtLabel(publication) {
 }
 
 function canPublish() {
-  return !IS_STANDALONE && !!CURRENT_USER && CURRENT_USER.role === 'admin';
+  return !!CURRENT_USER && CURRENT_USER.role === 'admin';
 }
 
 let publishReview = null;
@@ -36,7 +36,7 @@ function updatePublishStatus() {
   const chip = document.getElementById('publishStatus');
   const btn = document.getElementById('btnPublish');
   if (!chip || !btn) return;
-  if (IS_STANDALONE || !canEditSchedule()) {
+  if (!canEditSchedule()) {
     chip.hidden = true;
     btn.style.display = 'none';
     return;

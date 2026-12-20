@@ -6,13 +6,22 @@ function withScheduleData(data, fn) {
   try { return fn(); } finally { MASTER_SCHEDULE_DATA = saved; }
 }
 
-function moveTarget(item, day, startMin) {
-  const endMin = startMin + Math.max(30, timeToMinutes(item.endTime) - timeToMinutes(item.startTime));
-  if (endMin > CLASS_DAY_END) return { problem: `It would end at ${formatTime12(minutesToTime(endMin))}, after the ${formatTime12(minutesToTime(CLASS_DAY_END))} closing time` };
-  const moved = { ...item, day, startTime: minutesToTime(startMin), endTime: minutesToTime(endMin) };
+function moveTargetContext(item) {
+  const duration = Math.max(30, timeToMinutes(item.endTime) - timeToMinutes(item.startTime));
   const termId = item.termId || getActiveAcademicContext().activeTerm.id;
   const sec = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code === item.section);
-  const shiftProblem = sec && sectionShiftProblem(moved, sec);
+  const current = ROOMS.find(r => r.code === item.room);
+  const altRooms = ROOMS.filter(r => r.code !== item.room && (!current || r.type === current.type))
+    .sort((a, b) => a.cap - b.cap);
+  return { duration, termId, sec, altRooms };
+}
+
+function moveTarget(item, day, startMin, ctx = null) {
+  const info = ctx || moveTargetContext(item);
+  const endMin = startMin + info.duration;
+  if (endMin > CLASS_DAY_END) return { problem: `It would end at ${formatTime12(minutesToTime(endMin))}, after the ${formatTime12(minutesToTime(CLASS_DAY_END))} closing time` };
+  const moved = { ...item, day, startTime: minutesToTime(startMin), endTime: minutesToTime(endMin) };
+  const shiftProblem = info.sec && sectionShiftProblem(moved, info.sec);
   if (shiftProblem) return { problem: shiftProblem };
   const availability = facultyAvailabilityProblem(item.instructor, day, moved.startTime, moved.endTime);
   if (availability) return { problem: availability };
@@ -21,10 +30,7 @@ function moveTarget(item, day, startMin) {
   const conflict = checkGlobalClassConflict(moved);
   if (!conflict) return { day, start: moved.startTime, end: moved.endTime, room: item.room };
   if (checkGlobalClassConflict({ ...moved, room: '\u0000no room' }) !== null) return { problem: conflict };
-  const current = ROOMS.find(r => r.code === item.room);
-  const free = ROOMS.filter(r => r.code !== item.room && (!current || r.type === current.type))
-    .sort((a, b) => a.cap - b.cap)
-    .find(r => !checkGlobalClassConflict({ ...moved, room: r.code }) && !placementProblem({ ...moved, room: r.code }, item.id));
+  const free = info.altRooms.find(r => !checkGlobalClassConflict({ ...moved, room: r.code }) && !placementProblem({ ...moved, room: r.code }, item.id));
   return free
     ? { day, start: moved.startTime, end: moved.endTime, room: free.code, roomChanged: true }
     : { problem: `${conflict}, and no other suitable room is free then` };
@@ -52,7 +58,6 @@ function applyMove(item, target) {
 
 function finishManualMove() {
   queueScheduleSave();
-  saveStateToStorage();
   renderGrid();
   updateScheduleStats();
 }
@@ -64,8 +69,9 @@ function markDropCell(cell, ok, title) {
 }
 
 function showDropTargets(item) {
+  const ctx = moveTargetContext(item);
   document.querySelectorAll('td.empty-cell[data-drop-day]').forEach(cell => {
-    const target = moveTarget(item, cell.dataset.dropDay, Number(cell.dataset.dropSlot));
+    const target = moveTarget(item, cell.dataset.dropDay, Number(cell.dataset.dropSlot), ctx);
     markDropCell(cell, !target.problem, target.problem ? `Can't move here: ${target.problem}` : target.roomChanged ? `Fits here, in room ${target.room}` : 'Fits here');
   });
   document.querySelectorAll('td.class-block-cell[data-class-id]').forEach(cell => {
@@ -77,6 +83,7 @@ function showDropTargets(item) {
 }
 
 function clearDropTargets() {
+  activeDraggedClassId = null;
   document.querySelectorAll('td.drop-ok, td.drop-bad, td.drag-over').forEach(cell => {
     cell.classList.remove('drop-ok', 'drop-bad', 'drag-over');
     if (cell.dataset.titleBefore !== undefined) {
@@ -93,7 +100,7 @@ function handleClassDragStart(event, classId) {
     event.dataTransfer.effectAllowed = 'move';
   }
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
-  if (item) showDropTargets(item);
+  if (item) requestAnimationFrame(() => { if (activeDraggedClassId === classId) showDropTargets(item); });
 }
 
 function handleClassDragOver(event, classId) {

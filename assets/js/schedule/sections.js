@@ -4,13 +4,45 @@ function renderSectionsTable() {
 
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const selection = (id,key,label) => {
+    const input = document.getElementById(id);
+    if (!input) return '';
+    const values = [...new Set(termSections.map(sec=>String(sec[key])))].sort(recordCollator.compare);
+    const current = input.value;
+    if (input.dataset.values !== JSON.stringify(values)) {
+      input.dataset.values = JSON.stringify(values);
+      input.replaceChildren(input.options[0], ...values.map(v=>new Option(label(v),v)));
+      if (values.includes(current)) input.value = current;
+    }
+    return input.value;
+  };
+  const program = selection('sectionProgram','program',String);
+  const year = selection('sectionYear','year',yearLevelLabel);
+  const shift = document.getElementById('sectionShift')?.value;
+  const matches = builderSearchMatcher('academicSectionSearch');
+  const status = document.getElementById("sectionStatus")?.value || "all";
+  const candidates = termSections.filter(sec => (!program || sec.program===program) &&
+    (!year || String(sec.year)===year) && (!shift || (sec.shift||'AM')===shift) && (!matches || matches(
+    sec.code, sec.name, sec.program, sec.shift || 'AM', sec.homeRoom || 'Automatic', sectionAdviserName(sec)
+  )));
+  const reviews = new Map(candidates.map(sec => [sec, sectionReview(sec)]));
+  const visible = candidates.filter(sec => status === 'all' || (status === 'attention'
+    ? reviews.get(sec).state !== 'Complete' : reviews.get(sec).state === status));
+  const count = document.getElementById('sectionSearchCount');
+  if (count) count.textContent = `Showing ${visible.length} of ${termSections.length} ${termSections.length === 1 ? 'section' : 'sections'}`;
 
   if (termSections.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:28px 16px; color:var(--text-secondary);"><div style="font-size:1.071rem; font-weight:700; color:var(--text-primary); margin-bottom:6px;">No sections created for ${escapeHtml(activeTerm.termName)} (${escapeHtml(activeSy.yearCode)})</div><div>Click <strong>"+ Add Section"</strong> to create sections for this term.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:28px 16px; color:var(--text-secondary);"><div style="font-size:1.071rem; font-weight:700; color:var(--text-primary); margin-bottom:6px;">No sections created for ${escapeHtml(activeTerm.termName)} (${escapeHtml(activeSy.yearCode)})</div><div>Click <strong>"+ Add Section"</strong> to create sections for this term.</div></td></tr>`;
     return;
   }
 
-  tbody.innerHTML = termSections.map(sec => {
+  if (!visible.length) {
+    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:24px; color:var(--text-secondary);">No matching sections. Clear the filters or try a different code.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = visible.map(sec => {
+    const review = reviews.get(sec);
     const attachedCount = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.program === sec.program && s.year === sec.year && s.termId === activeTerm.id).length;
 
     return `
@@ -24,6 +56,10 @@ function renderSectionsTable() {
         <td>${sectionAdviserName(sec) ? escapeHtml(sectionAdviserName(sec)) : '<span style="font-size:0.857rem; color:var(--text-secondary);">None yet</span>'}</td>
         <td><strong>${sec.studentCount}</strong> students</td>
         <td>${sectionSubjectsHtml(sec, attachedCount)}</td>
+        <td data-sort="${review.scheduled}">${formatUnits(review.scheduled/60)}/${formatUnits(review.required/60)}</td>
+        <td data-sort="${review.missing}">${formatUnits(review.missing/60)}</td>
+        <td><button type="button" class="review-link" data-state="${review.state}" onclick="reviewSection(${jsArg(sec.code)})">${review.state} ›</button>
+          ${review.notes.length ? '<details><summary>Details</summary>' + review.notes.map(escapeHtml).join('<br>') + '</details>' : ''}</td>
         <td style="text-align:right;">
           <div style="display:inline-flex; gap:6px;">
             <button class="btn btn-outline btn-sm" onclick="openEditSectionModal(${sec.id})">Edit</button>
@@ -164,7 +200,6 @@ function calculateAutoGenPreview() {
 
 // The server rechecks the reviewed classes under the schedule version lock.
 async function saveSectionChanges(term, changes, affected) {
-  if (IS_STANDALONE) return true;
   await flushScheduleSave();
   if (getActiveAcademicContext().activeTerm !== term) {
     alert('The timetable changed. Reopen the section and review it again.');
@@ -250,7 +285,7 @@ async function submitAutoGenerateSections() {
     clearEditUndo();
   }
 
-  if (college && !IS_STANDALONE) {
+  if (college) {
     // Reload real database IDs instead of assigning temporary ones to saved sections.
     await loadServerState();
     closeAutoGenerateSectionsModal();
@@ -265,10 +300,7 @@ async function submitAutoGenerateSections() {
   }
   let createdCount = 0;
 
-  if (college) {
-    plan.forEach(s => addLocalSection({ ...s, termId: activeTerm.id, studentCount: studentsPerSec }));
-    createdCount = plan.length;
-  } else targetProgs.forEach(prog => {
+  targetProgs.forEach(prog => {
     targetYears.filter(yr => yearsForProgram(prog, activeSchoolLevel()).includes(yr)).forEach(yr => {
       for (let i = 0; i < countPerGroup; i++) {
         const letter = letters[i] || String(i + 1);
@@ -296,7 +328,6 @@ async function submitAutoGenerateSections() {
     });
   }
 
-  saveStateToStorage();
   closeAutoGenerateSectionsModal();
   renderSectionsTable();
   updateSectionDropdown();
@@ -469,7 +500,6 @@ async function submitSectionModal() {
     addLocalSection({ termId: activeTerm.id, ...updated });
   }
 
-  saveStateToStorage();
   closeSectionModal();
   renderSectionsTable();
   updateSectionDropdown();
@@ -493,7 +523,6 @@ async function deleteSectionItem(id) {
   const term = target ? SCHOOL_TERMS.find(t => t.id === target.termId) : null;
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !inSection(c));
   ACADEMIC_SECTIONS = ACADEMIC_SECTIONS.filter(s => s.id !== id);
-  saveStateToStorage();
   renderSectionsTable();
   updateSectionDropdown();
   renderGrid();

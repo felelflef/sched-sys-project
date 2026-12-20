@@ -4,8 +4,21 @@ let activeSessionToken = null;
 let csrfToken = null;
 let lastApiFailureNoticeAt = 0;
 
-const IS_STANDALONE = window.location.protocol === 'file:';
 const nativeFetch = window.fetch.bind(window);
+
+try {
+  const storedUser = JSON.parse(localStorage.getItem('sti_auth_user') || 'null');
+  if (storedUser && storedUser.email) CURRENT_USER = storedUser;
+} catch (e) {}
+
+function clearCachedSchoolData() {
+  try {
+    ['sti_rooms', 'sti_subject_catalog', 'sti_departments', 'sti_fcc_certificates', 'sti_subject_sets',
+      'sti_school_years', 'sti_school_terms', 'sti_curriculum_subjects', 'sti_academic_sections',
+      'sti_faculty_data', 'sti_master_schedule_data', 'sti_viewing_term'].forEach(key => localStorage.removeItem(key));
+  } catch (e) {}
+  if (typeof viewingTermId !== 'undefined') viewingTermId = null;
+}
 
 async function refreshCsrfToken() {
   try {
@@ -34,13 +47,13 @@ async function reportApiWriteFailure(res) {
   const now = Date.now();
   if (now - lastApiFailureNoticeAt < 5000) return;
   lastApiFailureNoticeAt = now;
-  alert(`That change wasn't saved, so the latest saved data has been reloaded.\n\n${data.message || data.error || `HTTP ${res.status}`}`);
+  alert(`That change wasn't saved. Review the latest records and try again.\n\n${data.error || data.message || `HTTP ${res.status}`}`, 'error');
 }
 
 window.fetch = async function(input, init = {}) {
   const url = typeof input === 'string' ? input : (input?.url || '');
   const method = (init.method || 'GET').toUpperCase();
-  const isApiWrite = !IS_STANDALONE && method !== 'GET' && /(^|\/)api\/(schedules|users|rooms)\.php/.test(url);
+  const isApiWrite = method !== 'GET' && /(^|\/)api\/(schedules|users|rooms)\.php/.test(url);
   if (!isApiWrite) return nativeFetch(input, init);
 
   if (!csrfToken) await refreshCsrfToken();
@@ -101,6 +114,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('toggleLoginPassword')?.addEventListener('click', () => {
     setLoginPasswordVisible(document.getElementById('loginPassword').type === 'password');
   });
+  ['loginUsername', 'loginPassword'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', () => {
+      document.getElementById('loginError')?.classList.remove('show');
+    });
+  });
 });
 
 function restoreUserSession() {
@@ -114,6 +132,7 @@ function restoreUserSession() {
         loginPage.classList.remove('hidden');
         loginPage.style.display = 'flex';
         appShell.style.display = 'none';
+        document.getElementById('loginUsername')?.focus({ preventScroll: true });
       }
       return false;
     }
@@ -139,7 +158,6 @@ function restoreUserSession() {
 
     showSidebarUser();
 
-    if (!IS_STANDALONE) refreshCsrfToken();
     startSessionHeartbeat();
     return true;
   } catch (e) {
@@ -203,6 +221,7 @@ function setLoginPasswordVisible(visible) {
 
 function showSignInPage(clearUsername) {
   stopSessionHeartbeat();
+  if (typeof clearSchoolLoadStatus === 'function') clearSchoolLoadStatus();
 
   document.documentElement.classList.remove('has-active-session');
   try {
@@ -224,6 +243,7 @@ function showSignInPage(clearUsername) {
     if (clearUsername) document.getElementById('loginUsername').value = '';
     setLoginPasswordVisible(false);
     document.getElementById('loginPassword').value = '';
+    document.getElementById('loginUsername')?.focus({ preventScroll: true });
   }
 }
 
@@ -277,6 +297,7 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
     initials: user.initials || nameInitials(user.name)
   };
   activeSessionToken = sessionToken || null;
+  beginSchoolDataLoad();
 
   try {
     localStorage.setItem('sti_auth_user', JSON.stringify(CURRENT_USER));
@@ -302,7 +323,7 @@ function completeLoginTransition(user, normalizedEmail, sessionToken) {
 
   showSidebarUser();
 
-  refreshRoleViews();
+  if (typeof applyScheduleRole === 'function') applyScheduleRole();
   try { if (typeof renderSubjectDatalist === 'function') renderSubjectDatalist(); } catch (e) {}
 
   const openNavItem = document.querySelector('.nav-item.active');
@@ -337,64 +358,63 @@ function isNavItemBlockedForRole(item, role) {
     || (item.dataset.module === 'schedule' && role === 'faculty');
 }
 
+function applyServerUsers(rows, render = false) {
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  rows.forEach(u => {
+    const email = u.email.toLowerCase();
+    const fullName = `${u.first_name} ${u.last_name}`.trim();
+    const roleLabels = {
+      'admin': roleName('admin'),
+      'program-head': `${roleName('program-head')} – ${u.subject_role || 'General'}`,
+      'faculty': `${roleName('faculty')} – ${u.subject_role || 'General'}`
+    };
+    const existingIdx = USERS.findIndex(existing => existing.email.toLowerCase() === email);
+    if (existingIdx === -1) {
+      USERS.push({
+        name: fullName,
+        email: email,
+        role: u.role,
+        roleLabel: roleLabels[u.role] || u.role,
+        lastActive: 'Active',
+        status: 'Online'
+      });
+    } else {
+      USERS[existingIdx].name = fullName;
+      USERS[existingIdx].role = u.role;
+      USERS[existingIdx].roleLabel = roleLabels[u.role] || u.role;
+    }
+
+    if (u.role === 'faculty' || u.role === 'program-head') {
+      if (!FACULTY.some(f => f.email.toLowerCase() === email)) {
+        const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
+        FACULTY.push({
+          name: fullName,
+          email: email,
+          dept: u.subject_role || DEPARTMENTS[0],
+          status: 'Full-time',
+          maxLoad: 39,
+          certificates: [],
+          bg: colors[Math.floor(Math.random() * colors.length)]
+        });
+      }
+    }
+  });
+  const onServer = new Set(rows.map(u => u.email.toLowerCase()));
+  USERS.splice(0, USERS.length, ...USERS.filter(u => onServer.has(u.email.toLowerCase())));
+  if (render) {
+    try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
+    try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
+  }
+}
+
 async function syncUsersFromDB() {
-  if (!CURRENT_USER) return;
+  if (!CURRENT_USER || CURRENT_USER.role === 'faculty') return;
   try {
     const res = await fetch('api/users.php');
     if (res.ok) {
       const data = await res.json();
       if (data.success && Array.isArray(data.data) && data.data.length > 0) {
-        data.data.forEach(u => {
-          const email = u.email.toLowerCase();
-          const fullName = `${u.first_name} ${u.last_name}`.trim();
-          const roleLabels = {
-            'admin': roleName('admin'),
-            'program-head': `${roleName('program-head')} – ${u.subject_role || 'General'}`,
-            'faculty': `${roleName('faculty')} – ${u.subject_role || 'General'}`
-          };
-          const existingIdx = USERS.findIndex(existing => existing.email.toLowerCase() === email);
-          if (existingIdx === -1) {
-            USERS.push({
-              name: fullName,
-              email: email,
-              role: u.role,
-              roleLabel: roleLabels[u.role] || u.role,
-              lastActive: 'Active',
-              status: 'Online'
-            });
-          } else {
-            USERS[existingIdx].name = fullName;
-            USERS[existingIdx].role = u.role;
-            USERS[existingIdx].roleLabel = roleLabels[u.role] || u.role;
-          }
-
-          if (!VALID_USERS[email]) {
-            VALID_USERS[email] = {
-              name: fullName,
-              role: u.role,
-              initials: nameInitials(fullName)
-            };
-          }
-
-          if (u.role === 'faculty' || u.role === 'program-head') {
-            if (!FACULTY.some(f => f.email.toLowerCase() === email)) {
-              const colors = ['#25447A', '#2E7D5B', '#6C3483', '#C27A1A', '#2980B9', '#C0392B'];
-              FACULTY.push({
-                name: fullName,
-                email: email,
-                dept: u.subject_role || DEPARTMENTS[0],
-                status: 'Full-time',
-                maxLoad: 39,
-                certificates: [],
-                bg: colors[Math.floor(Math.random() * colors.length)]
-              });
-            }
-          }
-        });
-        const onServer = new Set(data.data.map(u => u.email.toLowerCase()));
-        USERS.splice(0, USERS.length, ...USERS.filter(u => onServer.has(u.email.toLowerCase())));
-        try { if (typeof renderUserTable === 'function') renderUserTable(); } catch (e) {}
-        try { if (typeof renderFacultyCards === 'function') renderFacultyCards(); } catch (e) {}
+        applyServerUsers(data.data, true);
       }
     }
   } catch (err) {
@@ -419,6 +439,13 @@ async function handleLogin() {
 
   if (btn.classList.contains('loading')) return;
   btn.classList.add('loading');
+  btn.setAttribute('aria-busy','true');
+  btn.querySelector('.btn-text').textContent = 'Signing in…';
+  function finishLogin() {
+    btn.classList.remove('loading');
+    btn.setAttribute('aria-busy','false');
+    btn.querySelector('.btn-text').textContent = 'Sign In';
+  }
   setLoginPasswordVisible(false);
 
   try {
@@ -429,57 +456,38 @@ async function handleLogin() {
     });
     const data = await res.json().catch(() => null);
     if (res.ok && data && data.success && data.user) {
-      btn.classList.remove('loading');
+      finishLogin();
       csrfToken = data.csrf_token || null;
       document.getElementById('loginPassword').value = '';
       completeLoginTransition(data.user, data.user.email, data.session_token);
       if (data.user.must_change_password && typeof requirePasswordChange === 'function') {
+        if (typeof clearSchoolLoadStatus === 'function') clearSchoolLoadStatus();
         requirePasswordChange(password);
         return;
       }
-      syncUsersFromDB();
       loadServerState();
       return;
     }
-    if (!IS_STANDALONE) {
-      btn.classList.remove('loading');
-      document.getElementById('loginErrorMsg').textContent = (data && data.message) || 'Unable to sign in right now. Please try again.';
-      errorEl.classList.add('show');
-      return;
-    }
+    finishLogin();
+    document.getElementById('loginErrorMsg').textContent = (data && (data.error || data.message)) || 'Unable to sign in right now. Please try again.';
+    errorEl.classList.add('show');
   } catch (apiErr) {
-    if (!IS_STANDALONE) {
-      btn.classList.remove('loading');
-      document.getElementById('loginErrorMsg').textContent = 'Unable to reach the server. Please check your connection and try again.';
-      errorEl.classList.add('show');
-      return;
-    }
+    finishLogin();
+    document.getElementById('loginErrorMsg').textContent = 'Unable to reach the server. Please check your connection and try again.';
+    errorEl.classList.add('show');
   }
-
-  setTimeout(() => {
-    btn.classList.remove('loading');
-
-    const normalizedEmail = username + '@sti.edu';
-    const user = VALID_USERS[normalizedEmail];
-    if (!user) {
-      document.getElementById('loginErrorMsg').textContent = 'Account not found. Please contact an administrator.';
-      errorEl.classList.add('show');
-      return;
-    }
-
-    const expectedPassword = user.password || 'password';
-    if (password !== expectedPassword) {
-      document.getElementById('loginErrorMsg').textContent = 'Incorrect password entered.';
-      errorEl.classList.add('show');
-      return;
-    }
-
-    document.getElementById('loginPassword').value = '';
-    completeLoginTransition(user, normalizedEmail, 'offline_' + CURRENT_INSTANCE_ID);
-  }, 400);
 }
 
-window.logoutUser = function() {
+window.logoutUser = async function() {
+  if (typeof flushScheduleSave === 'function') {
+    try { await flushScheduleSave(); }
+    catch {
+      if (!await askConfirm('Your timetable has unsaved changes. Signing out will discard them.', {
+        title:'Sign out without saving?',confirmLabel:'Discard and sign out',danger:true
+      })) return;
+      failedTimetables.clear();
+    }
+  }
   clearTimeout(loginHideTimer);
   const token = csrfToken;
   showSignInPage(true);

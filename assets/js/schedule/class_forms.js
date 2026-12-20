@@ -2,7 +2,6 @@ window.toggleClassLock = function(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item || !canEditSchedule()) return;
   item.locked = !item.locked;
-  saveStateToStorage();
   renderGrid();
   queueScheduleSave();
   closeClassDetailModal();
@@ -52,7 +51,6 @@ window.setChosenClassesLocked = function(locked) {
   closeLockClassesModal();
   if (!changing.length) return;
   changing.forEach(c => { c.locked = locked; });
-  saveStateToStorage();
   renderGrid();
   queueScheduleSave();
   const what = `${classCount(changing.length)} of ${label}`;
@@ -125,7 +123,7 @@ function showClassDetails(classId) {
         <div style="font-weight:700; color:var(--text-primary); margin-top:2px; display:flex; align-items:center; gap:6px;">
           <span>${escapeHtml(item.room)}</span>
           <button class="btn btn-outline btn-sm" onclick="viewRoomSchedule(${jsArg(item.room)})">
-            View Schedule
+            View Timetables
           </button>
         </div>
       </div>
@@ -348,7 +346,6 @@ function submitEditClassSchedule() {
     item.units = weeklyMin > 0 ? Math.round((matchedSubj.units * classMin / weeklyMin) * 100) / 100 : matchedSubj.units;
   }
 
-  saveStateToStorage();
   closeClassDetailModal();
   renderGrid();
   updateScheduleStats();
@@ -360,7 +357,6 @@ async function deleteClassSchedule(classId) {
   if (!(await askConfirm('The class will be taken off the schedule.', { title: 'Remove this class?', confirmLabel: 'Remove Class', danger: true }))) return;
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.id !== classId);
   queueScheduleSave();
-  saveStateToStorage();
   closeClassDetailModal();
   renderGrid();
   updateScheduleStats();
@@ -576,7 +572,6 @@ function submitSlotAssignment() {
 
   MASTER_SCHEDULE_DATA.push(newClass);
   queueScheduleSave();
-  saveStateToStorage();
   closeSlotModal();
   renderGrid();
   updateScheduleStats();

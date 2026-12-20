@@ -1,16 +1,55 @@
 const RELOAD_AFTER_ACTIONS = new Set([
-  'save_school_year', 'delete_school_year', 'save_term_subject', 'save_section',
+  'save_school_year', 'delete_school_year', 'save_section',
   'auto_generate_sections', 'delete_section', 'delete_by_email',
   'delete_catalog_subject', 'save_departments', 'save_faculty_qualifications', 'add_term_subjects', 'edit_user',
   'save_term', 'delete_term', 'save_certificate', 'delete_certificate', 'save_catalog_subject'
 ]);
 const MAX_DB_INT = 2147483647;
 
-let publishOffered = false;
 let reloadTimer = null;
 let scheduleSaveTimer = null;
 let scheduleSaveInFlight = 0;
+let subjectSave = null;
 const pendingScheduleSaves = new Map();
+const failedTimetables = new Map();
+let saveOwner, lastScheduleSave = '', saveRevision = 0;
+
+function displaySaveStatus() {
+  const panel = document.getElementById('scheduleSaveState');
+  if (!panel) return;
+  const failed = failedTimetables.entries().next().value;
+  const failure = failed?.[1];
+  const busy = subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size;
+  panel.hidden = !failure && !busy && !lastScheduleSave;
+  panel.classList.toggle('save-error', !!failure);
+  panel.querySelector('span').textContent = failure
+    ? 'Schedule not saved. ' + (typeof termLabelFor === 'function' ? termLabelFor(failed[0]) + ' · ' : '') + failure.message
+    : subjectSave ? 'Saving subjects and refreshing the timetable…' : busy ? 'Saving schedule…' : lastScheduleSave;
+  panel.querySelector('[data-retry]').hidden = !failure || !!busy || [...failedTimetables.values()].some(f=>f.conflict);
+  panel.querySelector('[data-reload]').hidden = !failure || !!busy;
+}
+
+async function recoverSchedule(reload) {
+  if (saveOwner !== CURRENT_USER || subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size) return;
+  if (reload) {
+    if (!await askConfirm('Replace unsaved timetable edits with the last saved copy?', {title:'Reload timetable?', confirmLabel:'Reload', danger:true})) return;
+    if (await loadServerState(true)) {
+      failedTimetables.clear();
+      lastScheduleSave = 'Saved timetable reloaded';
+      displaySaveStatus();
+    }
+    return;
+  }
+  for (const [id, failure] of failedTimetables) pendingScheduleSaves.set(id, failure.classes);
+  await flushScheduleSave().catch(() => {});
+}
+
+window.addEventListener('beforeunload', event => {
+  if (pendingScheduleSaves.size || scheduleSaveInFlight || failedTimetables.size) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
 
 function mapServerClass(row, sections, subjects, indexes = null) {
   const termId = row.term_id ? Number(row.term_id) : undefined;
@@ -53,6 +92,7 @@ function mapServerClass(row, sections, subjects, indexes = null) {
 }
 
 function applyServerState(data) {
+  curriculum.sync(data);
   SCHOOL_YEARS = data.years.map(y => ({
     id: Number(y.year_id),
     yearCode: y.year_code,
@@ -149,6 +189,7 @@ function applyServerState(data) {
     });
   }
   if (data.defaultLoads) setDefaultLoadUnits(data.defaultLoads);
+  if (Array.isArray(data.users) && typeof applyServerUsers === 'function') applyServerUsers(data.users);
   applyServerFaculty(data);
 
   const secByTermCode = new Map();
@@ -171,15 +212,16 @@ function applyServerState(data) {
   const classIndexes = { secByTermCode, secByCode, subjByExact, subjByTermProg, subjByCode };
   MASTER_SCHEDULE_DATA = data.schedules.map(row => mapServerClass(row, ACADEMIC_SECTIONS, CURRICULUM_SUBJECTS, classIndexes));
 
-  saveStateToStorage();
   refreshAllSchedulingViews();
   updateUndoButton();
-  renderRoomTable();
+  const visiblePage = document.querySelector('.module-page.active')?.id;
+  if (visiblePage === 'page-rooms') renderRoomTable();
   renderDeptFilterOptions();
   renderSubjectDeptFilterOptions();
   renderSubjectDatalist();
-  renderSubjectTable();
-  renderFacultyCards();
+  if (visiblePage === 'page-subjects') renderSubjectTable();
+  if (visiblePage === 'page-faculty') renderFacultyCards();
+  if (visiblePage === 'page-users') renderUserTable();
   const certModal = document.getElementById('certModal');
   if (certModal && certModal.style.display === 'flex' && typeof renderCertList === 'function') renderCertList();
 }
@@ -222,11 +264,45 @@ function applyServerFaculty(data) {
 
 let serverReachable = true;
 let serverRetryTimer = null;
+let schoolLoadRevealTimer = null;
 let lastSavedServerData = null;
 let savesSinceServerLoad = 0;
 
+function clearSchoolLoadStatus() {
+  clearTimeout(schoolLoadRevealTimer);
+  schoolLoadRevealTimer = null;
+  document.getElementById('schoolLoadStatus')?.remove();
+}
+
+function beginSchoolDataLoad() {
+  lastSavedServerData = null;
+  const shell = document.getElementById('appShell');
+  shell.style.visibility = 'hidden';
+  shell.inert = true;
+  let status = document.getElementById('schoolLoadStatus');
+  if (!status) {
+    status = document.createElement('div');
+    status.id = 'schoolLoadStatus';
+    status.className = 'school-load-overlay';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.innerHTML = '<div class="school-load-card"><span class="school-load-spinner" aria-hidden="true"></span><span class="school-load-text"></span></div>';
+    document.body.prepend(status);
+  }
+  const textEl = status.querySelector('.school-load-text');
+  if (textEl) textEl.textContent = 'Loading saved school records…';
+  clearTimeout(schoolLoadRevealTimer);
+  schoolLoadRevealTimer = setTimeout(() => status.classList.add('is-visible'), 150);
+}
+
 function markServerReachable(reachable) {
-  if (IS_STANDALONE || reachable === serverReachable) return;
+  const status = document.getElementById('schoolLoadStatus');
+  if (status && !reachable) {
+    status.classList.add('is-visible');
+    const textEl = status.querySelector('.school-load-text');
+    if (textEl) textEl.textContent = 'Could not load saved school records. Retrying in 15 seconds.';
+  }
+  if (reachable === serverReachable) return;
   serverReachable = reachable;
   let bar = document.getElementById('serverStatusBanner');
   if (!bar) {
@@ -237,88 +313,110 @@ function markServerReachable(reachable) {
     bar.textContent = "Can't reach the server. You're seeing the last saved copy, and changes can't be saved until the connection is back. Retrying…";
     document.body.prepend(bar);
   }
-  bar.hidden = reachable;
+  bar.hidden = reachable || !!status;
   clearInterval(serverRetryTimer);
   serverRetryTimer = reachable ? null : setInterval(() => { if (CURRENT_USER) loadServerState(); }, 15000);
 }
 
 function handleSaveUnreachable() {
   markServerReachable(false);
-  if (lastSavedServerData && savesSinceServerLoad === 0) {
+  if (lastSavedServerData && savesSinceServerLoad === 0 && !scheduleSaveInFlight && !failedTimetables.size && !pendingScheduleSaves.size) {
     applyServerState(lastSavedServerData);
     return true;
   }
   return false;
 }
 
-async function loadServerState() {
-  if (IS_STANDALONE || !CURRENT_USER) return;
+async function loadServerState(discardEdits = false, subjectRefresh = false) {
+  if (!CURRENT_USER) return false;
+  if (subjectSave && !subjectRefresh && saveOwner === CURRENT_USER) return false;
+  const user = CURRENT_USER;
+  if (saveOwner !== user) {
+    failedTimetables.clear();
+    pendingScheduleSaves.clear();
+    lastScheduleSave = '';
+    saveOwner = user;
+    if (typeof viewerContext === 'function') {
+      viewerTermId = null;
+      viewerDefaultedFor = null;
+    }
+    if (typeof schedulePreference === 'function') {
+      try {
+        viewingTermId = Number(localStorage.getItem(schedulePreference('term'))) || null;
+        ACTIVE_SCHEDULE_STEP = Number(localStorage.getItem(schedulePreference('step'))) || 7;
+        currentSelectedSection = localStorage.getItem(schedulePreference('section')) || '';
+      } catch {}
+    }
+    displaySaveStatus();
+  }
+  const revision = saveRevision;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const res = await fetch('api/schedules.php?action=get_lifecycle', { headers: { 'Accept': 'application/json' } });
-    if (res.status >= 500) markServerReachable(false);
-    if (!res.ok) return;
+    const res = await fetch('api/schedules.php?action=get_lifecycle', {
+      signal: controller.signal, cache: 'no-store', headers: { 'Accept': 'application/json' }
+    });
+    if (user !== CURRENT_USER) return false;
+    if (res.status === 401) {
+      clearSchoolLoadStatus();
+      handleSessionTerminated('Please sign in again to load your saved records.');
+      return false;
+    }
+    if (res.status === 403) {
+      const errBody = await res.json().catch(() => null);
+      if (errBody?.code === 'PASSWORD_CHANGE_REQUIRED') {
+        clearSchoolLoadStatus();
+        if (typeof refreshCsrfToken === 'function') await refreshCsrfToken();
+        return false;
+      }
+    }
+    if (!res.ok) throw new Error('Schedule request failed: ' + res.status);
     const body = await res.json();
-    if (!body.success || !body.data) return;
-    markServerReachable(true);
+    clearTimeout(timeout);
+    if (user !== CURRENT_USER) return false;
+    if (!body.success || !body.data) throw new Error('Missing scheduling data');
+    if (body.data.csrf_token && typeof csrfToken !== 'undefined') csrfToken = body.data.csrf_token;
 
     if (body.data.initialized) {
+      if (revision !== saveRevision || scheduleSaveInFlight || pendingScheduleSaves.size ||
+          (subjectSave && !subjectRefresh) ||
+          (failedTimetables.size && discardEdits !== true)) return false;
+      applyServerState(body.data);
+      const status = document.getElementById('schoolLoadStatus');
+      const shell = document.getElementById('appShell');
+      if (status || shell?.inert) {
+        if (viewingTermId && !SCHOOL_TERMS.some(t=>t.id===viewingTermId)) viewingTermId=null;
+        goToScheduleStep(ACTIVE_SCHEDULE_STEP || 7);
+        isScheduleInitialized = true;
+        renderUserTable();
+        if (document.querySelector('.module-page.active')?.id === 'page-activity' && typeof loadActivityLog === 'function') loadActivityLog(true);
+        if (shell) {
+          shell.style.visibility = '';
+          shell.inert = false;
+        }
+        clearSchoolLoadStatus();
+      }
       lastSavedServerData = body.data;
       savesSinceServerLoad = 0;
-      applyServerState(body.data);
-    } else if (canManageData() && !publishOffered) {
-      publishOffered = true;
-      const ok = await askConfirm('Publish the scheduling data in this browser so everyone uses it? This replaces the school years, terms, subjects, sections and schedules in the database.\n\nChoose Cancel if another browser has the correct data.', { title: 'The shared database has not been set up yet', confirmLabel: 'Publish This Data' });
-      if (ok) await publishLocalState();
+      markServerReachable(true);
+      return true;
+    } else {
+      markServerReachable(false);
     }
   } catch (e) {
+    if (user !== CURRENT_USER) return;
     console.warn('Could not load shared data:', e);
     markServerReachable(false);
+    return false;
+  } finally {
+    clearTimeout(timeout);
   }
-}
-
-function normalizeLocalTermIds() {
-  let nextId = Math.max(0, ...SCHOOL_TERMS.map(t => t.id).filter(id => id <= MAX_DB_INT)) + 1;
-  SCHOOL_TERMS.filter(t => t.id > MAX_DB_INT).forEach(term => {
-    const oldId = term.id;
-    term.id = nextId++;
-    [CURRICULUM_SUBJECTS, ACADEMIC_SECTIONS, MASTER_SCHEDULE_DATA].forEach(list => {
-      list.forEach(item => { if (item.termId === oldId) item.termId = term.id; });
-    });
-  });
-}
-
-async function publishLocalState() {
-  normalizeLocalTermIds();
-  const { activeTerm } = getActiveAcademicContext();
-  const yearIds = new Set(SCHOOL_YEARS.map(y => y.id));
-  const terms = SCHOOL_TERMS.filter(t => yearIds.has(t.yearId));
-  const termIds = new Set(terms.map(t => t.id));
-
-  const res = await fetch('api/schedules.php', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      action: 'publish_state',
-      years: SCHOOL_YEARS,
-      terms,
-      subjects: CURRICULUM_SUBJECTS.filter(s => termIds.has(s.termId)),
-      sections: ACADEMIC_SECTIONS.filter(s => termIds.has(s.termId)),
-      catalog: SUBJECTS,
-      subject_sets: SUBJECT_SETS,
-      departments: DEPARTMENTS,
-      certificates: FCC_CERTIFICATES.map(c => ({ ...c, holders: FACULTY.filter(f => (f.certificates || []).includes(c.id)).map(f => f.email) })),
-      schedules: withFacultyEmails(MASTER_SCHEDULE_DATA)
-        .map(c => ({ ...c, termId: c.termId || activeTerm.id }))
-        .filter(c => termIds.has(c.termId))
-    })
-  });
-  if (res.ok) await loadServerState();
 }
 
 function queueServerReload() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    if (scheduleSaveTimer || scheduleSaveInFlight > 0) queueServerReload();
+    if (subjectSave || scheduleSaveTimer || scheduleSaveInFlight > 0) queueServerReload();
     else loadServerState();
   }, 500);
 }
@@ -334,32 +432,61 @@ function handleApiWriteSaved(url, body) {
 let scheduleSaveChain = Promise.resolve();
 
 function withFacultyEmails(schedules) {
+  const byName = new Map();
+  for (const f of FACULTY) {
+    if (f.name && f.email && !byName.has(f.name)) byName.set(f.name, f.email);
+  }
   return schedules.map(c => {
-    const fac = FACULTY.find(f => f.name === c.instructor);
-    return fac && fac.email ? { ...c, faculty_email: fac.email } : c;
+    if (c.faculty_email) return c;
+    const email = byName.get(c.instructor);
+    return email ? { ...c, faculty_email: email } : c;
   });
 }
 
 function saveTermSchedule(action, termId, schedules, extra = {}) {
-  if (IS_STANDALONE) return Promise.resolve({ ok: true });
+  const owner = CURRENT_USER;
+  if (saveOwner && owner !== saveOwner) return Promise.reject(new Error('Session changed.'));
+  saveOwner = owner;
+  const manual = action === 'bulk_save_schedules';
   scheduleSaveInFlight++;
+  saveRevision++;
+  displaySaveStatus();
   const result = scheduleSaveChain.then(async () => {
     try {
+      if (owner !== CURRENT_USER) throw new Error('Session changed.');
       const term = SCHOOL_TERMS.find(t => t.id === termId);
       const res = await fetch('api/schedules.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        quietFailure: manual,
         body: JSON.stringify({ action, term_id: termId, schedules: withFacultyEmails(schedules), expected_version: term ? term.scheduleVersion : undefined, ...extra })
       });
-      if (res.ok) {
-        const body = await res.clone().json();
-        if (term && body.schedule_version !== undefined) term.scheduleVersion = body.schedule_version;
-        updatePublishStatus();
-        if (term && term.id === editUndoTermId && body.schedule_version !== undefined) editUndoKnownVersion = body.schedule_version;
+      if (owner !== CURRENT_USER) throw new Error('Session changed.');
+      const body = await res.clone().json();
+      if (!res.ok || body.success !== true) {
+        const conflict = res.status === 409;
+        const message = body.error || body.message || 'Check your schedule and retry.';
+        throw Object.assign(new Error(manual && conflict
+          ? message + ' Note any unsaved edits, then choose Reload saved timetable to continue.'
+          : message), {conflict});
       }
+      if (manual) failedTimetables.delete(termId);
+      lastScheduleSave = 'Schedule saved at ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+      const version = body.schedule_version ?? body.data?.schedule_version;
+      if (term && version !== undefined) term.scheduleVersion = version;
+      if (term && term.id === editUndoTermId && version !== undefined) editUndoKnownVersion = version;
+      updatePublishStatus();
       return res;
+    } catch (error) {
+      if (owner === CURRENT_USER && manual) {
+        failedTimetables.set(termId, {classes:copyClasses(schedules), message:error.message, conflict:error.conflict});
+        error.reported = true;
+      }
+      throw error;
     } finally {
       scheduleSaveInFlight = Math.max(0, scheduleSaveInFlight - 1);
+      saveRevision++;
+      displaySaveStatus();
     }
   });
   scheduleSaveChain = result.catch(() => {});
@@ -409,7 +536,6 @@ window.undoLastEdit = function() {
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.termId && c.termId !== activeTerm.id).concat(copyClasses(previous.classes));
   editUndoBaseline = { termId: activeTerm.id, classes: copyClasses(previous.classes) };
   undoInProgress = true;
-  saveStateToStorage();
   renderGrid();
   updateScheduleStats();
   queueScheduleSave();
@@ -431,16 +557,24 @@ function queueScheduleSave() {
   undoInProgress = false;
   editUndoBaseline = currentTermSnapshot();
   updateUndoEditButton();
-  if (IS_STANDALONE) return;
   pendingScheduleSaves.set(openTermId, copyClasses(withFacultyEmails(
     MASTER_SCHEDULE_DATA.filter(c => !c.termId || c.termId === openTermId)
   )));
   clearTimeout(scheduleSaveTimer);
-  scheduleSaveTimer = setTimeout(() => { flushScheduleSave(); }, 600);
+  displaySaveStatus();
+  scheduleSaveTimer = setTimeout(() => { flushScheduleSave().catch(() => {}); }, 600);
 }
 
 // sends a queued timetable save now and resolves once every pending timetable save has finished
 function flushScheduleSave() {
+  if (subjectSave) return subjectSave.then(saved => {
+    if (!saved) throw Object.assign(new Error('Subject changes could not be confirmed.'), {reported:true});
+    return flushScheduleSave();
+  });
+  return flushTimetableWrites();
+}
+
+function flushTimetableWrites() {
   clearTimeout(scheduleSaveTimer);
   scheduleSaveTimer = null;
   const pending = [...pendingScheduleSaves];
@@ -450,11 +584,59 @@ function flushScheduleSave() {
       if (!e || !e.reported) alert("Couldn't reach the server, so this schedule change wasn't saved. Check your connection and try again.");
     });
   }
-  return scheduleSaveChain;
+  return scheduleSaveChain.then(() => {
+    if (pendingScheduleSaves.size || scheduleSaveInFlight) return flushTimetableWrites();
+    if (failedTimetables.size) {
+      displaySaveStatus();
+      throw Object.assign(new Error('Resolve unsaved timetable changes first.'), {reported:true});
+    }
+  });
+}
+
+// Drain older edits first. The subject transaction itself removes affected meetings.
+// Keep generation behind the refresh so it sees the new rows and version together.
+function saveSubjectChange(body, catalogEntry = null) {
+  if (subjectSave) return Promise.resolve(false);
+  const owner = CURRENT_USER;
+  const panels = ['page-schedule', 'manualSubjectModal'].map(id => document.getElementById(id))
+    .filter(panel => panel && !panel.inert);
+  panels.forEach(panel => { panel.inert = true; });
+  saveRevision++;
+  subjectSave = (async () => {
+    await flushTimetableWrites();
+    if (owner !== CURRENT_USER) return false;
+    const expected_versions = Object.fromEntries(SCHOOL_TERMS.map(t => [t.id, t.scheduleVersion]));
+    const catalog = catalogEntry ? await saveCatalogSubject(catalogEntry) : null;
+    if (owner !== CURRENT_USER) return false;
+    const res = (!catalogEntry || catalog?.ok) ? await postScheduleAction({...body, expected_versions}) : null;
+    if (owner !== CURRENT_USER) return false;
+    clearTimeout(reloadTimer);
+    const refreshed = await loadServerState(false, true);
+    if (owner !== CURRENT_USER) return false;
+    lastScheduleSave = '';
+    if (!refreshed) {
+      alert('Could not refresh the timetable. Reload the saved data and check Select Subjects before trying again.');
+      return false;
+    }
+    if (res?.ok) lastScheduleSave = 'Subjects and timetable saved';
+    return !!res?.ok;
+  })().catch(error => {
+    if (owner === CURRENT_USER && failedTimetables.size) {
+      alert('Subject changes paused. Resolve the unsaved timetable warning first, then try again.');
+    } else if (owner === CURRENT_USER && !error?.reported) {
+      alert('Could not save these subjects. Check your connection and try again.');
+    }
+    return false;
+  }).finally(() => {
+    subjectSave = null;
+    panels.forEach(panel => { panel.inert = false; });
+    displaySaveStatus();
+  });
+  displaySaveStatus();
+  return subjectSave;
 }
 
 function postScheduleAction(body) {
-  if (IS_STANDALONE) return Promise.resolve({ ok: true });
   return fetch('api/schedules.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -463,10 +645,6 @@ function postScheduleAction(body) {
     if (!e || !e.reported) alert("Couldn't reach the server, so this change wasn't saved. Check your connection and try again.");
     return null;
   });
-}
-
-function saveFacultyQualifications(fac, removeClasses = false, { removeProfile = false } = {}) {
-  return postScheduleAction({ action: 'save_faculty_qualifications', email: fac.email, cert_ids: fac.certificates || [], remove_profile: removeProfile });
 }
 
 function saveCertificateToServer(cert, isNew, removeClasses = false) {
@@ -478,7 +656,6 @@ function deleteCertificateFromServer(certId, removeClasses = false) {
 }
 
 async function saveFacultyProfile(fac) {
-  if (IS_STANDALONE) return true;
   const response = await saveFacultyAvailability(fac, {
     profile_name: fac.name, subject_role: fac.dept, cert_ids: fac.certificates || []
   });
@@ -494,6 +671,15 @@ function saveFacultyAvailability(fac, profile = null) {
   return flushScheduleSave().then(() => postScheduleAction(body));
 }
 
+async function resourceSaveSucceeded(response) {
+  if (!response) return false;
+  if (response.ok) return true;
+  const body = await response.json().catch(() => null);
+  const message = body?.message || body?.error;
+  if (message) alert(message);
+  return false;
+}
+
 function saveCatalogSubject(subj, originalCode) {
   return postScheduleAction({ action: 'save_catalog_subject', original_code: originalCode, subject_code: subj.code, subject_title: subj.title, department: subj.dept, units: subj.units, level: catalogLevel(subj) });
 }
@@ -507,8 +693,6 @@ async function clearScheduledClassesForRemoval(affected) {
   const termIds = [...new Set(affected.map(c => c.termId))];
   const prev = MASTER_SCHEDULE_DATA;
   MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !affected.includes(c));
-  saveStateToStorage();
-  if (IS_STANDALONE) return true;
   const results = await Promise.all(termIds.map(termId =>
     saveTermSchedule('bulk_save_schedules', termId, MASTER_SCHEDULE_DATA.filter(c => c.termId === termId)).catch(() => null)));
   if (termIds.includes(getActiveAcademicContext().activeTerm.id) && typeof clearEditUndo === 'function') clearEditUndo();
@@ -523,7 +707,6 @@ async function clearScheduledClassesForRemoval(affected) {
 }
 
 async function saveDepartmentsToServer(operation, original, name) {
-  if (IS_STANDALONE) return true;
   const response = await postScheduleAction({ action: 'save_departments', operation, original, name });
   if (!response?.ok) return false;
   const result = await response.json().catch(() => null);

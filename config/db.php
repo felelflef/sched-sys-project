@@ -19,37 +19,38 @@ define('DB_NAME', getenv('DB_NAME') ?: 'sti_classroom_system');
 define('DB_USER', getenv('DB_USER') ?: 'root');
 define('DB_PASS', getenv('DB_PASS') ?: '');
 
-define('SCHEMA_VERSION', '2026-12-03.pg1');
+define('SCHEMA_VERSION', '2026-12-20.opt1');
 define('DB_SSL', filter_var(getenv('DB_SSL') ?: 'false', FILTER_VALIDATE_BOOLEAN));
 
 define('GEMINI_API_KEY', getenv('GEMINI_API_KEY') ?: 'your_gemini_api_key_here');
 define('GEMINI_MODEL', getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest');
 
-define('MAIL_HOST', getenv('MAIL_HOST') ?: '');
-define('MAIL_PORT', (int)(getenv('MAIL_PORT') ?: 587));
-define('MAIL_ENCRYPTION', strtolower(getenv('MAIL_ENCRYPTION') ?: 'tls'));
-define('MAIL_USERNAME', getenv('MAIL_USERNAME') ?: '');
-define('MAIL_PASSWORD', getenv('MAIL_PASSWORD') ?: '');
-define('MAIL_FROM', getenv('MAIL_FROM') ?: (getenv('MAIL_USERNAME') ?: ''));
-define('MAIL_FROM_NAME', getenv('MAIL_FROM_NAME') ?: 'STI Scheduling System');
-define('APP_URL', rtrim(getenv('APP_URL') ?: '', '/'));
-
 define('SESSION_LIFETIME', 8 * 3600);
 
 final class DatabaseSessionHandler implements SessionHandlerInterface {
+    private array $loaded = [];
     public function open(string $path, string $name): bool { return true; }
     public function close(): bool { return true; }
     public function read(string $id): string|false {
-        $find = getDB()->prepare("SELECT data FROM app_sessions WHERE session_id = ? AND updated_at > ?");
+        $find = getDB()->prepare("SELECT data, updated_at FROM app_sessions WHERE session_id = ? AND updated_at > ?");
         $find->execute([$id, time() - SESSION_LIFETIME]);
-        return (string)($find->fetchColumn() ?: '');
+        $row = $find->fetch();
+        $data = $row ? (string)$row['data'] : '';
+        if ($row) $this->loaded[$id] = [$data, (int)$row['updated_at']];
+        return $data;
     }
     public function write(string $id, string $data): bool {
+        $now = time();
+        if (isset($this->loaded[$id]) && $this->loaded[$id][0] === $data && ($now - $this->loaded[$id][1]) < 300) {
+            return true;
+        }
         self::dbOutsideTransaction()->prepare("INSERT INTO app_sessions (session_id, data, updated_at) VALUES (?, ?, ?)
-            ON CONFLICT (session_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at")->execute([$id, $data, time()]);
+            ON CONFLICT (session_id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.updated_at")->execute([$id, $data, $now]);
+        $this->loaded[$id] = [$data, $now];
         return true;
     }
     public function destroy(string $id): bool {
+        unset($this->loaded[$id]);
         self::dbOutsideTransaction()->prepare("DELETE FROM app_sessions WHERE session_id = ?")->execute([$id]);
         return true;
     }
@@ -90,6 +91,15 @@ if (session_status() === PHP_SESSION_NONE) {
     }
 }
 
+function schemaStampFile(): string {
+    return rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR
+        . 'sti_schema_' . hash('sha256', DB_HOST . '|' . DB_PORT . '|' . DB_NAME . '|' . SCHEMA_VERSION) . '.ok';
+}
+
+function clearSchemaStamp(): void {
+    @unlink(schemaStampFile());
+}
+
 function ensureSchema(PDO $pdo): void {
     $pdo->exec((string)file_get_contents(__DIR__ . '/../sql/schema_pg.sql'));
 }
@@ -113,21 +123,27 @@ function getDB(): PDO {
         try {
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
 
-            $stamps = [];
-            try {
-                foreach ($pdo->query("SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'schema_%'")->fetchAll() as $stamp) {
-                    $stamps[$stamp['setting_key']] = $stamp['setting_value'];
-                }
-            } catch (\Throwable $stampErr) {
-            }
-
-            if (($stamps['schema_core'] ?? '') !== SCHEMA_VERSION) {
+            $stampFile = schemaStampFile();
+            if (!is_file($stampFile)) {
+                $stamps = [];
                 try {
-                    ensureSchema($pdo);
-                    $pdo->prepare("INSERT INTO app_settings (setting_key, setting_value) VALUES ('schema_core', ?)
-                        ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value")->execute([SCHEMA_VERSION]);
-                } catch (\Throwable $migErr) {
-                    error_log('Schema setup failed: ' . $migErr->getMessage());
+                    foreach ($pdo->query("SELECT setting_key, setting_value FROM app_settings WHERE setting_key LIKE 'schema_%'")->fetchAll() as $stamp) {
+                        $stamps[$stamp['setting_key']] = $stamp['setting_value'];
+                    }
+                } catch (\Throwable $stampErr) {
+                }
+
+                if (($stamps['schema_core'] ?? '') !== SCHEMA_VERSION) {
+                    try {
+                        ensureSchema($pdo);
+                        $pdo->prepare("INSERT INTO app_settings (setting_key, setting_value) VALUES ('schema_core', ?)
+                            ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value")->execute([SCHEMA_VERSION]);
+                        @file_put_contents($stampFile, SCHEMA_VERSION);
+                    } catch (\Throwable $migErr) {
+                        error_log('Schema setup failed: ' . $migErr->getMessage());
+                    }
+                } else {
+                    @file_put_contents($stampFile, SCHEMA_VERSION);
                 }
             }
         } catch (PDOException $e) {

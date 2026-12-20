@@ -36,47 +36,31 @@ function pdfToolsReady() {
   return !!(window.jspdf && window.jspdf.jsPDF);
 }
 
-function exportFileName(label, extension) {
-  const { activeSy, activeTerm } = getActiveAcademicContext();
-  return `${label} ${activeTerm.termName} ${activeSy.yearCode}.${extension}`.replace(/[\\/:*?"<>|]/g, '-');
+let pdfToolsPromise = null;
+function ensurePdfTools() {
+  if (pdfToolsReady()) return Promise.resolve(true);
+  if (!pdfToolsPromise) {
+    pdfToolsPromise = new Promise(resolve => {
+      const script = document.createElement('script');
+      script.src = 'assets/vendor/jspdf-4.2.1.umd.min.js';
+      script.onload = () => resolve(pdfToolsReady());
+      script.onerror = () => {
+        pdfToolsPromise = null;
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return pdfToolsPromise;
 }
 
-async function captureTimetableSheet(card) {
-  card.setAttribute('data-capture', 'true');
-  try {
-    return await html2canvas(card, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: '#FFFFFF',
-      logging: false,
-      windowWidth: 1400,
-      onclone: doc => {
-        const copy = doc.querySelector('[data-capture]');
-        if (!copy) return;
-        copy.style.width = '1240px';
-        copy.style.maxWidth = 'none';
-        copy.querySelectorAll('.timetable-table-container').forEach(el => { el.style.overflow = 'visible'; });
-        copy.querySelectorAll('button').forEach(el => el.remove());
-      }
-    });
-  } finally {
-    card.removeAttribute('data-capture');
-  }
+function exportFileName(label, extension, context = getActiveAcademicContext()) {
+  const { activeSy, activeTerm } = context;
+  return `${label} ${activeTerm.termName} ${activeSy.yearCode}.${extension}`.replace(/[\\/:*?"<>|]/g, '-');
 }
 
 function newTimetablePdf() {
   return new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-}
-
-function addSheetToPdf(pdf, canvas, isFirstPage) {
-  if (!isFirstPage) pdf.addPage('a4', 'landscape');
-  const margin = 8;
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
-  const scale = Math.min((pageWidth - margin * 2) / canvas.width, (pageHeight - margin * 2) / canvas.height);
-  const width = canvas.width * scale;
-  const height = canvas.height * scale;
-  pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', (pageWidth - width) / 2, margin, width, height);
 }
 
 const PDF_ROOM_COLORS = {
@@ -87,6 +71,11 @@ const PDF_ROOM_COLORS = {
 const PDF_YEAR_COLORS = [null,PDF_ROOM_COLORS.lecture,PDF_ROOM_COLORS.lab,
   [[254,249,195],[234,179,8],[133,77,14],[133,77,14]],
   [[243,232,255],[192,132,252],[107,33,168],[107,33,168]]];
+const PDF_YEAR_LAB_COLORS = [null,
+  [[191,219,254],[29,78,216],[30,58,138],[30,58,138]],
+  [[167,243,208],[4,120,87],[6,78,59],[6,78,59]],
+  [[253,230,138],[180,83,9],[113,63,18],[113,63,18]],
+  [[216,180,254],[126,34,206],[88,28,135],[88,28,135]]];
 const PDF_NAVY = [28, 54, 100];
 const PDF_DARK = [15, 23, 42];
 const PDF_SLATE = [51, 65, 85];
@@ -139,7 +128,7 @@ function drawSideSubjectList(pdf, head, classes, mode, x, y, width, weekMinutes)
   const heading = mode === 'room' ? 'Room utilization'
     : mode === 'teacher' ? 'Teaching load' : 'Section summary';
   const summary = mode === 'room'
-    ? `${number(weekMinutes / 60)} hours / week${roomUsageSuffix(weekMinutes, true)}`
+    ? `${number(weekMinutes / 60)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weekMinutes, true)}`
     : `${number(weekMinutes / 60)} hours / week \u00B7 ${number(totals[3])} units`;
 
   function fitLine(text, maxWidth) {
@@ -388,7 +377,7 @@ function drawSubjectList(pdf, head, classes, mode, y, rows = timetableSubjectRow
 }
 
 function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null) {
-  const yearColors = activeSchoolLevel() === 'tertiary';
+  const yearColors = (classes[0]?.termId ? termSchoolLevel(classes[0].termId) : activeSchoolLevel()) === 'tertiary';
   if (!isFirstPage) pdf.addPage('a4', 'landscape');
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
@@ -396,32 +385,42 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
   const head = details ? { title:pdfText(details.title), subtitle:pdfText(details.subtitle),
     stats:details.stats.map(pair => pair.map(pdfText)) } : sheetHeaderFor(card);
 
+  // Reserve separate columns so long names cannot run into the statistics.
+  function fitText(text, width, size, minimum = 7) {
+    pdf.setFontSize(size);
+    const measured = pdf.getTextWidth(text);
+    if (measured > width) pdf.setFontSize(Math.max(minimum, size * width / measured));
+    if (pdf.getTextWidth(text) > width) {
+      while (text && pdf.getTextWidth(text + '...') > width) text = text.slice(0, -1);
+      text += '...';
+    }
+    return text;
+  }
+  function fitLine(text, x, y, width, size, align = 'left') {
+    pdf.text(fitText(text, width, size), x, y, { align });
+  }
   pdf.setFont('helvetica', 'bold');
-  pdf.setFontSize(8);
-  pdf.setTextColor(...PDF_GREY);
-  pdf.text(head.subtitle.toUpperCase(), margin, margin + 4);
-  pdf.setFontSize(18);
-  pdf.setTextColor(...PDF_NAVY);
-  pdf.text(head.title, margin, margin + 12);
   let boxRight = pageW - margin;
   head.stats.slice().reverse().forEach(([label, value]) => {
     pdf.setFontSize(6.5);
     const labelW = pdf.getTextWidth(label.toUpperCase());
     pdf.setFontSize(11);
     const valueW = pdf.getTextWidth(value);
-    const boxW = Math.max(labelW, valueW) + 8;
+    const boxW = Math.min(50, Math.max(labelW, valueW) + 8);
     const boxX = boxRight - boxW;
     pdf.setDrawColor(214, 221, 232);
     pdf.setFillColor(248, 250, 253);
     pdf.roundedRect(boxX, margin, boxW, 13, 1.5, 1.5, 'FD');
-    pdf.setFontSize(6.5);
-    pdf.setTextColor(...PDF_GREY);
-    pdf.text(label.toUpperCase(), boxX + boxW / 2, margin + 4.6, { align: 'center' });
-    pdf.setFontSize(11);
+    pdf.setTextColor(...PDF_SLATE);
+    fitLine(label.toUpperCase(), boxX + boxW / 2, margin + 4.6, boxW - 4, 8, 'center');
     pdf.setTextColor(...PDF_NAVY);
-    pdf.text(value, boxX + boxW / 2, margin + 10.6, { align: 'center' });
+    fitLine(value, boxX + boxW / 2, margin + 10.6, boxW - 4, 11, 'center');
     boxRight = boxX - 3;
   });
+  pdf.setTextColor(...PDF_SLATE);
+  fitLine(head.subtitle.replace(/�/g, '-'), margin, margin + 4, boxRight - margin, 9);
+  pdf.setTextColor(...PDF_NAVY);
+  fitLine(head.title, margin, margin + 12, boxRight - margin, 18);
 
   const times = classes.flatMap(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
   const dayStart = Math.min(NORMAL_DAY_START_MINUTE, times.length ? Math.floor(Math.min(...times) / 30) * 30 : NORMAL_DAY_START_MINUTE);
@@ -434,7 +433,8 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
   const colW = (gridW - timeW) / DAYS.length;
   const headH = 7;
   const footH = 7;
-  const rowH = Math.min(12, (pageH - top - headH - footH - 16) / slots);
+  const weekFootH = mode === 'room' ? 6.5 : 0;
+  const rowH = Math.min(12, (pageH - top - headH - footH - weekFootH - 16) / slots);
   const gridTop = top + headH;
   const gridBottom = gridTop + slots * rowH;
 
@@ -456,15 +456,15 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
       pdf.setFillColor(250, 252, 255);
       pdf.rect(margin + timeW, y, gridW - timeW, rowH, 'F');
     }
-    pdf.setDrawColor(...(onHour ? [148, 163, 184] : [203, 213, 225]));
-    pdf.setLineWidth(onHour ? 0.35 : 0.2);
+    pdf.setDrawColor(0, 0, 0);
+    pdf.setLineWidth(onHour ? 0.35 : 0.18);
     pdf.line(margin, y, margin + gridW, y);
     pdf.setFont('helvetica', onHour ? 'bold' : 'normal');
     pdf.setFontSize(onHour ? 8 : 7.5);
     pdf.setTextColor(...(onHour ? [31, 41, 55] : [82, 97, 120]));
     pdf.text(formatTime12(minutesToTime(slotMin)), margin + timeW - 2, y + Math.min(4, rowH - 1.5), { align: 'right' });
   }
-  pdf.setDrawColor(148, 163, 184);
+  pdf.setDrawColor(0, 0, 0);
   pdf.setLineWidth(0.25);
   for (let i = 0; i <= DAYS.length; i++) {
     const x = margin + timeW + colW * i;
@@ -478,47 +478,37 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     const y1 = gridTop + ((timeToMinutes(c.startTime) - dayStart) / 30) * rowH;
     const y2 = gridTop + ((timeToMinutes(c.endTime) - dayStart) / 30) * rowH;
     const x1 = margin + timeW + colW * col;
-    const [fill, edge, accent, textCol] = (yearColors && PDF_YEAR_COLORS[timetableYear(c)]) || PDF_ROOM_COLORS[roomKindOf(c.room)] || PDF_ROOM_COLORS.lecture;
+    const roomKind = roomKindOf(c.room);
+    const yearIdx = yearColors ? timetableYear(c) : 0;
+    const yearPalette = yearIdx ? (roomKind !== 'lecture' ? PDF_YEAR_LAB_COLORS[yearIdx] : PDF_YEAR_COLORS[yearIdx]) : null;
+    const [fill, edge] = yearPalette || PDF_ROOM_COLORS[roomKind] || PDF_ROOM_COLORS.lecture;
     const boxX = x1 + 0.6;
     const boxY = y1 + 0.5;
     const boxW = colW - 1.2;
     const boxH = Math.max(2, y2 - y1 - 1.0);
     pdf.setFillColor(...fill);
     pdf.setDrawColor(...edge);
-    pdf.setLineWidth(0.5);
+    pdf.setLineWidth(0.7);
     pdf.roundedRect(boxX, boxY, boxW, boxH, 1.4, 1.4, 'FD');
 
-    const title = pdfText(c.subjectTitle || c.subjectCode || '');
-    const rawLines = (mode === 'room' ? [
-      [pdfText(c.subjectCode || title), 'bold', 8.5, PDF_DARK],
-      [pdfText(c.section), 'bold', 8, accent],
-      [pdfText(c.instructor), 'normal', 7.5, PDF_SLATE]
-    ] : mode === 'teacher' ? [
-      [pdfText(c.subjectCode || title), 'bold', 8.5, PDF_DARK],
-      [pdfText(c.section), 'bold', 8, accent],
-      [pdfText(c.room), 'normal', 7.5, textCol]
-    ] : [
-      [pdfText(c.subjectCode || title), 'bold', 8.5, PDF_DARK],
-      [pdfText(c.room), 'bold', 8, textCol],
-      [pdfText(c.instructor), 'normal', 7.5, PDF_SLATE]
-    ]).filter(([txt]) => txt !== '');
-
-    const textW = boxW - 3;
-    const wrapped = [];
-    for (const [text, weight, size, color] of rawLines) {
-      pdf.setFont('helvetica', weight);
-      pdf.setFontSize(size);
-      for (const part of pdf.splitTextToSize(text, textW)) {
-        wrapped.push([part, weight, size, color, lineGap(size) + 0.55]);
-      }
-    }
-    const maxH = boxH - 2;
-    let usedH = 0;
+    const part = classPartTag(c).match(/Lab$|Lecture$/)?.[0];
+    const code = pdfText(c.subjectCode || c.subjectTitle || '-');
+    const rawLines = [
+      [code + (part ? (part === 'Lab' ? ' LAB' : ' LEC') : ''), 'bold', 8.5, PDF_DARK],
+      [pdfText(mode === 'section' ? c.room : c.section), 'bold', 8, PDF_DARK],
+      [pdfText(mode === 'teacher' ? c.room : c.instructor), 'normal', 7.5, PDF_SLATE]
+    ].filter(([txt]) => txt);
+    const textW = boxW - 2;
     const fitted = [];
-    for (const item of wrapped) {
-      if (usedH + item[4] > maxH && fitted.length > 0) break;
-      fitted.push(item);
-      usedH += item[4];
+    let usedH = 0;
+    for (const [label, weight, preferredSize, color] of rawLines) {
+      pdf.setFont('helvetica', weight);
+      const text = fitText(label, textW, preferredSize, 6.5);
+      const size = pdf.getFontSize();
+      const step = lineGap(size);
+      if (usedH + step > boxH - 0.6 && fitted.length) break;
+      fitted.push([text, weight, size, color, step]);
+      usedH += step;
     }
     let textY = boxY + (boxH - usedH) / 2 + (fitted[0] ? fitted[0][2] * 0.32 : 2.5);
     const centerX = boxX + boxW / 2;
@@ -533,8 +523,9 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
 
   pdf.setFillColor(241, 243, 247);
   pdf.rect(margin, gridBottom, gridW, footH, 'F');
-  pdf.setDrawColor(214, 221, 232);
-  pdf.setLineWidth(0.2);
+  pdf.setDrawColor(0, 0, 0);
+  pdf.setLineWidth(0.25);
+  pdf.line(margin, gridBottom, margin + gridW, gridBottom);
   for (let i = 0; i <= DAYS.length; i++) pdf.line(margin + timeW + colW * i, gridBottom, margin + timeW + colW * i, gridBottom + footH);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.5);
@@ -544,13 +535,26 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
   DAYS.forEach((day, i) => {
     const minutes = classes.filter(c => c.day === day).reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0);
     weekMinutes += minutes;
-    pdf.text(`${(minutes / 60).toFixed(1)} hrs` + (mode === 'room' ? roomUsageSuffix(minutes) : ''), margin + timeW + colW * i + colW / 2, gridBottom + 4.7, { align: 'center' });
+    const dayLabel = `${(minutes / 60).toFixed(1)} hrs` + (mode === 'room' ? roomUsageSuffix(minutes) : '');
+    pdf.text(fitText(dayLabel, colW - 2, 7.5, 5.8), margin + timeW + colW * i + colW / 2, gridBottom + 4.7, { align: 'center' });
   });
-  pdf.setDrawColor(148, 163, 184);
+  if (mode === 'room') {
+    const weekY = gridBottom + footH;
+    pdf.setFillColor(232, 239, 248);
+    pdf.rect(margin, weekY, gridW, weekFootH, 'F');
+    pdf.setDrawColor(0, 0, 0);
+    pdf.setLineWidth(0.25);
+    pdf.line(margin, weekY, margin + gridW, weekY);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(...PDF_NAVY);
+    const weekText = `Weekly Room Utilization: ${(weekMinutes / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weekMinutes, true)}`;
+    pdf.text(fitText(weekText, gridW - 6, 8, 6.5), margin + gridW / 2, weekY + 4.4, { align: 'center' });
+  }
+  pdf.setDrawColor(0, 0, 0);
   pdf.setLineWidth(0.5);
-  pdf.rect(margin, top, gridW, gridBottom + footH - top);
+  pdf.rect(margin, top, gridW, gridBottom + footH + weekFootH - top);
 
-  const legendY = gridBottom + footH + 6;
+  const legendY = gridBottom + footH + weekFootH + 6;
   let legendX = margin;
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.5);
@@ -565,30 +569,48 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     pdf.text(name, legendX + 5.5, legendY);
     legendX += pdf.getTextWidth(name) + 12;
   });
+  if (yearColors) {
+    pdf.setFont('helvetica', 'italic');
+    pdf.setTextColor(...PDF_GREY);
+    pdf.text('(Darker shade = Lab)', legendX, legendY);
+  }
   pdf.setFontSize(6.5);
   pdf.text(`STI College Marikina \u00B7 Generated ${new Date().toLocaleDateString('en-PH', { dateStyle: 'medium' })}`, margin, pageH - 5);
   drawSideSubjectList(pdf, head, classes, mode, pageW - margin - sideWidth, top, sideWidth, weekMinutes);
 }
 
-async function saveTimetableSheetPdf(card, label, classes, mode) {
-  if (!pdfToolsReady()) {
-    alert(PDF_TOOLS_MISSING);
-    return;
+async function withPdfBusyNotice(run) {
+  const trigger = document.activeElement?.matches?.('button') ? document.activeElement : null;
+  const wasDisabled = trigger ? trigger.disabled : false;
+  if (trigger) {
+    trigger.disabled = true;
+    trigger.setAttribute('aria-busy', 'true');
   }
+  const notice = alert('Preparing PDF…', 'info');
+  try {
+    return await run();
+  } finally {
+    notice?.remove();
+    if (trigger && trigger.isConnected) {
+      trigger.disabled = wasDisabled;
+      trigger.removeAttribute('aria-busy');
+    }
+  }
+}
+
+async function saveTimetableSheetPdf(card, label, classes, mode, context = getActiveAcademicContext()) {
   if (!card || pdfExportBusy) return;
   pdfExportBusy = true;
   try {
-    let pdf = newTimetablePdf();
-    try {
+    await withPdfBusyNotice(async () => {
+      if (!await ensurePdfTools()) {
+        alert(PDF_TOOLS_MISSING);
+        return;
+      }
+      const pdf = newTimetablePdf();
       drawTimetablePage(pdf, card, classes, mode, true);
-    } catch (drawError) {
-      if (typeof html2canvas === 'undefined') throw drawError;
-      console.warn('Text PDF failed, saving a picture of the timetable instead:', drawError);
-      pdf = newTimetablePdf();
-      addSheetToPdf(pdf, await captureTimetableSheet(card), true);
-      drawSubjectList(pdf,sheetHeaderFor(card),classes,mode,Infinity);
-    }
-    pdf.save(exportFileName(`${label} Timetable`, 'pdf'));
+      pdf.save(exportFileName(`${label} Timetable`, 'pdf',context));
+    });
   } catch (e) {
     alert('Could not create the PDF. Please try again.');
   } finally {
@@ -602,86 +624,86 @@ function exportTimetablePDF() {
   saveTimetableSheetPdf(document.getElementById('sectionTimetableCard'), gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode], gridModeClasses(), gridMode);
 }
 
-async function exportTimetablePNG() {
+function exportAllSectionsBatchPDF(mode = 'section') {
   closeExportMenu();
-
-  const card = document.getElementById('sectionTimetableCard');
-  if (!card) {
-    alert('Timetable sheet not found.');
-    return;
-  }
-
-  if (typeof html2canvas === 'undefined') {
-    alert('The image tool is still loading. Please try again in a moment.');
-    return;
-  }
-
-  try {
-    const canvas = await html2canvas(card, {
-      scale: 2,
-      useCORS: true,
-      backgroundColor: '#FFFFFF',
-      logging: false
-    });
-
-    const label = (gridMode === 'section' ? currentSelectedSection : gridSelection[gridMode]) || 'Schedule';
-    const link = document.createElement('a');
-    link.download = exportFileName(`${label} Timetable`, 'png');
-    link.href = canvas.toDataURL('image/png');
-    link.click();
-  } catch (err) {
-    alert('Unable to generate the PNG image. Please use Download PDF instead.');
-  }
+  chooseTimetableBatch(mode, getActiveAcademicContext());
 }
 
-async function exportAllSectionsBatchPDF(mode = 'section') {
-  closeExportMenu();
-  if (!pdfToolsReady()) {
-    alert(PDF_TOOLS_MISSING);
-    return;
-  }
+function chooseTimetableBatch(mode, context) {
   if (pdfExportBusy) return;
-
-  const { activeSy, activeTerm } = getActiveAcademicContext();
-  const label = { section: 'Sections', room: 'Rooms', teacher: 'Instructors' }[mode];
-  const selections = mode === 'room' ? ROOMS.map(r => r.code)
-    : mode === 'teacher' ? FACULTY.map(f => f.name)
-    : ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => s.code);
-  if (!selections.length) {
-    alert('No ' + label.toLowerCase() + ' to export.');
-    return;
-  }
-  const card = document.getElementById('sectionTimetableCard');
-  const previousMode = gridMode, previousSection = currentSelectedSection;
-  const previousSelection = { ...gridSelection };
-  pdfExportBusy = true;
-  try {
-    gridMode = mode;
-    const pdf = newTimetablePdf();
-    if (mode === 'teacher') {
-      const termClasses = activeTermClasses();
-      const loadMap = new Map();
-      for (const c of termClasses) loadMap.set(c.instructor, (loadMap.get(c.instructor) || 0) + classUnits(c));
-      const otherLoads = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
-      const totalOf = name => (loadMap.get(name) || 0) + (otherLoads.get(name) || 0);
-      selections.sort((a, b) => totalOf(b) - totalOf(a) || a.localeCompare(b));
-    } else {
-      selections.sort((a, b) => a.localeCompare(b));
+  ensurePdfTools();
+  const {activeSy,activeTerm} = context;
+  const sections = ACADEMIC_SECTIONS.filter(s=>s.termId===activeTerm.id);
+  const rows = viewerRows(activeTerm);
+  const options = viewerOptions(activeTerm,rows,mode);
+  const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
+  const label = activeTerm.termName + ' ' + activeSy.yearCode + (publication ? ' · Published ' + publishedAtLabel(publication) : '');
+  const dialog = document.createElement('dialog');
+  dialog.className = 'batch-choice';
+  dialog.setAttribute('aria-labelledby','batchTitle');
+  dialog.innerHTML = '<h3 id="batchTitle">' + VIEWER_LABELS[mode] + ' timetables</h3><p>' + escapeHtml(label) +
+    '</p><div class="batch-fields"></div><label><input type="checkbox" checked> Exclude empty timetables</label>' +
+    '<p role="status"></p><button class="btn btn-outline">Cancel</button> <button class="btn btn-primary">Download PDF</button>';
+  const fields = dialog.querySelector('.batch-fields');
+  function field(key, name) {
+    const select = document.createElement('select');
+    select.className = 'form-input';
+    select.setAttribute('aria-label',name);
+    select.add(new Option('All ' + name, ''));
+    for (const v of [...new Set(sections.map(s=>String(s[key])))].sort()) {
+      select.add(new Option(key==='year' ? yearLevelLabel(v) : v, v));
     }
-    selections.forEach((value, i) => {
-      if (mode === 'section') currentSelectedSection = value;
-      else gridSelection[mode] = value;
-      renderGrid();
-      drawTimetablePage(pdf, card, gridModeClasses(), mode, i === 0);
-    });
-    pdf.save(exportFileName('All ' + label + ' Timetables', 'pdf'));
-  } catch (e) {
-    alert('Could not create the PDF. Please try again.');
-  } finally {
-    gridMode = previousMode;
-    currentSelectedSection = previousSection;
-    Object.assign(gridSelection, previousSelection);
-    pdfExportBusy = false;
-    renderGrid();
+    if (mode==='section') fields.append(select);
+    return select;
   }
+  const program = field('program','programs'), year = field('year','year levels');
+  const [cancel,download] = dialog.querySelectorAll('button');
+  const info = dialog.querySelector('[role=status]');
+  const groups = new Map();
+  for (const row of rows) {
+    const value = row[mode==='teacher'?'instructor':mode];
+    if (!groups.has(value)) groups.set(value,[]);
+    groups.get(value).push(row);
+  }
+  let selected;
+  function refresh() {
+    const allowed = new Set(sections.filter(s=>(!program.value || program.value===s.program) &&
+      (!year.value || year.value===String(s.year))).map(s=>s.code));
+    selected = options.filter(o=>(mode!=='section'||allowed.has(o.value)) &&
+      (!dialog.querySelector('input').checked || groups.has(o.value)));
+    info.textContent = selected.length + ' selected';
+    download.disabled = !selected.length;
+  }
+  dialog.addEventListener('change',refresh);
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  download.onclick = async () => {
+    if (pdfExportBusy) return;
+    pdfExportBusy = true;
+    dialog.querySelectorAll('input,select,button:last-child').forEach(el=>el.disabled=true);
+    try {
+      if (!await ensurePdfTools()) {
+        alert(PDF_TOOLS_MISSING);
+        return;
+      }
+      const pdf = newTimetablePdf();
+      for (const [index,{value}] of selected.entries()) {
+        if (!dialog.open) return;
+        const classes = groups.get(value)||[];
+        const head = viewerSheetDetails(value,classes,activeTerm,label,mode);
+        drawTimetablePage(pdf,null,classes,mode,index===0,{...head,title:value});
+        info.textContent = (index+1) + ' of ' + selected.length + ' prepared';
+        if (index%3===0) await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      if (dialog.open) pdf.save(exportFileName(VIEWER_LABELS[mode]+' Timetables','pdf',context));
+    } catch (error) {
+      alert('Could not create the PDF. Please try again.');
+    } finally {
+      pdfExportBusy = false;
+      dialog.close();
+    }
+  };
+  document.body.append(dialog);
+  refresh();
+  dialog.showModal();
 }

@@ -69,6 +69,10 @@ window.openChangeFacultyDeptModal = function(identifier) {
   const fac = FACULTY.find(f => (f.email && f.email.toLowerCase() === identifier.toLowerCase()) || (f.name && f.name.toLowerCase() === identifier.toLowerCase()));
   if (!fac) return;
 
+  const term = getActiveAcademicContext().activeTerm;
+  const assigned = facultyLoadUnits(fac.name) + concurrentLoadUnits(fac.name,term.id);
+  setText('profileAssignedLoad',termLabelFor(term.id) + ' · ' + formatUnits(assigned) +
+    ' units assigned including overlapping semesters · ' + formatUnits(Math.max(0,facultyMaxUnits(fac)-assigned)) + ' remaining');
   document.getElementById('changeFacultyDeptTargetEmail').value = fac.email;
   const nameInput = document.getElementById('changeFacultyNameInput');
   if (nameInput) nameInput.value = fac.name;
@@ -109,7 +113,9 @@ window.openChangeFacultyDeptModal = function(identifier) {
 
 window.closeChangeFacultyDeptModal = () => closeModal('changeFacultyDeptModal');
 
+let facultyProfileBusy = false;
 window.submitChangeFacultyDept = async function() {
+  if (facultyProfileBusy) return;
   if (!canManageData()) {
     alert('Access Denied: Only the Academic Head/Admin or a Program Head/Assistant Principal can edit faculty profiles.');
     return;
@@ -144,23 +150,31 @@ window.submitChangeFacultyDept = async function() {
     settings.availableShifts = [...fac.availableShifts];
   }
   if (!confirmFacultyChanges(fac, settings)) return;
-  if (!(await saveFacultyProfile({...fac,...settings,name:newName,dept:newDept}))) return;
 
-  const oldName = fac.name;
-  Object.assign(fac, settings, { name: newName });
-  fac.dept = newDept;
-  syncRenamedUser(email, oldName, newName);
-  const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
-  if (user) user.employmentType = newStatus;
+  const saveBtn = document.querySelector('#changeFacultyDeptModal .dialog-foot .btn-primary');
+  facultyProfileBusy = true;
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    if (!(await saveFacultyProfile({...fac,...settings,name:newName,dept:newDept}))) return;
 
-  if (typeof saveStateToStorage === 'function') saveStateToStorage();
-  closeChangeFacultyDeptModal();
-  renderFacultyCards();
-  renderUserTable();
-  renderGrid();
-  if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
-  if (typeof renderScheduleReports === 'function') renderScheduleReports();
-  const deptModal = document.getElementById('deptModal');
-  if (deptModal && deptModal.style.display === 'flex') renderDeptList();
-  renderDeptFilterOptions();
+    const oldName = fac.name;
+    Object.assign(fac, settings, { name: newName });
+    fac.dept = newDept;
+    syncRenamedUser(email, oldName, newName);
+    const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
+    if (user) user.employmentType = newStatus;
+
+    closeChangeFacultyDeptModal();
+    renderFacultyCards();
+    renderUserTable();
+    renderGrid();
+    if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
+    if (typeof renderScheduleReports === 'function') renderScheduleReports();
+    const deptModal = document.getElementById('deptModal');
+    if (deptModal && deptModal.style.display === 'flex') renderDeptList();
+    renderDeptFilterOptions();
+  } finally {
+    facultyProfileBusy = false;
+    if (saveBtn) saveBtn.disabled = false;
+  }
 };

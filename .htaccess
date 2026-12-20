@@ -1,14 +1,26 @@
 RewriteEngine On
 
-# Cache static vendor bundles (html2canvas, jspdf, xlsx) in the browser
+# Cache static vendor bundles (jspdf, xlsx) and set baseline security headers
 <IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
   <FilesMatch "\.(min\.js|umd\.min\.js|full\.min\.js)$">
     Header set Cache-Control "public, max-age=2592000, immutable"
   </FilesMatch>
+  <If "%{REQUEST_URI} =~ m#\.(css|js)$# && %{QUERY_STRING} =~ /^v=\d+$/">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
 </IfModule>
 
-# The database schema, the server-side code pieces and the page pieces are read by the app, never served
-RewriteRule ^(sql|includes|views)/ - [F,L]
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css application/javascript text/javascript application/json image/svg+xml
+</IfModule>
+
+# Never serve server-side code, configs, backups, dotfiles, or repo docs over HTTP
+RewriteRule ^(sql|includes|views|config|tools|local)/ - [F,L]
+RewriteRule (^|/)\. - [F,L]
+RewriteRule \.md$ - [F,L]
 
 # Redirect HTTP to HTTPS (the hosting platform provides SSL)
 RewriteCond %{HTTP:X-Forwarded-Proto} =http

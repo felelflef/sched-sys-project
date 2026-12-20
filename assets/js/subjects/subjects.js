@@ -37,6 +37,9 @@ function renderSubjectTable() {
   const levelFilter = document.getElementById('subjectLevelFilter')?.value || 'all';
   const searchVal = (document.getElementById('subjectSearchInput')?.value || '').trim().toLowerCase();
 
+  const uncovered = document.getElementById('catalogUncovered')?.checked;
+  const counts = new Map(SUBJECTS.map(s=>[s,FACULTY.filter(f=>isFacultyQualified(f,s.code) &&
+    ['tertiary','shs'].some(level=>(levelFilter==='all'||levelFilter===level) && catalogFitsLevel(s,level) && facultyTeachesLevel(f,level))).length]));
   const filtered = SUBJECTS.filter(s => {
     let matchDept = true;
     if (filterVal !== 'all') {
@@ -48,7 +51,7 @@ function renderSubjectTable() {
       matchSearch = s.code.toLowerCase().includes(searchVal) || s.title.toLowerCase().includes(searchVal);
     }
 
-    return matchDept && matchSearch && (levelFilter === 'all' || catalogFitsLevel(s, levelFilter));
+    return (!uncovered || !counts.get(s)) && matchDept && matchSearch && (levelFilter === 'all' || catalogFitsLevel(s, levelFilter));
   });
 
   setText('statTotalSubjects', SUBJECTS.length);
@@ -88,7 +91,7 @@ function renderSubjectTable() {
       </td>
       <td><span class="badge" style="${catalogLevel(subj) === 'shs' ? 'background:#F3E8FF; color:#6B21A8;' : catalogLevel(subj) === 'both' ? 'background:#FEF3C7; color:#92400E;' : 'background:#DBEAFE; color:#1E40AF;'} font-size:0.857rem;">${CATALOG_LEVEL_NAMES[catalogLevel(subj)]}</span></td>
       <td><span class="badge" style="background:#F8FAFC; border:1px solid var(--border-subtle); color:var(--text-primary);">${escapeHtml(subj.dept)}</span></td>
-      <td>${subjectCertificatesHtml(subj.code, subj.dept, holderCounts)}</td>
+      <td><strong>${counts.get(subj)} qualified</strong><br>${subjectCertificatesHtml(subj.code, subj.dept, holderCounts)}</td>
       <td style="text-align:center; font-weight:600;">${subj.units || 3}</td>
       <td style="text-align:right;">${actionButtons}</td>
     </tr>`;
@@ -272,16 +275,9 @@ window.submitSubjectForm = async function() {
     return;
   }
   const updated = { ...subj, code, title, units, dept, level };
-  if (!IS_STANDALONE) {
-    await flushScheduleSave();
-    const res = await saveCatalogSubject(updated, origCode);
-    if (!res) return;
-    if (!res.ok) {
-      const body = await res.json().catch(() => null);
-      if (body && (body.message || body.error)) alert(body.message || body.error);
-      return;
-    }
-  }
+  await flushScheduleSave();
+  const res = await saveCatalogSubject(updated, origCode);
+  if (!await resourceSaveSucceeded(res)) return;
   if (subj) {
     Object.assign(subj, updated);
     if (origCode !== code) {
@@ -300,13 +296,12 @@ window.submitSubjectForm = async function() {
           delete plan[key];
         });
       });
-      if (!IS_STANDALONE && typeof loadServerState === 'function') await loadServerState();
+      if (typeof loadServerState === 'function') await loadServerState();
     }
   } else {
     SUBJECTS.push(updated);
   }
 
-  saveStateToStorage();
   closeSubjectModal();
   renderSubjectTable();
   renderSubjectDatalist();
@@ -349,12 +344,11 @@ window.promptDeleteSubject = async function(code) {
   try {
     const res = await deleteCatalogSubject(subj.code);
     if (!res || !res.ok) {
-      if (!IS_STANDALONE) await loadServerState();
+      await loadServerState();
       return;
     }
     SUBJECTS = SUBJECTS.filter(s => s.code.toLowerCase() !== subj.code.toLowerCase());
     for (const cert of linked) cert.subjects = cert.subjects.filter(code => code !== upper);
-    saveStateToStorage();
     renderSubjectTable();
     renderSubjectDatalist();
     alert(`Subject ${subj.code} deleted.`);
