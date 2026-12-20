@@ -116,7 +116,7 @@ async function previewImportFile(prefix, input, preview) {
     if (label) label.setAttribute('role','status');
     input.disabled = true;
     await new Promise(resolve=>setTimeout(resolve,0));
-    await preview(file);
+    if (await preview(file) === false) return;
     setImportStep(prefix, 'Check');
   } catch (error) {
     showImportError(prefix, error.message || String(error));

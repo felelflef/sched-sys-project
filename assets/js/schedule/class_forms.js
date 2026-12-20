@@ -341,9 +341,13 @@ function submitEditClassSchedule() {
   }
   if (matchedSubj) {
     item.type = matchedSubj.type;
-    const weeklyMin = subjectPartMinutes(matchedSubj).lec + subjectPartMinutes(matchedSubj).lab;
     const classMin = timeToMinutes(endTime) - timeToMinutes(startTime);
-    item.units = weeklyMin > 0 ? Math.round((matchedSubj.units * classMin / weeklyMin) * 100) / 100 : matchedSubj.units;
+    if (editedSection) {
+      item.units = componentLoadUnits(matchedSubj, editTermId, classPart(item, matchedSubj, editedSection.program), classMin);
+    } else {
+      const weeklyMin = subjectPartMinutes(matchedSubj).lec + subjectPartMinutes(matchedSubj).lab;
+      item.units = weeklyMin > 0 ? Math.round((matchedSubj.units * classMin / weeklyMin) * 100) / 100 : matchedSubj.units;
+    }
   }
 
   closeClassDetailModal();
@@ -390,12 +394,281 @@ function subjectsMatchingTitle(text) {
   return [...found.values()].slice(0, 5);
 }
 
-function handleSlotSubjectInput() {
+const slotModalState = {
+  part: '',
+  pairToggled: false,
+  durationMin: 90,
+  roomTouched: false,
+  teacherTouched: false
+};
+
+function clearSlotModalError() {
+  const errDiv = document.getElementById('slotModalError');
+  if (errDiv) errDiv.style.display = 'none';
+}
+
+function activeSlotSection() {
+  const raw = (document.getElementById('slotSectionInput')?.value || '').trim().toUpperCase();
+  if (!raw) return null;
+  const { activeTerm } = getActiveAcademicContext();
+  return ACADEMIC_SECTIONS.find(s => s.termId === activeTerm.id && s.code.toUpperCase() === raw) || null;
+}
+
+function slotTargetSubject(sec) {
+  if (!sec) return null;
+  const code = (document.getElementById('slotSubjectInput')?.value || '').trim().toUpperCase();
+  if (!code) return null;
+  return curriculumSubjectFor(sec, code, getActiveAcademicContext().activeTerm.id);
+}
+
+function slotEffectivePart(sec, subj) {
+  if (!subj) return '';
+  const parts = subjectParts(subj);
+  if (!parts.length) return 'lec';
+  if (parts.length === 1) return parts[0].part;
+  if (slotModalState.part && parts.some(p => p.part === slotModalState.part)) return slotModalState.part;
+  if (sec) {
+    const missing = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === subj.code.toUpperCase() && p.scheduledMinutes < p.requiredMinutes);
+    if (missing) return missing.part;
+  }
+  const roomCode = document.getElementById('slotRoomSelect')?.value || '';
+  if (roomCode && sec) return classPart({ room: roomCode }, subj, sec.program);
+  return parts[0].part;
+}
+
+function populateSlotSubjectDatalist(sec) {
+  const datalist = document.getElementById('subjectDatalist');
+  if (!datalist) return;
+  const { activeTerm } = getActiveAcademicContext();
+  const termSubjects = CURRICULUM_SUBJECTS.filter(s => s.termId === activeTerm.id && s.isIncluded !== false);
+  const ordered = sec
+    ? [
+      ...termSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year)),
+      ...termSubjects.filter(s => !(s.program === sec.program && Number(s.year) === Number(sec.year)))
+    ]
+    : termSubjects;
+  const seen = new Set();
+  const unique = ordered.filter(s => {
+    const key = (s.code || '').toUpperCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  datalist.innerHTML = unique.map(s => `
+    <option value="${escapeHtml(s.code)}">${escapeHtml(s.name)} (${s.units}u · ${s.type})</option>
+  `).join('');
+}
+
+function renderSlotUnscheduledPicks(sec) {
+  const wrap = document.getElementById('slotUnscheduledPicks');
+  if (!wrap) return;
+  if (!sec) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+  const missing = sectionSubjectProgress(sec).filter(p => p.scheduledMinutes < p.requiredMinutes);
+  if (!missing.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+  const typedCode = (document.getElementById('slotSubjectInput')?.value || '').trim().toUpperCase();
+  const currentSubj = slotTargetSubject(sec);
+  const activePart = currentSubj ? slotEffectivePart(sec, currentSubj) : '';
+  wrap.hidden = false;
+  wrap.innerHTML = `<span class="slot-picks-label">Still needed for ${escapeHtml(sec.code)}:</span>`
+    + missing.map(p => {
+      const leftHours = formatUnits((p.requiredMinutes - p.scheduledMinutes) / 60);
+      const isSelected = p.subject.code.toUpperCase() === typedCode && (!activePart || p.part === activePart);
+      return `<button type="button" class="slot-pick-chip${isSelected ? ' is-selected' : ''}" data-code="${escapeHtml(p.subject.code)}" data-part="${escapeHtml(p.part)}" onclick="pickSlotUnscheduled(this.dataset.code, this.dataset.part)" title="${escapeHtml(p.subject.name)} — ${leftHours}h remaining">${escapeHtml(p.label)} <span class="slot-pick-hrs">${leftHours}h</span></button>`;
+    }).join('');
+}
+
+function updateSlotPairRow(sec, subj, part) {
+  const row = document.getElementById('slotPairRow');
+  const check = document.getElementById('slotPairCheck');
+  const label = document.getElementById('slotPairText');
+  if (!row || !check || !label) return false;
+  const { activeTerm } = getActiveAcademicContext();
+  const day = document.getElementById('slotDaySelect')?.value || 'Mon';
+  const startTime = document.getElementById('slotStartSelect')?.value || '07:00';
+  const endTime = document.getElementById('slotEndSelect')?.value || '08:30';
+  const pairDay = collegePairDay(day);
+  if (termSchoolLevel(activeTerm.id) === 'shs' || !pairDay) {
+    row.hidden = true;
+    check.checked = false;
+    return false;
+  }
+  const duration = Math.max(30, timeToMinutes(endTime) - timeToMinutes(startTime));
+  if (sec && subj) {
+    const progress = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === subj.code.toUpperCase() && p.part === part);
+    const remaining = progress ? Math.max(0, progress.requiredMinutes - progress.scheduledMinutes) : 0;
+    const partReq = subjectPartMinutes(subj)[part] || 0;
+    if (partReq < 120 || remaining < duration * 2) {
+      row.hidden = true;
+      check.checked = false;
+      return false;
+    }
+    row.hidden = false;
+    label.textContent = `Also place paired day (${day} & ${pairDay}, ${formatTime12(startTime)} – ${formatTime12(endTime)})`;
+    if (!slotModalState.pairToggled) check.checked = true;
+    return check.checked;
+  }
+  row.hidden = false;
+  label.textContent = `Also place paired day (${day} & ${pairDay})`;
+  if (!slotModalState.pairToggled) check.checked = false;
+  return check.checked;
+}
+
+function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false, preferredRoom = '', preferredTeacher = '', skipRoom = false } = {}) {
+  const roomSel = document.getElementById('slotRoomSelect');
+  const facSel = document.getElementById('slotFacultySelect');
+  const day = document.getElementById('slotDaySelect')?.value || 'Mon';
+  const startTime = document.getElementById('slotStartSelect')?.value || '07:00';
+  const endTime = document.getElementById('slotEndSelect')?.value || '08:30';
+  const startMin = timeToMinutes(startTime);
+  const endMin = Math.max(startMin + 30, timeToMinutes(endTime));
+  const duration = endMin - startMin;
+
+  const { activeTerm } = getActiveAcademicContext();
+  const sec = activeSlotSection();
+  const subj = slotTargetSubject(sec);
+  const part = slotEffectivePart(sec, subj);
+  const paired = updateSlotPairRow(sec, subj, part);
+  const pairDay = collegePairDay(day);
+  const targetDays = paired && pairDay ? [day, pairDay] : [day];
+
+  const termClasses = activeTermClasses();
+  const overlapping = concurrentClasses(activeTerm.id);
+  const allBusy = termClasses.concat(overlapping);
+  const isBusy = (field, d, value) => allBusy.some(c =>
+    c.day === d && c[field] === value && startMin < timeToMinutes(c.endTime) && endMin > timeToMinutes(c.startTime)
+  );
+
+  if (roomSel && !skipRoom) {
+    const prevRoom = roomSel.value;
+    const readyRooms = [];
+    const otherRooms = [];
+    ROOMS.forEach(r => {
+      const busyDay = targetDays.find(d => isBusy('room', d, r.code));
+      const tooSmall = sec && r.cap < sec.studentCount;
+      const fitIssue = sec && subj ? roomFitProblem(r, subj, sec) : null;
+      const partMismatch = sec && subj && part
+        ? (part === 'lab' ? !isLabRoomFor(r, sec.program, subj) : (r.type !== 'Lecture' || /kitchen|tourism/i.test(r.code)))
+        : false;
+      const reason = busyDay ? `Busy ${busyDay}`
+        : tooSmall ? `Too small (${r.cap}/${sec.studentCount})`
+        : partMismatch ? (part === 'lab' ? 'Needs lab' : 'Lecture room needed')
+        : fitIssue ? 'Wrong room type'
+        : '';
+      const entry = { r, reason };
+      if (!reason) readyRooms.push(entry);
+      else otherRooms.push(entry);
+    });
+    readyRooms.sort((a, b) => {
+      const aHome = sec && sec.homeRoom === a.r.code ? 1 : 0;
+      const bHome = sec && sec.homeRoom === b.r.code ? 1 : 0;
+      return (bHome - aHome) || (a.r.cap - b.r.cap) || a.r.code.localeCompare(b.r.code);
+    });
+    const roomOpt = ({ r, reason }) => `<option value="${escapeHtml(r.code)}">${escapeHtml(r.code)} (${escapeHtml(r.type)}, ${r.cap} seats)${reason ? ` — ${escapeHtml(reason)}` : ''}</option>`;
+    const groups = [];
+    if (readyRooms.length) groups.push(`<optgroup label="Available &amp; compatible (${readyRooms.length})">${readyRooms.map(roomOpt).join('')}</optgroup>`);
+    if (otherRooms.length) groups.push(`<optgroup label="Other rooms (${otherRooms.length})">${otherRooms.map(roomOpt).join('')}</optgroup>`);
+    roomSel.innerHTML = groups.join('');
+
+    const hasRoom = code => code && ROOMS.some(r => r.code === code);
+    if (hasRoom(preferredRoom)) {
+      roomSel.value = preferredRoom;
+    } else if (autoSelectRoom || (!slotModalState.roomTouched && !readyRooms.some(e => e.r.code === prevRoom))) {
+      roomSel.value = readyRooms[0]?.r.code || (hasRoom(prevRoom) ? prevRoom : ROOMS[0]?.code || '');
+    } else if (hasRoom(prevRoom)) {
+      roomSel.value = prevRoom;
+    } else {
+      roomSel.value = readyRooms[0]?.r.code || ROOMS[0]?.code || '';
+    }
+  }
+
+  if (facSel) {
+    const prevTeacher = facSel.value;
+    const level = termSchoolLevel(activeTerm.id);
+    const effectiveRoom = roomSel?.value || '';
+    const effectivePart = (sec && subj && effectiveRoom && !slotModalState.part)
+      ? classPart({ room: effectiveRoom }, subj, sec.program)
+      : part;
+    const addedUnits = (subj && effectivePart)
+      ? componentLoadUnits(subj, activeTerm.id, effectivePart, duration) * targetDays.length
+      : 0;
+    const chosenName = (sec && subj) ? (sectionChosenTeacher(sec, subj.code)?.name || '') : '';
+    const prepMap = new Map();
+    allBusy.forEach(c => {
+      if (!c.instructor || !c.subjectCode) return;
+      if (!prepMap.has(c.instructor)) prepMap.set(c.instructor, new Set());
+      prepMap.get(c.instructor).add(c.subjectCode.trim().toUpperCase());
+    });
+
+    const readyFac = [];
+    const otherFac = [];
+    FACULTY.forEach(f => {
+      const load = facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id);
+      const maxLoad = facultyMaxUnits(f);
+      const levelBad = !facultyTeachesLevel(f, level);
+      const qualBad = subj && !isFacultyQualified(f, subj.code);
+      const busyDay = targetDays.find(d => isBusy('instructor', d, f.name));
+      const availBad = targetDays.some(d => facultyAvailabilityProblem(f.name, d, startTime, endTime));
+      const preps = prepMap.get(f.name) || new Set();
+      const prepBad = subj && f.status === 'Full-time' && !preps.has(subj.code.trim().toUpperCase()) && preps.size >= 4;
+      const loadBad = addedUnits > 0 && load + addedUnits > maxLoad + 0.001;
+      const reason = levelBad ? 'Wrong level'
+        : qualBad ? 'Not qualified'
+        : busyDay ? `Busy ${busyDay}`
+        : availBad ? 'Unavailable'
+        : prepBad ? '4 preps max'
+        : loadBad ? 'Max load'
+        : '';
+      const entry = { f, load, maxLoad, reason, isChosen: f.name === chosenName };
+      if (!reason) readyFac.push(entry);
+      else otherFac.push(entry);
+    });
+    readyFac.sort((a, b) =>
+      (b.isChosen - a.isChosen)
+      || ((b.f.status === 'Full-time') - (a.f.status === 'Full-time'))
+      || (a.load - b.load)
+      || a.f.name.localeCompare(b.f.name)
+    );
+    const facOpt = ({ f, load, maxLoad, reason, isChosen }) => {
+      const tag = f.status === 'Full-time' ? 'PTFL' : 'PT';
+      const star = isChosen ? ' ★' : '';
+      const suffix = reason ? ` — ${reason}` : ` (${tag})${star}`;
+      return `<option value="${escapeHtml(f.name)}">${escapeHtml(f.name)} · ${formatUnits(load)}/${maxLoad}u${escapeHtml(suffix)}</option>`;
+    };
+    const groups = [];
+    if (readyFac.length) groups.push(`<optgroup label="Available &amp; qualified (${readyFac.length})">${readyFac.map(facOpt).join('')}</optgroup>`);
+    if (otherFac.length) groups.push(`<optgroup label="Other teachers (${otherFac.length})">${otherFac.map(facOpt).join('')}</optgroup>`);
+    facSel.innerHTML = groups.join('');
+
+    const hasTeacher = name => name && FACULTY.some(f => f.name === name);
+    if (hasTeacher(preferredTeacher)) {
+      facSel.value = preferredTeacher;
+    } else if (autoSelectTeacher || (!slotModalState.teacherTouched && !readyFac.some(e => e.f.name === prevTeacher))) {
+      facSel.value = readyFac[0]?.f.name || (hasTeacher(prevTeacher) ? prevTeacher : FACULTY[0]?.name || '');
+    } else if (hasTeacher(prevTeacher)) {
+      facSel.value = prevTeacher;
+    } else {
+      facSel.value = readyFac[0]?.f.name || FACULTY[0]?.name || '';
+    }
+  }
+}
+
+function handleSlotSubjectInput(opts = {}) {
   const input = document.getElementById('slotSubjectInput');
   const hint = document.getElementById('slotSubjectHint');
   if (!input || !hint) return;
+  clearSlotModalError();
+  if (!opts.preservePart) slotModalState.part = '';
   const typed = input.value.trim();
   const section = document.getElementById('slotSectionInput')?.value || '';
+  const sec = activeSlotSection();
   const match = subjectTitleForCode(typed, section);
   if (!typed) {
     hint.textContent = 'Type a course code, or part of a subject title to find its code.';
@@ -407,71 +680,167 @@ function handleSlotSubjectInput() {
       ? `Matching subjects: ${byTitle.map(s => `<button type="button" class="subject-pick" data-code="${escapeHtml(s.code)}" onclick="pickSlotSubject(this.dataset.code)">${escapeHtml(s.code)} — ${escapeHtml(s.title)}</button>`).join(' ')}`
       : 'No subject with that code or title in this term\'s curriculum or the Subject Catalog.';
   }
+  renderSlotUnscheduledPicks(sec);
+  refreshSlotPickers({
+    autoSelectRoom: !!opts.autoSelect || !slotModalState.roomTouched,
+    autoSelectTeacher: !!opts.autoSelect || !slotModalState.teacherTouched
+  });
   if (typeof renderSlotRecommendations === 'function') renderSlotRecommendations();
+}
+
+function handleSlotSectionInput() {
+  clearSlotModalError();
+  const sec = activeSlotSection();
+  const progSel = document.getElementById('slotProgramSelect');
+  if (progSel && sec) progSel.value = sec.program;
+  populateSlotSubjectDatalist(sec);
+  handleSlotSubjectInput();
+}
+
+function handleSlotStartChange() {
+  clearSlotModalError();
+  const startSel = document.getElementById('slotStartSelect');
+  const endSel = document.getElementById('slotEndSelect');
+  if (startSel && endSel) {
+    const startMin = timeToMinutes(startSel.value);
+    const dur = Math.max(30, slotModalState.durationMin || 90);
+    const nextEnd = Math.min(CLASS_DAY_END, startMin + dur);
+    endSel.value = minutesToTime(nextEnd > startMin ? nextEnd : Math.min(CLASS_DAY_END, startMin + 30));
+  }
+  handleSlotTimingChange();
+}
+
+function handleSlotTimingChange() {
+  clearSlotModalError();
+  const startMin = timeToMinutes(document.getElementById('slotStartSelect')?.value || '07:00');
+  const endMin = timeToMinutes(document.getElementById('slotEndSelect')?.value || '08:30');
+  if (endMin > startMin) slotModalState.durationMin = endMin - startMin;
+  refreshSlotPickers({
+    autoSelectRoom: !slotModalState.roomTouched,
+    autoSelectTeacher: !slotModalState.teacherTouched
+  });
+}
+
+function handleSlotPairToggle() {
+  clearSlotModalError();
+  slotModalState.pairToggled = true;
+  refreshSlotPickers({
+    autoSelectRoom: !slotModalState.roomTouched,
+    autoSelectTeacher: !slotModalState.teacherTouched
+  });
+}
+
+function handleSlotRoomChange() {
+  clearSlotModalError();
+  slotModalState.roomTouched = true;
+  const sec = activeSlotSection();
+  const subj = slotTargetSubject(sec);
+  const roomCode = document.getElementById('slotRoomSelect')?.value || '';
+  if (sec && subj && subjectParts(subj).length > 1 && roomCode) {
+    slotModalState.part = classPart({ room: roomCode }, subj, sec.program);
+    renderSlotUnscheduledPicks(sec);
+  }
+  refreshSlotPickers({ skipRoom: true, autoSelectTeacher: !slotModalState.teacherTouched });
+}
+
+function handleSlotTeacherChange() {
+  clearSlotModalError();
+  slotModalState.teacherTouched = true;
 }
 
 function pickSlotSubject(code) {
   const input = document.getElementById('slotSubjectInput');
   if (!input) return;
   input.value = code;
-  handleSlotSubjectInput();
+  handleSlotSubjectInput({ autoSelect: true });
 }
 
-function openManualSlotModal(day, timeStr) {
+function pickSlotUnscheduled(code, part) {
+  const input = document.getElementById('slotSubjectInput');
+  const startSel = document.getElementById('slotStartSelect');
+  const endSel = document.getElementById('slotEndSelect');
+  if (!input) return;
+  slotModalState.part = part || '';
+  slotModalState.pairToggled = false;
+  slotModalState.roomTouched = false;
+  slotModalState.teacherTouched = false;
+  input.value = code;
+
+  const sec = activeSlotSection();
+  const { activeTerm } = getActiveAcademicContext();
+  if (sec && startSel && endSel) {
+    const prog = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === code.toUpperCase() && (!part || p.part === part));
+    if (prog && prog.scheduledMinutes < prog.requiredMinutes) {
+      const remaining = prog.requiredMinutes - prog.scheduledMinutes;
+      const meetings = termSchoolLevel(activeTerm.id) === 'shs' ? splitIntoMeetings(remaining) : splitIntoPairMeetings(remaining);
+      const dur = Math.max(30, meetings[0] || remaining);
+      let startMin = timeToMinutes(startSel.value);
+      if (startMin + dur > CLASS_DAY_END) {
+        startMin = Math.max(CLASS_DAY_START, CLASS_DAY_END - dur);
+        startSel.value = minutesToTime(startMin);
+      }
+      endSel.value = minutesToTime(Math.min(CLASS_DAY_END, startMin + dur));
+      slotModalState.durationMin = dur;
+    }
+  }
+  handleSlotSubjectInput({ autoSelect: true, preservePart: true });
+}
+
+function openManualSlotModal(day, timeStr, preset = null) {
   const modal = document.getElementById('slotModal');
   if (!modal) return;
 
-  const roomSel = document.getElementById('slotRoomSelect');
-  const facSel = document.getElementById('slotFacultySelect');
   const subInput = document.getElementById('slotSubjectInput');
-  const datalist = document.getElementById('subjectDatalist');
   const progSel = document.getElementById('slotProgramSelect');
   const secInput = document.getElementById('slotSectionInput');
-  const errDiv = document.getElementById('slotModalError');
 
-  if (errDiv) errDiv.style.display = 'none';
+  clearSlotModalError();
+  slotModalState.part = preset?.part || '';
+  slotModalState.pairToggled = typeof preset?.paired === 'boolean';
+  slotModalState.roomTouched = false;
+  slotModalState.teacherTouched = false;
 
-  let targetSection = gridMode === 'section' ? (currentSelectedSection || '') : '';
+  const targetSection = preset?.section || (gridMode === 'section' ? (currentSelectedSection || '') : '');
   if (secInput) secInput.value = targetSection;
 
-  const secObj = ACADEMIC_SECTIONS.find(s => s.code === targetSection);
+  const { activeTerm } = getActiveAcademicContext();
+  const secObj = ACADEMIC_SECTIONS.find(s => s.termId === activeTerm.id && s.code === targetSection)
+    || ACADEMIC_SECTIONS.find(s => s.code === targetSection);
   if (progSel && secObj) progSel.value = secObj.program;
 
-  const startMin = timeToMinutes(timeStr);
-  const endTimeStr = minutesToTime(Math.min(CLASS_DAY_END, startMin + 90));
+  const dur = Math.max(30, preset?.durationMin || 90);
+  let startMin = timeToMinutes(timeStr);
+  if (startMin + dur > CLASS_DAY_END) startMin = Math.max(CLASS_DAY_START, CLASS_DAY_END - dur);
+  const startTimeStr = minutesToTime(startMin);
+  const endTimeStr = minutesToTime(Math.min(CLASS_DAY_END, startMin + dur));
+  slotModalState.durationMin = timeToMinutes(endTimeStr) - startMin;
 
   const timeOptions = classTimeSlotOptions().map(t => `<option value="${t.value}">${t.label}</option>`);
   document.getElementById('slotDaySelect').innerHTML = DAYS.map(d => `<option value="${d}">${d}</option>`).join('');
   document.getElementById('slotDaySelect').value = day;
   document.getElementById('slotStartSelect').innerHTML = timeOptions.join('');
-  document.getElementById('slotStartSelect').value = timeStr;
+  document.getElementById('slotStartSelect').value = startTimeStr;
   document.getElementById('slotEndSelect').innerHTML = timeOptions.join('');
   document.getElementById('slotEndSelect').value = endTimeStr;
 
-  const isRoomFree = room => !activeTermClasses().some(c => c.room === room.code && c.day === day
-    && startMin < timeToMinutes(c.endTime) && timeToMinutes(endTimeStr) > timeToMinutes(c.startTime));
-  roomSel.innerHTML = ROOMS.map(r => `<option value="${escapeHtml(r.code)}">${escapeHtml(r.code)} (${escapeHtml(r.type)}, ${r.cap} seats)</option>`).join('');
-  const firstFree = ROOMS.find(isRoomFree);
-  if (gridMode === 'room' && gridSelection.room) roomSel.value = gridSelection.room;
-  else if (firstFree) roomSel.value = firstFree.code;
+  const pairCheck = document.getElementById('slotPairCheck');
+  if (pairCheck && typeof preset?.paired === 'boolean') pairCheck.checked = preset.paired;
 
-  if (facSel) {
-    facSel.innerHTML = FACULTY.map(f => `
-      <option value="${escapeHtml(f.name)}">
-        ${escapeHtml(f.name)} (${escapeHtml(f.dept || 'Academic Faculty')})
-      </option>
-    `).join('');
-  }
+  populateSlotSubjectDatalist(secObj || null);
+  if (subInput) subInput.value = preset?.subjectCode || '';
 
-  if (datalist) {
-    datalist.innerHTML = CURRICULUM_SUBJECTS.map(s => `
-      <option value="${escapeHtml(s.code)}">${escapeHtml(s.name)} (${s.units}u · ${s.type})</option>
-    `).join('');
-  }
+  const preferredRoom = preset?.room || (gridMode === 'room' ? gridSelection.room : '');
+  const preferredTeacher = preset?.instructor || (gridMode === 'teacher' ? gridSelection.teacher : '');
+  if (preferredRoom) slotModalState.roomTouched = gridMode === 'room' && !preset?.room;
+  if (preferredTeacher) slotModalState.teacherTouched = gridMode === 'teacher' && !preset?.instructor;
 
-  if (gridMode === 'teacher' && facSel && gridSelection.teacher) facSel.value = gridSelection.teacher;
-  if (subInput) subInput.value = '';
-  handleSlotSubjectInput();
+  handleSlotSubjectInput({ preservePart: !!preset?.part });
+  refreshSlotPickers({
+    autoSelectRoom: !preferredRoom,
+    autoSelectTeacher: !preferredTeacher,
+    preferredRoom,
+    preferredTeacher
+  });
 
   modal.style.display = 'flex';
 }
@@ -528,52 +897,76 @@ function submitSlotAssignment() {
     return;
   }
 
-  const availabilityProblem = facultyAvailabilityProblem(instructor, day, startTime, endTime);
-  if (availabilityProblem) {
-    showError(availabilityProblem);
-    return;
-  }
+  const pairRow = document.getElementById('slotPairRow');
+  const pairChecked = pairRow && !pairRow.hidden && document.getElementById('slotPairCheck')?.checked;
+  const pairDay = pairChecked ? collegePairDay(day) : '';
+  const targetDays = pairDay ? [day, pairDay] : [day];
 
-  const addPlacementProblem = placementProblem({ termId: activeTermId, section, subjectCode, room, instructor, day, startTime, endTime });
-  if (addPlacementProblem) {
-    showError(addPlacementProblem);
-    return;
-  }
-
-  const slotSection = matchedSection || ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === section.toUpperCase() && s.termId === activeTermId);
-  const matchingSubj = curriculumSubjectFor(slotSection, subjectCode, activeTermId);
-  const subjectTitle = matchingSubj.name;
-  const units = matchingSubj.units;
-  const type = matchingSubj.type;
-
-  const newId = `SCH-MANUAL-${Date.now()}`;
-  const newClass = {
-    id: newId,
-    termId: activeTermId,
-    section,
-    program: slotSection.program,
-    year: String(slotSection.year),
-    subjectCode,
-    subjectTitle,
-    type,
-    units,
-    room,
-    instructor,
-    day,
-    startTime,
-    endTime
+  const added = [];
+  const rollback = () => {
+    if (!added.length) return;
+    const ids = new Set(added.map(c => c.id));
+    MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => !ids.has(c.id));
   };
+  const stamp = Date.now();
+  const classMin = timeToMinutes(endTime) - timeToMinutes(startTime);
 
-  const conflict = checkGlobalClassConflict(newClass);
-  if (conflict) {
-    showError(conflict);
-    return;
+  for (let i = 0; i < targetDays.length; i++) {
+    const targetDay = targetDays[i];
+    const prefix = targetDays.length > 1 ? `${targetDay}: ` : '';
+
+    const availabilityProblem = facultyAvailabilityProblem(instructor, targetDay, startTime, endTime);
+    if (availabilityProblem) {
+      rollback();
+      showError(availabilityProblem.includes(targetDay) ? availabilityProblem : `${prefix}${availabilityProblem}`);
+      return;
+    }
+
+    const addPlacementProblem = placementProblem({ termId: activeTermId, section, subjectCode, room, instructor, day: targetDay, startTime, endTime });
+    if (addPlacementProblem) {
+      rollback();
+      showError(addPlacementProblem.includes(targetDay) ? addPlacementProblem : `${prefix}${addPlacementProblem}`);
+      return;
+    }
+
+    const slotSection = matchedSection || ACADEMIC_SECTIONS.find(s => s.code.toUpperCase() === section.toUpperCase() && s.termId === activeTermId);
+    const matchingSubj = curriculumSubjectFor(slotSection, subjectCode, activeTermId);
+    const part = classPart({ room }, matchingSubj, slotSection.program);
+    const units = componentLoadUnits(matchingSubj, activeTermId, part, classMin);
+
+    const newClass = {
+      id: targetDays.length > 1 ? `SCH-MANUAL-${stamp}-${i}` : `SCH-MANUAL-${stamp}`,
+      termId: activeTermId,
+      section,
+      program: slotSection.program,
+      year: String(slotSection.year),
+      subjectCode,
+      subjectTitle: matchingSubj.name,
+      type: matchingSubj.type,
+      units,
+      room,
+      instructor,
+      day: targetDay,
+      startTime,
+      endTime
+    };
+
+    const conflict = checkGlobalClassConflict(newClass);
+    if (conflict) {
+      rollback();
+      showError(conflict.includes(targetDay) ? conflict : `${prefix}${conflict}`);
+      return;
+    }
+
+    MASTER_SCHEDULE_DATA.push(newClass);
+    added.push(newClass);
   }
 
-  MASTER_SCHEDULE_DATA.push(newClass);
   queueScheduleSave();
   closeSlotModal();
   renderGrid();
   updateScheduleStats();
-
+  if (added.length === 2) {
+    alert(`Scheduled ${subjectCode} for ${section} on ${targetDays[0]} & ${targetDays[1]} (${formatTime12(startTime)} – ${formatTime12(endTime)}).`, 'success');
+  }
 }

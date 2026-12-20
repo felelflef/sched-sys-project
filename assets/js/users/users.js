@@ -58,9 +58,10 @@ function renderUserTable() {
       if (isSelf) {
         actionCellHtml = '<span style="font-size:0.857rem; color:var(--text-secondary);">(Current User)</span>';
       } else if (isAdmin) {
+        const canChangeRole = u.role !== 'admin' && u.email.toLowerCase() !== 'admin@sti.edu';
         actionCellHtml = `
           <div style="display:inline-flex; gap:4px; flex-wrap:wrap; align-items:center;">
-            <button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit</button>
+            ${canChangeRole ? `<button class="btn btn-outline btn-sm" onclick="window.openEditUserModal(${jsArg(u.email)})">Edit Role</button>` : ''}
             <button class="btn btn-outline btn-sm" onclick="window.openResetPasswordModal(${jsArg(u.email)})">Reset Password</button>
             <button class="btn btn-danger btn-sm" onclick="window.promptDeleteUser(${jsArg(u.email)})">Delete</button>
           </div>
@@ -378,26 +379,22 @@ function explainEditRole() {
 
 window.openEditUserModal = function(email) {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
-    alert('Access Denied: Only system administrators are authorized to edit accounts.');
+    alert('Access Denied: Only system administrators are authorized to edit roles.');
     return;
   }
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
+  const canChangeRole = user.role !== 'admin' && user.email.toLowerCase() !== 'admin@sti.edu';
+  if (!canChangeRole) return;
 
   const targetEmailInput = document.getElementById('editUserTargetEmail');
   if (targetEmailInput) targetEmailInput.value = user.email;
 
   const usernameDisplay = document.getElementById('editUsernameDisplay');
-  if (usernameDisplay) usernameDisplay.textContent = `${user.email.split('@')[0]} · Role: ${user.roleLabel}`;
+  if (usernameDisplay) usernameDisplay.textContent = `${user.name} (${user.email.split('@')[0]})`;
 
-  const nameInput = document.getElementById('editUserNameInput');
-  if (nameInput) nameInput.value = user.name;
-
-  const roleGroup = document.getElementById('editUserRoleGroup');
   const roleSelect = document.getElementById('editUserRoleSelect');
-  const canChangeRole = user.role !== 'admin' && user.email.toLowerCase() !== 'admin@sti.edu';
-  if (roleGroup) roleGroup.style.display = canChangeRole ? '' : 'none';
-  if (roleSelect && canChangeRole) roleSelect.value = user.role === 'program-head' ? 'program-head' : 'faculty';
+  if (roleSelect) roleSelect.value = user.role === 'program-head' ? 'program-head' : 'faculty';
 
   explainEditRole();
   const modal = document.getElementById('editUserModal');
@@ -451,49 +448,43 @@ function syncRenamedUser(email, oldName, newName) {
 
 window.submitEditUser = async function() {
   if (!CURRENT_USER || CURRENT_USER.role !== 'admin') {
-    alert('Access Denied: Only system administrators are authorized to edit accounts.');
+    alert('Access Denied: Only system administrators are authorized to edit roles.');
     return;
   }
   const email = document.getElementById('editUserTargetEmail')?.value;
-  const newName = document.getElementById('editUserNameInput')?.value.trim().replace(/\s+/g, ' ');
-
-  if (!email || !newName) {
-    alert('Please enter a valid user name.');
-    return;
-  }
-  const editNameProblem = INPUT_RULES.fullName(newName);
-  if (editNameProblem) {
-    alert(editNameProblem);
-    return;
-  }
+  if (!email) return;
 
   const user = USERS.find(u => u.email.toLowerCase() === email.toLowerCase());
   if (!user) return;
 
   const roleSelect = document.getElementById('editUserRoleSelect');
   const canChangeRole = user.role !== 'admin' && user.email.toLowerCase() !== 'admin@sti.edu';
-  const newRole = canChangeRole && roleSelect ? roleSelect.value : user.role;
-  const extra = canChangeRole && newRole !== user.role ? { role: newRole } : {};
-
-  const res = await saveUserName(email, newName, extra);
-  if (!res || !res.ok) {
-    const body = res ? await res.json().catch(() => null) : null;
-    alert((body && (body.message || body.error)) || 'Could not update the user account. Please try again.');
+  if (!canChangeRole || !roleSelect) {
+    closeEditUserModal();
+    return;
+  }
+  const newRole = roleSelect.value;
+  if (newRole === user.role) {
+    closeEditUserModal();
     return;
   }
 
-  syncRenamedUser(email, user.name, newName);
-  if (canChangeRole && newRole !== user.role) {
-    user.role = newRole;
-    const fac = typeof FACULTY !== 'undefined' ? FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase()) : null;
-    const dept = fac?.dept || (user.roleLabel && user.roleLabel.includes('–') ? user.roleLabel.split('–').slice(1).join('–').trim() : '');
-    user.roleLabel = dept ? `${roleName(newRole)} – ${dept}` : (ROLE_NAMES[newRole] || newRole);
+  const res = await saveUserName(email, user.name, { role: newRole });
+  if (!res || !res.ok) {
+    const body = res ? await res.json().catch(() => null) : null;
+    alert((body && (body.message || body.error)) || 'Could not update the account role. Please try again.');
+    return;
   }
+
+  user.role = newRole;
+  const fac = typeof FACULTY !== 'undefined' ? FACULTY.find(f => f.email && f.email.toLowerCase() === email.toLowerCase()) : null;
+  const dept = fac?.dept || (user.roleLabel && user.roleLabel.includes('–') ? user.roleLabel.split('–').slice(1).join('–').trim() : '');
+  user.roleLabel = dept ? `${roleName(newRole)} – ${dept}` : (ROLE_NAMES[newRole] || newRole);
 
   closeEditUserModal();
   renderUserTable();
   if (typeof renderFacultyCards === 'function') renderFacultyCards();
-  if (typeof renderGrid === 'function') renderGrid();
+  alert(`Updated role for ${user.name} to ${roleName(newRole)}.`, 'success');
 };
 
 let passwordChangeRequired = false;

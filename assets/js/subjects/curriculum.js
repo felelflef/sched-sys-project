@@ -32,31 +32,6 @@ const curriculum = (() => {
           <td>${c.units}</td><td>${h(c.component)}<small>${h(collegeLabLabel(c.program,c.code))}</small></td><td>${hours}</td></tr>`;
       }).join('')}</tbody></table></div>`;
   }
-  function browse() {
-    const current = el('planVersion')?.value;
-    const p = el('planProgram')?.value || programs()[0];
-    el('programCurriculum').innerHTML = `<div class="plan-bar"><h3>Program Curriculum</h3>
-      <button class="btn btn-primary" onclick="curriculum.importFile()">Import Curriculum</button></div>
-      <p>Keep the official curriculum here. Load a copy into Select Subjects for each semester.</p>` +
-      (versions.length ? `<div class="plan-bar">
-      <label>Program<select id="planProgram" onchange="curriculum.browse()">${options(programs(),p)}</select></label>
-      <label>Version<select id="planVersion" onchange="curriculum.filter()">${options(versions.filter(v=>v.program===p).map(v=>v.id),current)}</select></label>
-      <label>Year<select id="planYear" onchange="curriculum.filter()"><option value="">All years</option>${options([1,2,3,4])}</select></label>
-      <label>Semester<select id="planSem" onchange="curriculum.filter()"><option value="1">First</option><option value="2">Second</option><option value="0">Electives</option></select></label>
-      <input type="search" id="planSearch" aria-label="Search curriculum" placeholder="Course code or title" oninput="curriculum.filter()"></div>
-      <div id="planResults"></div>` : '<p class="plan-note">Import the original program curriculum CSV or Excel file to get started.</p>');
-    if (versions.length) filter();
-  }
-  function filter() {
-    const sem = +el('planSem').value, year = +el('planYear').value;
-    el('planYear').disabled = !sem;
-    const query = el('planSearch').value.toLowerCase().trim();
-    const list = version(el('planVersion').value).courses.filter(c=>c.sem===sem && (!sem || !year || c.year===year)
-      && [c.code,c.name,c.courseId,c.track].join(' ').toLowerCase().includes(query));
-    el('planResults').innerHTML = `<strong>${list.length} ${sem?'subjects · '+units(list)+' units':'elective options'}</strong>` +
-      (list.length ? table(list) : '<p>No matching courses.</p>');
-  }
-
   function open(title,action) {
     serial++;
     el('planTitle').textContent = title;
@@ -72,12 +47,8 @@ const curriculum = (() => {
     closeModal('curriculumOverlay');
   }
   function importFile() {
-    mode='import';
-    incoming=[];
-    open('Import Curriculum','Import selected');
-    el('planBody').innerHTML = `<p>Use the original curriculum structure with course lists, components and semester totals. Existing versions and catalog records stay unchanged.</p>
-      <label>Curriculum file <input type="file" accept=".csv,.xlsx,.xls" onchange="curriculum.read(this.files[0])"></label>
-      <div id="planPreview"></div>`;
+    close();
+    if (typeof openCatalogImportModal === 'function') openCatalogImportModal();
   }
 
   function parseSheet(grid,plans) {
@@ -86,9 +57,10 @@ const curriculum = (() => {
       const row = cells.map(v=>String(v??'').trim());
       const head = row[0] || '';
       const id = row.find(v=>/^[A-Z]{2,10}-\d{2,4}-\d+$/i.test(v))?.toUpperCase();
-      if (id && head.toUpperCase().startsWith(id.split('-')[0]+'-')) {
+      const prog = id ? id.split('-')[0] : '';
+      if (id && (!columns || (!row[1] && !row[2])) && (LEVEL_PROGRAMS.tertiary.includes(prog) || head.toUpperCase().startsWith(prog+'-'))) {
         if (plans.some(v=>v.id===id)) throw Error('Repeated curriculum heading '+id);
-        plan={id,program:id.split('-')[0],courses:[],warnings:[]};
+        plan={id,program:prog,courses:[],warnings:[]};
         plans.push(plan);
         columns=null;
         year=sem=0;
@@ -121,7 +93,8 @@ const curriculum = (() => {
       const code=(area+' '+number).toUpperCase();
       if(!courseId || !area || !number || !name || !component || !Number.isInteger(+credit) || +credit<=0)
         throw Error(`Check missing fields or units on row ${i+1} of ${plan.id}.`);
-      const c={courseId,area,number,offering,name,units:+credit,component,requisite,category:row[columns[6]+2]||'',
+      const catCol = columns[7] >= 0 ? columns[7] + 1 : columns[6] + 2;
+      const c={courseId,area,number,offering,name,units:+credit,component,requisite,category:row[catCol]||'',
         code,program:plan.program,year,sem,track};
       if(!external(c)) {
         const lab=/lab/i.test(component);
@@ -136,52 +109,42 @@ const curriculum = (() => {
       plan.courses.push(c);
     });
   }
-  async function read(file) {
-    const token=++serial;
-    el('planApply').disabled=true;
-    el('planPreview').replaceChildren();
-    el('planStatus').textContent='Reading file…';
-    try {
-      const problem=file && importFileProblem(file);
-      if(!file || problem) throw Error(problem || 'Choose a file.');
-      await loadSpreadsheetReader();
-      const book=XLSX.read(await file.arrayBuffer(),{type:'array',raw:true,codepage:65001});
-      if(token!==serial) return;
-      incoming=[];
-      for(const name of book.SheetNames) parseSheet(XLSX.utils.sheet_to_json(book.Sheets[name],{header:1,raw:false,defval:'',blankrows:true}),incoming);
-      if(!incoming.length || incoming.some(p=>!p.courses.length)) throw Error('No complete curriculum found. Check the program ID and Y1S1 course list headings.');
-      const catalog=new Map(SUBJECTS.map(s=>[key(s.code),s]));
-      const areas=new Set();
-      for (const plan of incoming) {
-        const seen=new Set();
-        for(const c of plan.courses) {
-          const entry=[c.year,c.sem,c.track,key(c.code)].join('|');
-          if(seen.has(entry)) throw Error(plan.id+' repeats '+c.code+' in the same course list. Check the source file.');
-          seen.add(entry);
-        }
+  function importBook(book) {
+    const parsed=[];
+    for(const name of book.SheetNames) parseSheet(XLSX.utils.sheet_to_json(book.Sheets[name],{header:1,raw:false,defval:'',blankrows:true}),parsed);
+    if(!parsed.length || parsed.some(p=>!p.courses.length)) throw Error('No complete curriculum found. Check the program ID and Y1S1 course list headings.');
+    const catalog=new Map(SUBJECTS.map(s=>[key(s.code),s]));
+    const areas=new Set();
+    for (const plan of parsed) {
+      const seen=new Set();
+      for(const c of plan.courses) {
+        const entry=[c.year,c.sem,c.track,key(c.code)].join('|');
+        if(seen.has(entry)) throw Error(plan.id+' repeats '+c.code+' in the same course list. Check the source file.');
+        seen.add(entry);
       }
-      incoming.flatMap(p=>p.courses).forEach((c,i)=>{
-        c.index=i;
-        const existing=catalog.get(key(c.code));
-        if(!existing) areas.add(c.area);
-        else if(existing.level==='shs') throw Error(c.code+' is marked SHS only in the catalog. Review its level first.');
-        else if(existing.units!==c.units || existing.title.toLowerCase()!==c.name.toLowerCase())
-          incoming.find(p=>p.courses.includes(c)).warnings.push(c.code+' differs from the catalog. The semester will use the template definition.');
-      });
-      const suggested={GEDC:'General Education',STIC:'General Education',TOUR:'Tourism',CTHC:'Tourism',CBMC:'Business & Entrepreneurship',ENGR:'IT / Computing',OJTC:'Tourism'};
-      el('planPreview').innerHTML=incoming.map((p,i)=>{
-        const regular=p.courses.filter(c=>!c.track);
-        const exists=!!version(p.id);
-        return `<div class="plan-bar"><label><input type="checkbox" data-version="${i}" ${exists?'disabled':'checked'} onchange="curriculum.review()">${h(p.id)}</label>
-          ${regular.length} required · ${p.courses.length-regular.length} elective options ${exists?'· Already imported':''}</div>
-          ${p.warnings.map(w=>'<p class="plan-warn">'+h(w)+'</p>').join('')}
-          ${exists?'':`<details><summary>Review courses and weekly hours</summary>${table(p.courses,true)}</details>`}`;
-      }).join('')+`<p>Review suggested hours. Established lab rules are fixed. OJT counts toward credits without classroom meetings.</p>
-        <div class="plan-bar">${[...areas].sort().map(a=>`<label>${h(a)}<select data-prefix="${h(a)}" onchange="curriculum.review()"><option value="">Choose department</option>${options(DEPARTMENTS,curriculumDepartment(a)||suggested[a])}</select></label>`).join('')}</div>`;
-      review();
-    } catch(error) {
-      if(token===serial) el('planStatus').textContent=error.message;
     }
+    parsed.flatMap(p=>p.courses).forEach((c,i)=>{
+      c.index=i;
+      const existing=catalog.get(key(c.code));
+      if(!existing) areas.add(c.area);
+      else if(existing.level==='shs') throw Error(c.code+' is marked SHS only in the catalog. Review its level first.');
+      else if(existing.units!==c.units || existing.title.toLowerCase()!==c.name.toLowerCase())
+        parsed.find(p=>p.courses.includes(c)).warnings.push(c.code+' differs from the catalog. The semester will use the template definition.');
+    });
+    mode='import';
+    incoming=parsed;
+    open('Import Curriculum','Import selected');
+    el('planBody').innerHTML=`<p>Detected a program curriculum file. Existing versions and catalog records stay unchanged. <button type="button" class="btn btn-outline btn-sm" onclick="curriculum.importFile()">Choose another file</button></p><div id="planPreview"></div>`;
+    el('planPreview').innerHTML=incoming.map((p,i)=>{
+      const regular=p.courses.filter(c=>!c.track);
+      const exists=!!version(p.id);
+      return `<div class="plan-bar"><label><input type="checkbox" data-version="${i}" ${exists?'disabled':'checked'} onchange="curriculum.review()">${h(p.id)}</label>
+        ${regular.length} required · ${p.courses.length-regular.length} elective options ${exists?'· Already imported':''}</div>
+        ${exists?'':p.warnings.map(w=>'<p class="plan-warn">'+h(w)+'</p>').join('')}
+        ${exists?'':`<details><summary>Review courses and weekly hours</summary>${table(p.courses,true)}</details>`}`;
+    }).join('')+`<p>Review suggested hours. Established lab rules are fixed. OJT counts toward credits without classroom meetings.</p>
+      <div class="plan-bar">${[...areas].sort().map(a=>`<label>${h(a)}<select data-prefix="${h(a)}" onchange="curriculum.review()"><option value="">Choose department</option>${options(DEPARTMENTS,curriculumDepartment(a))}</select></label>`).join('')}</div>`;
+    review();
   }
   function review() {
     const body=el('planBody');
@@ -384,12 +347,11 @@ const curriculum = (() => {
     }
     close();
     if(mode==='import') {
-      if(catalogTab==='curriculum') browse();
       alert('Imported '+selected.map(v=>v.id).join(', ')+'. Use Load Curriculum in Select Subjects to add semester offerings.','success');
     } else {
       renderSubjectOfferingTable();
       alert('Curriculum saved for '+program+' · '+termLabelFor(target.id)+'. Review coverage in Select Subjects.','success');
     }
   }
-  return {sync,browse,filter,importFile,read,review,load,years,choose,preview,restore,coverage,savedSets,apply,close};
+  return {sync,importFile,importBook,review,load,years,choose,preview,restore,coverage,savedSets,apply,close};
 })();

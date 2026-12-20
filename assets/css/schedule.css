@@ -377,7 +377,7 @@ select:focus, input:focus {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  border: 2px solid var(--tt-line);
+  border: 3px solid var(--tt-line);
   border-radius: 10px;
   background: #FFFFFF;
   table-layout: fixed;
@@ -385,7 +385,7 @@ select:focus, input:focus {
 }
 
 .section-spreadsheet-table thead th {
-  background: #1C3664;
+  background: #2B4366;
   color: #FFFFFF;
   font-size: 0.857rem;
   font-weight: 800;
@@ -394,7 +394,8 @@ select:focus, input:focus {
   padding: 10px 4px;
   text-align: center;
   border: none;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 2px solid var(--tt-line);
+  border-bottom: 2.5px solid var(--tt-line);
   box-sizing: border-box;
 }
 .section-spreadsheet-table thead th:first-child { border-left: none; border-top-left-radius: 9px; }
@@ -402,7 +403,7 @@ select:focus, input:focus {
 
 .section-spreadsheet-table th.time-col-header {
   width: 82px;
-  background: #0F1E38;
+  background: #1F324F;
 }
 .section-spreadsheet-table th.day-col-header {
   width: calc((100% - 82px) / 6);
@@ -414,14 +415,14 @@ select:focus, input:focus {
 
 .section-spreadsheet-table tbody td {
   border: none;
-  border-left: 1px solid var(--tt-line);
+  border-left: 2px solid var(--tt-line);
   box-sizing: border-box;
 }
 .section-spreadsheet-table tbody tr.slot-hour > td {
-  border-top: 1.5px solid var(--tt-line);
+  border-top: 2.5px solid var(--tt-line);
 }
 .section-spreadsheet-table tbody tr.slot-half > td {
-  border-top: 1px dashed var(--tt-line-soft);
+  border-top: 2px solid var(--tt-line-soft);
 }
 .section-spreadsheet-table tbody tr:first-child > td {
   border-top: none;
@@ -487,10 +488,10 @@ select:focus, input:focus {
 }
 
 .section-spreadsheet-table td.class-block-cell {
-  --block-bg: #EFF6FF;
-  --block-accent: #1D4ED8;
-  --block-text: #1E3A8A;
-  --block-edge: #60A5FA;
+  --block-bg: #F0F5FA;
+  --block-accent: #2B4C73;
+  --block-text: #1F3959;
+  --block-edge: #8EB2D6;
   padding: 0 !important;
   vertical-align: top;
   cursor: grab;
@@ -504,22 +505,22 @@ select:focus, input:focus {
 }
 
 .section-spreadsheet-table td.class-block-cell.room-lab {
-  --block-bg: #ECFDF5;
-  --block-accent: #047857;
-  --block-text: #064E3B;
-  --block-edge: #34D399;
+  --block-bg: #EFF7F3;
+  --block-accent: #235C44;
+  --block-text: #1A4734;
+  --block-edge: #82BEA2;
 }
 .section-spreadsheet-table td.class-block-cell.room-special {
-  --block-bg: #FFF7ED;
-  --block-accent: #C2410C;
-  --block-text: #7C2D12;
-  --block-edge: #FB923C;
+  --block-bg: #FAF4EC;
+  --block-accent: #8F4F24;
+  --block-text: #6B3A19;
+  --block-edge: #D6A278;
 }
 .section-spreadsheet-table td.class-block-cell.has-conflict {
-  --block-bg: #FEF2F2;
-  --block-accent: #B91C1C;
-  --block-text: #7F1D1D;
-  --block-edge: #DC2626;
+  --block-bg: #FAF0F0;
+  --block-accent: #A33B3B;
+  --block-text: #7A2929;
+  --block-edge: #C75B5B;
 }
 
 /* Fill the full rowspan duration so top/bottom edges align with start/end gridlines. */
@@ -662,8 +663,8 @@ select:focus, input:focus {
   font-size: 0.857rem;
   text-align: center;
   border: none;
-  border-top: 1px solid var(--tt-line);
-  border-left: 1px solid var(--tt-line);
+  border-top: 2.5px solid var(--tt-line);
+  border-left: 2px solid var(--tt-line);
   padding: 6px 4px;
 }
 .section-spreadsheet-table tfoot tr.footer-hours-row td {
@@ -673,24 +674,25 @@ select:focus, input:focus {
   font-weight: 700;
   text-align: center;
   border: none;
-  border-top: 1px solid var(--tt-line);
-  border-left: 1px solid var(--tt-line);
+  border-top: 2.5px solid var(--tt-line);
+  border-left: 2px solid var(--tt-line);
   padding: 6px 4px;
 }
 .section-spreadsheet-table tfoot tr.footer-weekly-row td.weekly-total-cell {
-  background: #1C3664;
+  background: #2B4366;
   color: #FFFFFF;
   text-align: right;
   font-size: 0.857rem;
   font-weight: 600;
   padding: 7px 16px;
   border: none;
+  border-top: 2.5px solid var(--tt-line);
 }
 .section-spreadsheet-table tfoot th.time-col-footer { border-left: none; }
 .section-spreadsheet-table tfoot tr:last-child > :first-child { border-bottom-left-radius: 9px; }
 .section-spreadsheet-table tfoot tr:last-child > :last-child { border-bottom-right-radius: 9px; }
 .section-spreadsheet-table tfoot tr.footer-weekly-row strong {
-  color: #FFD400;
+  color: #F3DE9A;
   font-size: 0.929rem;
   margin-left: 6px;
 }
@@ -830,7 +832,7 @@ select:focus, input:focus {
   .timetable-table-container .section-spreadsheet-table { min-width: 920px; }
   .section-spreadsheet-table thead th { position: sticky; top: 0; z-index: 5; }
   .section-spreadsheet-table :is(.time-col-cell, .time-col-footer, .time-col-header) {
-    position: sticky; left: 0; z-index: 4; box-shadow: 1px 0 var(--tt-line);
+    position: sticky; left: 0; z-index: 4; box-shadow: 2px 0 var(--tt-line);
   }
   .section-spreadsheet-table thead .time-col-header { z-index: 6; }
 }

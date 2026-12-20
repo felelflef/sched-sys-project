@@ -107,7 +107,7 @@ function ensureSchema(PDO $pdo): void {
 function getDB(): PDO {
     static $pdo = null;
     if ($pdo === null) {
-        $dsn = "pgsql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME;
+        $dsn = "pgsql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME . ";connect_timeout=5";
 
         if (DB_SSL) {
             $sslCa = getenv('DB_SSL_CA') ?: '';
@@ -148,10 +148,10 @@ function getDB(): PDO {
             }
         } catch (PDOException $e) {
             error_log('Database connection failed: ' . $e->getMessage());
-            http_response_code(500);
+            http_response_code(503);
             header('Content-Type: application/json');
-            $message = 'Database connection failed. Please try again later.';
-            echo json_encode(['success' => false, 'error' => $message, 'message' => $message]);
+            $message = "The database can't be reached right now. Please try again in a moment.";
+            echo json_encode(['success' => false, 'code' => 'DB_UNAVAILABLE', 'error' => $message, 'message' => $message]);
             exit;
         }
     }

@@ -13,91 +13,6 @@ function generationSeed(termId) {
   return activeTermClasses().filter(c => preserve || c.locked).map(c => ({ ...c }));
 }
 
-function draftCoverage(classes, sections) {
-  const bySection = classesBySection(classes);
-  let complete = 0, missing = 0;
-  for (const section of sections) {
-    const parts = sectionSubjectProgress(section, bySection.get(section.code) || []);
-    const minutes = parts.reduce((sum, p) => sum + Math.max(0, p.requiredMinutes - p.scheduledMinutes), 0);
-    if (parts.length && !minutes) complete++;
-    missing += minutes;
-  }
-  return { complete: complete + ' / ' + sections.length, missing: missing / 60 };
-}
-
-// Keep the draft isolated from editable grids, autosaves and exports until accepted.
-async function reviewGeneratedDraft(term, year, sections, draft, verification) {
-  const dialog = document.getElementById('generationPreview');
-  const field = id => dialog.querySelector('#draft' + id);
-  const current = activeTermClasses();
-  const before = draftCoverage(current, sections);
-  const after = draftCoverage(draft, sections);
-  field('Term').textContent = term.termName + ' · ' + year.yearCode;
-  const note = field('Note');
-  note.classList.toggle('draft-warning', after.missing > 0);
-  note.textContent = (after.missing ? 'This draft still has missing hours.' : 'All required hours are scheduled.') +
-    ' Your current timetable stays unchanged until you choose Use Schedule.';
-  const metrics = field('Metrics');
-  metrics.innerHTML = [
-    ['Sections with all hours', before.complete, after.complete],
-    ['Scheduled meetings', current.length, draft.length],
-    ['Missing hours', formatUnits(before.missing), formatUnits(after.missing)],
-    ['Student gaps', auditTimetable(current, term.id).gaps, verification.unnecessarySectionGaps]
-  ].map(([label, saved, proposed]) =>
-    `<tr><th scope="row">${label}</th><td>${saved}</td><td>${proposed}</td></tr>`).join('');
-
-  const mode = field('Mode'), search = field('Search'), pick = field('Pick');
-  const prev = field('Prev'), next = field('Next'), grid = field('Grid');
-  const toggle = field('Toggle'), viewer = field('Viewer');
-  function render() {
-    prev.disabled = pick.selectedIndex <= 0;
-    next.disabled = pick.selectedIndex + 1 >= pick.options.length;
-    const rows = viewerClassesFor(pick.value, draft, mode.value);
-    grid.innerHTML = rows.length ? timetableRowsHtml(rows, true, mode.value)
-      : '<tr><td colspan="7">No matching timetable.</td></tr>';
-  }
-  function filter() {
-    const query = search.value.trim().toLowerCase();
-    const options = viewerOptions(term, draft, mode.value)
-      .filter(o => o.label.toLowerCase().includes(query));
-    pick.replaceChildren(...options.map(o => new Option(o.label, o.value)));
-    if (mode.value === 'section' && options.some(o => o.value === currentSelectedSection)) {
-      pick.value = currentSelectedSection;
-    }
-    render();
-  }
-  function showViewer(open) {
-    dialog.classList.toggle('viewing-draft', open);
-    viewer.hidden = !open;
-    metrics.closest('table').hidden = open;
-    toggle.textContent = open ? 'Back to comparison' : 'View Draft';
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open && !grid.childElementCount) filter();
-  }
-  mode.value = 'section';
-  search.value = '';
-  viewer.classList.toggle('by-academic-year', termSchoolLevel(term.id) === 'tertiary');
-  showViewer(false);
-  const events = new AbortController();
-  const listen = (el, type, fn) => el.addEventListener(type, fn, { signal: events.signal });
-  listen(toggle, 'click', () => showViewer(viewer.hidden));
-  listen(mode, 'change', () => { search.value = ''; filter(); });
-  listen(search, 'input', filter);
-  listen(pick, 'change', render);
-  listen(prev, 'click', () => { pick.selectedIndex--; render(); });
-  listen(next, 'click', () => { pick.selectedIndex++; render(); });
-  dialog.returnValue = 'discard';
-  try {
-    dialog.showModal();
-    await new Promise(resolve => listen(dialog, 'close', resolve));
-    return dialog.returnValue === 'use';
-  } finally {
-    events.abort();
-    grid.replaceChildren();
-    pick.replaceChildren();
-  }
-}
-
 async function executeGenerateBaseline() {
   closeConfirmRegenerateModal();
   const owner = CURRENT_USER;
@@ -105,8 +20,8 @@ async function executeGenerateBaseline() {
   const today = localDateKey(new Date());
   if (termSchoolLevel(termToGenerate.id) !== 'shs' && termToGenerate.startDate && termToGenerate.startDate <= today && activeTermClasses().length > 0) {
     const started = new Date(`${termToGenerate.startDate}T00:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    const ok = await askConfirm(`${termToGenerate.termName} started on ${started}. Teachers and students may already be following its timetable. You can review a draft first. Choosing Use Schedule will replace unlocked classes.`,
-      { title: 'Generate a draft for a term that has started?', confirmLabel: 'Generate draft' });
+    const ok = await askConfirm(`${termToGenerate.termName} started on ${started}. Teachers and students may already be following its timetable. Generating will replace unlocked classes (you can revert with Undo Generate).`,
+      { title: 'Generate for a term that has started?', confirmLabel: 'Generate Schedule' });
     if (!ok) return;
   }
   const generateBtn = document.getElementById('btnGenerate');
@@ -202,11 +117,9 @@ async function executeGenerateBaseline() {
     if (!newSchedules.length) { alert('No classes could be placed. The current timetable was kept.'); return; }
     if (getActiveAcademicContext().activeTerm.id !== activeTerm.id) return;
 
-    showProgress('Reviewing draft…');
-    if (!await reviewGeneratedDraft(activeTerm, activeSy, sectionsToSchedule, newSchedules, report.verification)) return;
     const latest = getActiveAcademicContext().activeTerm;
     if (owner !== CURRENT_USER || !canEditSchedule() || latest.id !== activeTerm.id || latest.scheduleVersion !== expectedVersion) {
-      return alert('The semester or session changed during preview. Generate a fresh draft before saving.');
+      return alert('The semester or session changed while generating. Generate again before saving.');
     }
     showProgress('Saving…');
     const res = await saveTermSchedule('generate_baseline', activeTerm.id, newSchedules, { strict: true, expected_version: expectedVersion });
@@ -451,7 +364,7 @@ function refreshUnassignedBanner() {
     const reason = m.scheduledMinutes
       ? `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Check the remaining time against teacher and room availability.`
       : lengths.length === 2 && lengths[0] === lengths[1]
-        ? `Check for two ${lengths[0]}-minute meetings at the same time on paired days with one teacher (${m.section.shift || 'AM'} shift).`
+        ? `Check for two ${lengths[0]}-minute meetings on paired days with the same teacher and room. Start times may differ within the ${m.section.shift || 'AM'} shift.`
         : 'Check teacher and room availability during the section shift.';
     return { section: m.section.code, code, subjectCode: m.subject.code, part: m.part,
       reason, minutes, missingHours: hours(minutes) };

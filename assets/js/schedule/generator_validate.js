@@ -99,7 +99,7 @@ function generatedDraftProblem(classes, termId) {
         const label = sec.code + ' ' + subjectPartLabel(subj, part);
         const partner = rows.length === 1 ? collegeMeetingRule(subj, part, rows) : null;
         if (partner?.instructor) return label + ' needs ' + partner.instructor + ' on ' + partner.days[0][0]
-          + ' at ' + rows[0].startTime + '. Review the locked class, instructor availability and rooms. The current timetable was kept.';
+          + ' in ' + partner.room + '. Review the locked class and availability within the section shift. The current timetable was kept.';
         return label + ' — ' + issue;
       }
     }
@@ -368,8 +368,8 @@ function auditTimetable(rows, termId) {
     if (minutes===60 && (list.length!==1 || total!==60)) errors.add(label+' requires one hour.');
     if (minutes>=120 && minutes<=480) {
       const [a,b] = list;
-      if (list.length!==2 || total!==minutes || a.start!==b.start || a.end!==b.end ||
-          a.c.instructor!==b.c.instructor || Math.abs(DAYS.indexOf(a.c.day)-DAYS.indexOf(b.c.day))!==3)
+      if (list.length!==2 || total!==minutes || a.end-a.start!==b.end-b.start ||
+          a.c.instructor!==b.c.instructor || a.c.room!==b.c.room || collegePairDay(a.c.day)!==b.c.day)
         errors.add(label+' invalid paired meetings.');
     }
   }

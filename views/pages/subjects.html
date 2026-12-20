@@ -19,14 +19,15 @@
     </div>
   </div>
 
-  <div role="tablist" aria-label="Subject Catalog sections" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px;">
-    <button type="button" role="tab" class="btn btn-primary" id="catalogTabSubjects" aria-selected="true" aria-controls="subjectCatalogCard" onclick="showCatalogTab('subjects')">Subjects</button>
-    <button type="button" role="tab" class="btn btn-outline" id="catalogTabCurriculum" aria-selected="false" aria-controls="programCurriculum" onclick="showCatalogTab('curriculum')">Program Curriculum</button>
-    <button type="button" role="tab" class="btn btn-outline" id="catalogTabSets" aria-selected="false" aria-controls="subjectSetsCard" onclick="showCatalogTab('sets')">
-      Saved Subject Sets <span id="catalogSetCount" class="badge" style="margin-left:6px; background:#EEF1F7; color:var(--accent-primary); font-size:0.857rem;">0</span>
-    </button>
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+    <div role="tablist" aria-label="Subject Catalog sections" style="display:flex; gap:6px; flex-wrap:wrap;">
+      <button type="button" role="tab" class="btn btn-primary" id="catalogTabSubjects" aria-selected="true" aria-controls="subjectCatalogCard" onclick="showCatalogTab('subjects')">Subjects</button>
+      <button type="button" role="tab" class="btn btn-outline" id="catalogTabSets" aria-selected="false" aria-controls="subjectSetsCard" onclick="showCatalogTab('sets')">
+        Saved Subject Sets <span id="catalogSetCount" class="badge" style="margin-left:6px; background:#EEF1F7; color:var(--accent-primary); font-size:0.857rem;">0</span>
+      </button>
+    </div>
+    <button class="btn btn-outline" id="btnImportSubjects" onclick="openCatalogImportModal()">Import</button>
   </div>
-  <div class="card curriculum" id="programCurriculum" role="tabpanel" aria-labelledby="catalogTabCurriculum" style="display:none"></div>
   <div class="card" id="subjectCatalogCard" role="tabpanel" aria-labelledby="catalogTabSubjects" style="margin-bottom:20px;">
     <div class="card-header">
       <div>
@@ -34,7 +35,6 @@
         <p id="subjectSummaryText"></p>
       </div>
       <div class="card-header-tools">
-        <button class="btn btn-outline" id="btnImportSubjects" onclick="openCatalogImportModal()">Import Subjects</button>
         <button class="btn btn-primary" id="btnAddSubject" onclick="openAddSubjectModal()">+ Add Subject</button>
       </div>
     </div>

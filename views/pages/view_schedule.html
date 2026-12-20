@@ -9,13 +9,11 @@
     </div>
     <label for="viewerSelect" id="viewerSelectLabel">Section:</label>
     <select id="viewerSelect" onchange="setViewerSelection(this.value)"></select>
-<div class="sheet-nav" id="viewerNav">
+        <div class="sheet-nav" id="viewerNav">
           <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetable(true,-1)" title="Previous (Alt+←)">‹ Previous</button>
           <span role="status"></span>
           <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetable(true,1)" title="Next (Alt+→)">Next ›</button>
         </div>
-    <label><input type="checkbox" id="viewerOccupied" checked onchange="renderScheduleViewer()"> Scheduled only</label>
-    <button class="btn btn-outline" onclick="window.print()">Print</button>
     <div class="viewer-export-buttons" role="group" aria-label="Download schedules as PDF">
       <button class="btn btn-primary" onclick="exportViewerPdf()">Download PDF</button>
       <select class="form-input" aria-label="Batch PDF type" id="viewerBatchMode">

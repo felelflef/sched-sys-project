@@ -35,27 +35,12 @@ function renderRoomTable() {
 
   const searchVal = (document.getElementById('roomSearchInput')?.value || '').trim().toLowerCase();
   const sortChoice = document.getElementById('roomSortSelect')?.value || 'az';
-  const minSeats = Number(document.getElementById('roomMinSeats')?.value || 0);
-  const kind = document.getElementById('roomKindFilter');
-  if (kind) {
-    const selected = kind.value;
-    const types = [...new Set(ROOMS.map(reportRoomKind))].sort();
-    if (kind.dataset.types !== JSON.stringify(types)) {
-      kind.dataset.types = JSON.stringify(types);
-      kind.replaceChildren(new Option('All types',''),...types.map(t=>new Option(t,t)));
-      if (types.includes(selected)) kind.value = selected;
-    }
-  }
-  setText('roomLoadTerm',termLabelFor(getActiveAcademicContext().activeTerm.id)+' · Weekly hours include overlapping semesters. Check Room Availability for specific times.');
-  const usage = document.getElementById('roomUsage')?.value || 'all';
+  setText('roomLoadTerm', termLabelFor(getActiveAcademicContext().activeTerm.id) + ' · Weekly hours include overlapping semesters. Check Room Utilization for free times.');
   const utilization = computeRoomUtilization(getActiveAcademicContext().activeTerm, ROOMS).rooms;
-  const hoursByCode = new Map(utilization.map(r=>[r.code,r.hours]));
+  const hoursByCode = new Map(utilization.map(r => [r.code, r.hours]));
   const rowsHtml = [];
   sortByChoice(ROOMS, sortChoice, r => r.dbId, r => r.code).forEach(room => {
-    if (room.cap<minSeats || (kind?.value && reportRoomKind(room)!==kind.value)) return;
-    const hours = hoursByCode.get(room.code)||0, limit = roomWeekMaxHours(room);
-    const state = roomUseLabel(hours,room);
-    if (usage!=='all' && usage!==state) return;
+    const hours = hoursByCode.get(room.code) || 0, limit = roomWeekMaxHours(room);
     let typeBadge = 'badge-lecture';
     let typeLabel = 'Lecture Room';
 
@@ -83,8 +68,6 @@ function renderRoomTable() {
       <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
       <td>${room.cap} seats</td>
       <td data-sort="${hours}"><button class="report-jump-link" onclick="viewRoomSchedule(${jsArg(room.code)})">${formatUnits(hours)} / ${limit}</button></td>
-      <td>${formatUnits(Math.max(0,limit-hours))}</td>
-      <td>${state}</td>
       <td style="text-align:right;">
         ${actionButtons}
       </td>
@@ -92,7 +75,7 @@ function renderRoomTable() {
   });
   tbody.innerHTML = rowsHtml.length
     ? rowsHtml.join('')
-    : '<tr><td colspan="8" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
+    : '<tr><td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
 }
 
 function openRoomModal(room = null) {

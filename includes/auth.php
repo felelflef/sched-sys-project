@@ -21,6 +21,15 @@ function validateActiveSession(): bool {
         }
     } catch (\Throwable $e) {
         error_log('Session validation failed: ' . $e->getMessage());
+        $message = "The database can't be reached right now. Please try again in a moment.";
+        $payload = ['success' => false, 'code' => 'DB_UNAVAILABLE', 'error' => $message, 'message' => $message];
+        if (function_exists('jsonResponse')) {
+            jsonResponse($payload, 503);
+        }
+        http_response_code(503);
+        header('Content-Type: application/json');
+        echo json_encode($payload);
+        exit;
     }
 
     $_SESSION = [];

@@ -458,8 +458,8 @@ function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tour
         $a = $group[0];
         if (count($group) !== 2 || ($partners[$a[6]] ?? null) !== $group[1][6]
             || (string)$a[2] !== (string)$group[1][2]
-            || strtotime($a[7]) !== strtotime($group[1][7]) || strtotime($a[8]) !== strtotime($group[1][8])) {
-            return "{$a[5]} {$a[3]} needs the same instructor and time on Mon/Thu, Tue/Fri or Wed/Sat.";
+            || (string)$a[1] !== (string)$group[1][1]) {
+            return "{$a[5]} {$a[3]} needs equal-length meetings with the same instructor and room on Mon/Thu, Tue/Fri or Wed/Sat.";
         }
     }
     return null;

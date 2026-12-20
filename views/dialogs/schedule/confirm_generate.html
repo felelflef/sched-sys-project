@@ -8,47 +8,11 @@
       <button class="btn-close" onclick="closeConfirmRegenerateModal()" aria-label="Close">&times;</button>
     </div>
     <div style="padding:22px; font-size:0.929rem; color:var(--text-primary); line-height:1.6;">
-      <p>Review a draft before saving. Locked classes and existing SHS meetings stay in place. Your current timetable changes only when you choose <strong>Use Schedule</strong>.</p>
+      <p>This will replace unlocked classes for the selected term. Locked classes and existing SHS meetings stay in place, and you can revert anytime with <strong>Undo Generate</strong>.</p>
     </div>
     <div class="dialog-foot-compact">
       <button class="btn btn-outline" onclick="closeConfirmRegenerateModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="executeGenerateBaseline()">Generate draft</button>
+      <button class="btn btn-primary" onclick="executeGenerateBaseline()">Generate Schedule</button>
     </div>
   </div>
 </div>
-
-<dialog id="generationPreview" aria-labelledby="draftTitle" aria-describedby="draftNote">
-  <header>
-    <h3 class="dialog-title" id="draftTitle">Review generated schedule</h3>
-    <div id="draftTerm"></div>
-    <p id="draftNote">Unsaved draft. Your current timetable is unchanged.</p>
-  </header>
-  <div class="draft-content">
-    <table class="draft-comparison" aria-label="Schedule comparison">
-      <thead><tr><th scope="col">Measure</th><th scope="col">Current</th><th scope="col">Draft</th></tr></thead>
-      <tbody id="draftMetrics"></tbody>
-    </table>
-    <div id="draftViewer" hidden>
-      <div class="draft-controls">
-        <select class="form-input" id="draftMode" aria-label="View draft by">
-          <option value="section">Section</option><option value="teacher">Instructor</option><option value="room">Room</option>
-        </select>
-        <input type="search" class="form-input" id="draftSearch" placeholder="Search…" aria-label="Search draft timetables">
-        <select class="form-input" id="draftPick" aria-label="Draft timetable"></select>
-        <button type="button" class="btn btn-outline btn-sm" id="draftPrev">‹ Previous</button>
-        <button type="button" class="btn btn-outline btn-sm" id="draftNext">Next ›</button>
-      </div>
-      <div class="timetable-table-container">
-        <table class="section-spreadsheet-table" aria-label="Read-only draft timetable">
-          <!-- @include shared/timetable_head.html -->
-          <tbody id="draftGrid"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-  <form method="dialog">
-    <button class="btn btn-outline" value="discard" autofocus>Discard</button>
-    <button type="button" class="btn btn-outline" id="draftToggle" aria-controls="draftViewer" aria-expanded="false">View Draft</button>
-    <button class="btn btn-primary" value="use">Use Schedule</button>
-  </form>
-</dialog>

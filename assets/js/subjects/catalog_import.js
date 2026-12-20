@@ -36,46 +36,47 @@ const catalogEdited = new Set();
 const catalogEl = suffix => document.getElementById('catalogImport' + suffix);
 
 function curriculumDepartment(prefix) {
-  const suggested = {
-    CITE: 'IT / Computing', COSC: 'IT / Computing', INTE: 'IT / Computing', INSY: 'IT / Computing',
-    PHED: 'PE & NSTP', NSTP: 'PE & NSTP', BUSS: 'Business & Entrepreneurship'
-  }[prefix];
-  return DEPARTMENTS.includes(suggested) ? suggested : '';
+  const code = String(prefix || '').toUpperCase();
+  const candidates = {
+    CITE: ['IT / Computing'],
+    COSC: ['IT / Computing'],
+    INTE: ['IT / Computing'],
+    INSY: ['IT / Computing'],
+    ENGR: ['IT / Computing'],
+    GEDC: ['General Education'],
+    STIC: ['General Education'],
+    PHED: ['General Education', 'PE & NSTP'],
+    NSTP: ['General Education', 'PE & NSTP'],
+    TOUR: ['Tourism'],
+    CTHC: ['Tourism'],
+    OJTC: ['Tourism'],
+    BUSS: ['Business & Entrepreneurship'],
+    CBMC: ['Business & Entrepreneurship'],
+    HOSP: ['Hospitality & Culinary']
+  }[code] || [];
+  return candidates.find(d => DEPARTMENTS.includes(d)) || '';
 }
 
-function curriculumCatalogRows(grid) {
-  let columns, group = '';
-  const rows = [];
-  grid.forEach((cells, index) => {
-    const keys = cells.map(importHeaderKey);
-    if (keys.includes('catalogno') && keys.includes('subjectarea')) {
-      columns = ['subjectarea', 'catalogno', 'description', 'units', 'component'].map(k => keys.indexOf(k));
-      if (columns.slice(0, 4).includes(-1)) throw new Error('Check the curriculum headings on row ' + (index + 1));
-      return;
-    }
-    const heading = String(cells[0] || '').trim();
-    const term = heading.match(/\bY(\d+)S(\d+)\b/i);
-    if (term) { group = 'Year ' + term[1] + ' · Term ' + term[2]; return; }
-    if (/elective/i.test(heading) && !cells.slice(1).some(Boolean)) { group = heading; return; }
-    if (!columns) return;
-    const [area, number, title, units, component] = columns.map(i => String(cells[i] ?? '').trim());
-    if (!area && !number && !title) return; // Blank, heading or subtotal
-    const prefix = area.toUpperCase();
-    rows.push({ line: index + 1, subject_code: prefix && number ? prefix + ' ' + number : '',
-      subject_title: title, units, department: curriculumDepartment(prefix), level: 'College', group, component });
+function isCurriculumWorkbook(book) {
+  return book.SheetNames.some(name => {
+    const grid = XLSX.utils.sheet_to_json(book.Sheets[name], { header: 1, raw: false, defval: '', blankrows: true });
+    return grid.some(cells => {
+      const keys = cells.map(importHeaderKey);
+      return keys.includes('catalogno') && keys.includes('subjectarea');
+    });
   });
-  if (!columns) return null;
-  if (!rows.length || rows.length > 1000) throw new Error('Choose a curriculum with 1 to 1,000 subjects.');
-  return rows;
 }
 
 async function readCatalogRows(file) {
   await loadSpreadsheetReader();
-  const book = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-  const sheet = book.Sheets[book.SheetNames[0]];
-  if (!sheet) throw new Error('The file has no sheets.');
-  const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '', blankrows: true });
-  return curriculumCatalogRows(grid) || readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
+  const book = XLSX.read(await file.arrayBuffer(), { type: 'array', raw: true, codepage: 65001 });
+  if (!book.SheetNames.length) throw new Error('The file has no sheets.');
+  if (isCurriculumWorkbook(book) && typeof curriculum !== 'undefined' && typeof curriculum.importBook === 'function') {
+    curriculum.importBook(book);
+    closeCatalogImportModal();
+    return null;
+  }
+  return readImportSheet(file, CATALOG_IMPORT_COLUMNS, CATALOG_IMPORT_REQUIRED, 'subject', 1000);
 }
 
 function submitCatalogRows(mode, rows) {
@@ -86,7 +87,9 @@ function submitCatalogRows(mode, rows) {
 window.handleCatalogImportFile = input => previewImportFile('catalogImport', input, async file => {
   input.disabled = true;
   try {
-    catalogImportRows = await readCatalogRows(file);
+    const rows = await readCatalogRows(file);
+    if (!rows) return false;
+    catalogImportRows = rows;
     catalogCheck = (await submitCatalogRows('check', catalogImportRows)).rows;
     catalogSelected.clear();
     catalogEdited.clear();

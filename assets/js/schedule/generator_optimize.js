@@ -1066,6 +1066,162 @@ function refineCollegeDays(classes, fixed, prepared, termId, flexible = false) {
   }
   return changes;
 }
+// A part-time assignment may be the only common-time fit. Recheck the pair
+// against underloaded PTFL instructors without moving any other classes.
+function improveCollegePairLoads(classes, fixed, prepared, termId, before) {
+  const deadline = performance.now() + 750;
+  const sections = classesBySection(classes);
+  let transfers = 0;
+  for (const task of prepared.tasks) {
+    if (performance.now() >= deadline || !before.ptflBelowMin) break;
+    const { sec, subj, part } = task;
+    if (sectionChosenTeacher(sec, subj.code) || !task.qualified.some(f => f.status === 'Full-time')) continue;
+    const pair = (sections.get(sec.code) || []).filter(c => c.subjectCode === subj.code &&
+      classPart(c, subj, sec.program) === part);
+    if (pair.length !== 2 || pair.some(c => fixed.has(c) || c.locked) ||
+        facultyByName(pair[0].instructor)?.status !== 'Part-time') continue;
+    const rest = classes.filter(c => !pair.includes(c));
+    const calendar = createPlacementCalendar(termId, rest, prepared);
+    const units = pair.reduce((total,c) => total + classUnits(c), 0);
+    const ranking = rankGenerationTeachers(task, rest, calendar, units);
+    const candidates = ranking.teachersToTry.filter(f => f.status === 'Full-time' && ranking.belowMinimum(f));
+    if (!candidates.length) continue;
+    const days = [pair.map(c => c.day)], lengths = pair.map(classMinutes);
+    for (const flexible of [false, true]) {
+      const search = collegePlacementSearch(sec, calendar, task.rooms, days, lengths, null, [], pair[0].room, flexible);
+      const placement = search(candidates, false);
+      if (!placement) continue;
+      const trial = pair.map((c,i) => ({ ...c, instructor: placement.teacherObj.name,
+        startTime: placement.meetings[i].start, endTime: placement.meetings[i].end }));
+      const after = verifyGeneratedSchedule(rest.concat(trial), prepared.tasks, termId);
+      if (after.problem || after.missingHours !== before.missingHours ||
+          after.unnecessarySectionGaps > before.unnecessarySectionGaps || after.openingDays < before.openingDays ||
+          worsensFacultyPriority(before, after) || after.ptflDeficit >= before.ptflDeficit - 0.001 ||
+          instructorWaitsWorsen(before.instructorGaps, after.instructorGaps) ||
+          after.instructorGaps.minutes > before.instructorGaps.minutes) continue;
+      pair.forEach((c,i) => Object.assign(c, trial[i]));
+      before = after;
+      transfers++;
+      break;
+    }
+  }
+  return transfers;
+}
+
+// Once the matching-time plan is settled, try changing only one day at a time.
+// Rooms, instructors, durations and partner days stay attached to the meetings.
+function improveCollegePairTimes(classes, fixed, prepared, termId) {
+  const deadline = performance.now() + 1500;
+  const sections = classesBySection(classes);
+  const partner = new Map();
+  for (const { sec, subj, part } of prepared.tasks) {
+    const pair = (sections.get(sec.code) || []).filter(c => c.subjectCode === subj.code &&
+      classPart(c, subj, sec.program) === part);
+    if (pair.length !== 2 || collegePairDay(pair[0].day) !== pair[1].day) continue;
+    for (const c of pair) {
+      if (!fixed.has(c) && !c.locked) partner.set(c, c === pair[0] ? pair[1] : pair[0]);
+    }
+  }
+  const start = c => timeToMinutes(c.startTime);
+  const finish = c => timeToMinutes(c.endTime);
+  const gaps = rows => shsSectionGaps(rows).filter(g => !g.sectionBreak);
+  const gapMinutes = list => list.reduce((n, g) => n + g.to - g.from, 0);
+  let changes = 0;
+  for (const day of DAYS) {
+    const today = classes.filter(c => c.day === day);
+    for (const sec of prepared.sections) {
+      if (performance.now() >= deadline) return changes;
+      const rows = today.filter(c => c.section === sec.code).sort((a,b) => start(a) - start(b));
+      if (!rows.some(c => partner.has(c))) continue;
+      const others = today.filter(c => c.section !== sec.code);
+      const staff = new Set(rows.map(c => c.instructor));
+      const affected = others.filter(c => staff.has(c.instructor));
+      const before = resourceGapStats(affected.concat(rows), 'instructor');
+      const oldGaps = gaps(rows);
+      if (!before.over30 && !oldGaps.length) continue;
+      const calendar = createPlacementCalendar(termId, others, prepared);
+      const [open, close] = generationWindow(sec.shift, sec.code);
+      const preserveOpening = start(rows[0]) === CLASS_DAY_START && !others.some(c => start(c) === CLASS_DAY_START);
+      const allowed = rows.map(c => {
+        const times = new Set([start(c)]);
+        if (!partner.has(c)) return times;
+        const teacher = facultyByName(c.instructor), length = classMinutes(c);
+        for (let t = open; t + length <= close; t += 30) {
+          if (calendar.canTeach(teacher, generationMeeting(day,t,t+length), c.room, sec.code, false)) times.add(t);
+        }
+        return times;
+      });
+      let best = null;
+      function consider(times) {
+        if (times.some((t,i) => !allowed[i].has(t)) ||
+            (preserveOpening && !times.includes(CLASS_DAY_START))) return;
+        const trial = rows.map((c,i) => ({ ...c, startTime: minutesToTime(times[i]),
+          endTime: minutesToTime(times[i] + classMinutes(c)) }));
+        const blocks = [];
+        for (const c of trial) {
+          const from = start(c), to = finish(c);
+          if (blocks.some(([s,e]) => s < to && e > from) || !sectionGetsBreakIn(blocks,from,to)) return;
+          blocks.push([from,to]);
+        }
+        const nextGaps = gaps(trial);
+        if (nextGaps.length > oldGaps.length || gapMinutes(nextGaps) > gapMinutes(oldGaps)) return;
+        const after = resourceGapStats(affected.concat(trial), 'instructor');
+        if (instructorWaitsWorsen(before,after) || after.minutes > before.minutes || after.excess > before.excess) return;
+        if (nextGaps.length === oldGaps.length && gapMinutes(nextGaps) === gapMinutes(oldGaps) &&
+            after.over30 === before.over30 && after.over60 === before.over60 &&
+            after.maxGap === before.maxGap && after.excess === before.excess) return;
+        // Multiple meetings taught by one instructor must also fit together.
+        if (staff.size < rows.length && [...staff].some(name => !instructorGroupFits(
+            affected.concat(prepared.alongside).filter(c => c.instructor === name),
+            trial.filter(c => c.instructor === name), termId))) return;
+        const offsets = rows.map((c,i) => partner.has(c) ? Math.abs(times[i] - start(partner.get(c))) : 0);
+        const score = [nextGaps.length, gapMinutes(nextGaps), after.maxGap, after.excess,
+          after.over60, after.over30, offsets.filter(Boolean).length, offsets.reduce((a,b) => a+b,0), after.minutes];
+        const diff = best && score.findIndex((v,i) => v !== best.score[i]);
+        if (!best || (diff >= 0 && score[diff] < best.score[diff])) best = { trial, score };
+      }
+      // An isolated move can fill a hole. For a packed day, shift or reorder
+      // contiguous lessons together so that moving one never strands students.
+      const times = rows.map(start);
+      for (const [i, choices] of allowed.entries()) {
+        for (const t of choices) if (t !== times[i]) consider(times.map((old,j) => i === j ? t : old));
+      }
+      const duration = rows.reduce((sum,c) => sum + classMinutes(c), 0);
+      const order = rows.map((_,i) => i);
+      function pack(indices) {
+        for (let first = open; first + duration <= close; first += 30) {
+          const starts = [];
+          let t = first;
+          for (const i of indices) {
+            starts[i] = t;
+            t += classMinutes(rows[i]);
+          }
+          consider(starts);
+        }
+      }
+      if (rows.length > 1 && duration <= MAX_STRETCH_MINUTES) {
+        pack(order);
+        for (const i of order) for (const j of order) {
+          if (i === j || !partner.has(rows[i])) continue;
+          const reordered = order.slice();
+          reordered.splice(i,1);
+          reordered.splice(j,0,i);
+          pack(reordered);
+        }
+      }
+      if (best) {
+        rows.forEach((c,i) => {
+          if (!partner.has(c)) return;
+          c.startTime = best.trial[i].startTime;
+          c.endTime = best.trial[i].endTime;
+        });
+        changes++;
+      }
+    }
+  }
+  return changes;
+}
+
 function losesScheduledHours(candidate, best) {
   return candidate.unassigned.some(u => u.minutes > (best.unassigned.find(old =>
     old.section === u.section && old.subjectCode === u.subjectCode && old.part === u.part)?.minutes || 0));
