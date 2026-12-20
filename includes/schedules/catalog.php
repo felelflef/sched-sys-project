@@ -117,7 +117,7 @@ if ($action === 'import_catalog') {
     $added = 0;
     $db->beginTransaction();
     try {
-        $rowPlaceholder = '(?, ?, ?, 0, ?, ?)';
+        $rowPlaceholder = '(?, ?, ?, ?, ?)';
         foreach (array_chunk($readyRows, 150) as $chunk) {
             $params = [];
             foreach ($chunk as $r) {
@@ -125,7 +125,7 @@ if ($action === 'import_catalog') {
                 array_push($params, $v['subject_code'], $v['subject_title'], $v['department'], $v['units'], $v['level']);
             }
             $ins = $db->prepare(
-                "INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES "
+                "INSERT INTO subject_catalog (subject_code, subject_title, department, units, level) VALUES "
                 . implode(', ', array_fill(0, count($chunk), $rowPlaceholder))
                 . " ON CONFLICT (subject_code) DO NOTHING"
             );
@@ -204,19 +204,19 @@ if ($action === 'save_catalog_subject') {
     }
     $level = in_array($input['level'] ?? '', ['tertiary', 'shs', 'both'], true) ? $input['level'] : null;
     if ($isRename) {
-        $db->prepare("UPDATE subject_catalog SET subject_code = ?, subject_title = ?, department = ?, it_only = ?, units = ?,
+        $db->prepare("UPDATE subject_catalog SET subject_code = ?, subject_title = ?, department = ?, units = ?,
             level = COALESCE(?, level) WHERE subject_code = ?")
-            ->execute([$code, $title, $department, !empty($input['it_only']) ? 1 : 0, (int)($input['units'] ?? 3), $level, $original]);
+            ->execute([$code, $title, $department, (int)($input['units'] ?? 3), $level, $original]);
         renameCatalogReferences($db, $original, $code);
         $db->commit();
         jsonResponse(['success' => true, 'message' => 'Course code updated']);
     }
     $stmt = $db->prepare("
-            INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (subject_code) DO UPDATE SET subject_title = EXCLUDED.subject_title, department = EXCLUDED.department, it_only = EXCLUDED.it_only, units = EXCLUDED.units,
+            INSERT INTO subject_catalog (subject_code, subject_title, department, units, level) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (subject_code) DO UPDATE SET subject_title = EXCLUDED.subject_title, department = EXCLUDED.department, units = EXCLUDED.units,
                 level = CASE WHEN CAST(? AS TEXT) IS NULL THEN subject_catalog.level ELSE EXCLUDED.level END
         ");
-    $stmt->execute([$code, $title, $department, !empty($input['it_only']) ? 1 : 0, (int)($input['units'] ?? 3), $level ?? 'both', $level]);
+    $stmt->execute([$code, $title, $department, (int)($input['units'] ?? 3), $level ?? 'both', $level]);
     $db->commit();
     jsonResponse(['success' => true, 'message' => 'Subject saved']);
 }

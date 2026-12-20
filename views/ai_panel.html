@@ -10,12 +10,18 @@
         Ask the Scheduling AI
       </div>
       <div class="ai-prompt-sub">
-        Ask specific questions about classroom availability, section timetables, or room allocation. <em>Responses are strictly restricted to STI College scheduling data.</em>
+        Ask about room availability, PTFL/PT teaching loads, section timetables, or bottlenecks. <em>Grounded strictly in live STI scheduling data.</em>
       </div>
       <form class="ai-prompt-form" id="aiPromptForm">
-        <input type="text" class="ai-prompt-input" id="aiQuestionInput" placeholder="e.g. Which computer labs are available on Wednesday afternoon? or How can we rebalance Floor 2 classrooms?" autocomplete="off" />
+        <input type="text" class="ai-prompt-input" id="aiQuestionInput" placeholder="e.g. Which rooms are free Thursday at 4 PM? or Which PTFL teachers are below 24 units?" autocomplete="off" />
         <button type="submit" class="btn btn-primary btn-sm" id="aiAskBtn">Ask Assistant</button>
       </form>
+      <div class="ai-quick-actions" aria-label="Quick analysis prompts">
+        <button type="button" class="ai-quick-chip" onclick="runAiAnalysis('executive_summary')">Pre-publish summary</button>
+        <button type="button" class="ai-quick-chip" onclick="runAiAnalysis('faculty_loads')">PTFL &amp; PT loads</button>
+        <button type="button" class="ai-quick-chip" onclick="runAiAnalysis('room_usage')">Room usage</button>
+        <button type="button" class="ai-quick-chip" onclick="runAiAnalysis('bottlenecks')">Bottlenecks</button>
+      </div>
     </div>
 
     <div class="ai-results-panel" id="aiResultsCard" style="display:none;">

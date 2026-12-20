@@ -397,28 +397,6 @@ function auditTimetable(rows, termId) {
   }
   return {errors:[...errors],missingMinutes,gaps,loads,roomUse};
 }
-// Lower bound ignoring rooms, staffing and shifts. Symmetric day pairs
-// share one total until a single one-hour meeting breaks that symmetry.
-function minimumPairSpread(lengths) {
-  if (lengths.some(n=>n!==60 && (n<120 || n>480)) || lengths.reduce((a,b)=>a+b,0)<1080) return 0;
-  let states=new Set(['0,0,0']);
-  for (const n of lengths.filter(n=>n!==60)) {
-    const next=new Set();
-    for (const key of states) for (let i=0;i<3;i++) {
-      const totals=key.split(',').map(Number);
-      totals[i]+=n/2;
-      next.add(totals.sort((a,b)=>a-b).join(','));
-    }
-    states=next;
-  }
-  let min=Infinity;
-  for (const key of states) {
-    const pair=key.split(',').map(Number), days=pair.concat(pair);
-    for (const n of lengths) if (n===60) days[days.indexOf(Math.min(...days))]+=60;
-    min=Math.min(min,Math.max(...days)-Math.min(...days));
-  }
-  return min;
-}
 function worsensFacultyPriority(before, after) {
   return after.ptflBelowMin > before.ptflBelowMin ||
     after.ptflDeficit > before.ptflDeficit + 0.001 || after.ptUnits > before.ptUnits + 0.001;
@@ -429,28 +407,32 @@ function instructorWaitsWorsen(a, b) {
 }
 
 function finalGapImproves(before, after) {
+  const ptflImproved = after.ptflDeficit < before.ptflDeficit - 0.001 || after.ptflBelowMin < before.ptflBelowMin;
   if (after.problem || after.missingHours || after.unnecessarySectionGaps ||
-      worsensFacultyPriority(before, after) || after.ptZeroLoad>before.ptZeroLoad ||
+      worsensFacultyPriority(before, after) || (!ptflImproved && after.ptZeroLoad > before.ptZeroLoad) ||
       after.roomsAtTarget < before.roomsAtTarget ||
       after.openingDays < before.openingDays ||
       after.shortDays > before.shortDays || after.spreadExcess > before.spreadExcess ||
       after.unevenSections > before.unevenSections) return false;
   const a = before.instructorGaps, b = after.instructorGaps;
   if (instructorWaitsWorsen(a,b)) return false;
-  if (b.maxGap < a.maxGap || b.over60 < a.over60 || b.over30 < a.over30 ||
+  if (ptflImproved || b.maxGap < a.maxGap || b.over60 < a.over60 || b.over30 < a.over30 ||
       b.excess < a.excess || (b.excess === a.excess && b.minutes < a.minutes)) return true;
   return b.excess <= a.excess && b.minutes <= a.minutes && after.roomsAtTarget >= before.roomsAtTarget &&
-    (after.unevenSections < before.unevenSections || after.spreadExcess < before.spreadExcess);
+    (after.unevenSections < before.unevenSections || after.spreadExcess < before.spreadExcess ||
+      (after.activeRooms ?? Infinity) < (before.activeRooms ?? Infinity));
 }
 function collegeDraftImproves(before, after) {
   if (after.problem || after.missingHours || after.unnecessarySectionGaps) return false;
   if (before.problem || before.missingHours || before.unnecessarySectionGaps) return true;
   if (worsensFacultyPriority(before, after)) return false;
   if (finalGapImproves(before, after)) return true;
+  const ptflImproved = after.ptflDeficit < before.ptflDeficit - 0.001 || after.ptflBelowMin < before.ptflBelowMin;
   const gains = [before.ptflBelowMin-after.ptflBelowMin, after.roomsAtTarget-before.roomsAtTarget,
+    (before.activeRooms ?? 0)-(after.activeRooms ?? 0),
     (before.ptflDeficit ?? 0)-(after.ptflDeficit ?? 0), (before.ptUnits ?? 0)-(after.ptUnits ?? 0),
     before.unevenSections-after.unevenSections, after.openingDays-before.openingDays,
-    before.ptZeroLoad-after.ptZeroLoad, before.shortDays-after.shortDays,
+    ptflImproved ? 0 : before.ptZeroLoad-after.ptZeroLoad, before.shortDays-after.shortDays,
     before.spreadExcess-after.spreadExcess];
   for (const key of ['roomGaps','instructorGaps']) for (const field of ['over30','over60','maxGap','minutes'])
     gains.push(before[key][field]-after[key][field]);
@@ -493,6 +475,7 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
     }
   }
   const roomTotals = audit.roomUse;
+  const activeRooms = [...roomTotals.values()].filter(m => m > 0).length;
   const roomsAtTarget = [...roomTotals.entries()].filter(([code, m]) =>
     m >= ROOM_WEEK_TARGET_HOURS[0] * 60 && m <= roomWeekMaxHours(code) * 60).length;
   const sections = ACADEMIC_SECTIONS.filter(s => s.termId === termId);
@@ -509,6 +492,6 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
     instructorGaps, roomGaps, ptflBelowMin, ptflDeficit, ptUnits, ptZeroLoad,
     ptMinLoad: ptLoads.length ? Math.min(...ptLoads) : 0,
     ptMaxLoad: ptLoads.length ? Math.max(...ptLoads) : 0,
-    roomsAtTarget, unevenSections, openingDays, shortDays, spreadExcess
+    activeRooms, roomsAtTarget, unevenSections, openingDays, shortDays, spreadExcess
   };
 }

@@ -115,12 +115,9 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             $room = activityLookup($db, "SELECT room_name_number FROM classrooms WHERE room_id = ?", [(int)($in['room_id'] ?? 0)]);
             return ['Resources', 'Removed room ' . ($room !== '' ? $room : '#' . (int)($in['room_id'] ?? 0))];
 
-        case 'schedules:save_faculty_qualifications':
-            if (!empty($in['remove_profile'])) return ['Resources', 'Removed the faculty profile of ' . activityPerson($db, $text('email'))];
-            return ['Resources', 'Updated the FCC certificates of ' . activityPerson($db, $text('email')) . ' (' . activityCount(count((array)($in['cert_ids'] ?? [])), 'certificate') . ')'];
         case 'schedules:save_faculty_availability':
             $hasMin = isset($in['min_load']) && $in['min_load'] !== '' && $in['min_load'] !== null;
-            return ['Resources', 'Updated the status, availability and max load of ' . activityPerson($db, $text('email')) . " ({$text('status')}, " . ($hasMin ? (int)$in['min_load'] . '–' : '') . (int)($in['max_load'] ?? 0) . ' units' . (!empty($in['seasoned']) ? ', seasoned' : '') . ')'];
+            return ['Resources', 'Updated the status, availability and max load of ' . activityPerson($db, $text('email')) . " ({$text('status')}, " . ($hasMin ? (int)$in['min_load'] . '–' : '') . (int)($in['max_load'] ?? 0) . ' units)'];
         case 'schedules:save_catalog_subject':
             $code = strtoupper($text('subject_code'));
             $orig = strtoupper($text('original_code'));
@@ -190,8 +187,7 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
 
         case 'schedules:generate_baseline':
             $items = (array)($in['schedules'] ?? []);
-            $byAi = count(array_filter($items, fn($c) => is_array($c) && !empty($c['aiPlaced']))) > 0;
-            return ['Schedule', ($byAi ? 'Applied an AI-drafted schedule for ' : 'Generated the schedule for ') . activityTerm($db, $in['term_id'] ?? 0) . ' (' . activityCount(count($items), 'class') . ')'];
+            return ['Schedule', 'Generated the schedule for ' . activityTerm($db, $in['term_id'] ?? 0) . ' (' . activityCount(count($items), 'class') . ')'];
         case 'schedules:bulk_save_schedules': return ['Schedule', 'Saved timetable changes for ' . activityTerm($db, $in['term_id'] ?? 0)];
         case 'schedules:restore_schedule': return ['Schedule', 'Undid the last generate for ' . activityTerm($db, $in['term_id'] ?? 0)];
         case 'schedules:publish_schedule': return ['Schedule', 'Published the timetable of ' . activityTerm($db, $in['term_id'] ?? 0)];

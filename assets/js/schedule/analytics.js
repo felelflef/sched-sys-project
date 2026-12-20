@@ -27,12 +27,6 @@ function reportRoomKind(r) {
   return reportNames[r.type] || r.type || 'Other';
 }
 
-function roomUseLabel(hours, room) {
-  if (!hours) return 'Unused';
-  if (hours >= roomWeekMaxHours(room)) return 'At weekly limit';
-  return hours < ROOM_WEEK_TARGET_HOURS[0] ? 'Below target' : 'Within target';
-}
-
 function reportRoomCandidates() {
   return ROOMS.filter(r => (!reportFilters.kind || reportRoomKind(r) === reportFilters.kind)
     && (!reportFilters.floor || String(r.floor) === reportFilters.floor));
@@ -87,16 +81,6 @@ function reportTerms(term) {
     return [t.id, `${t.termName}${sy ? ' · ' + sy.yearCode : ''} (${levelLabel})`];
   });
   return reportSelect('Semester', options, term.id, "reportFilters.room='';reportFilters.slot=null;setViewingTerm(Number(this.value))");
-}
-
-function reportGroups(items, key) {
-  const groups = new Map();
-  for (const item of items) {
-    const k = key(item);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(item);
-  }
-  return groups;
 }
 
 function utilizationReport(term) {

@@ -1,7 +1,7 @@
 const RELOAD_AFTER_ACTIONS = new Set([
   'save_school_year', 'delete_school_year', 'save_section',
   'auto_generate_sections', 'delete_section', 'delete_by_email',
-  'delete_catalog_subject', 'save_departments', 'save_faculty_qualifications', 'add_term_subjects', 'edit_user',
+  'delete_catalog_subject', 'save_departments', 'add_term_subjects', 'edit_user',
   'save_term', 'delete_term', 'save_certificate', 'delete_certificate', 'save_catalog_subject'
 ]);
 const MAX_DB_INT = 2147483647;
@@ -86,7 +86,6 @@ function mapServerClass(row, sections, subjects, indexes = null) {
     day: row.day_of_week,
     startTime: String(row.start_time).slice(0, 5),
     endTime: String(row.end_time).slice(0, 5),
-    aiPlaced: Number(row.ai_generated) === 1,
     locked: Number(row.is_locked) === 1
   };
 }
@@ -250,7 +249,6 @@ function applyServerFaculty(data) {
     fac.maxLoad = Number(row.max_load) || defaultLoadUnits(fac.status).max;
     fac.minLoad = row.min_load === null || row.min_load === undefined ? null : Number(row.min_load);
     fac.teachingLevel = TEACHING_LEVEL_NAMES[row.teaching_level] ? row.teaching_level : 'tertiary';
-    fac.seasoned = Number(row.seasoned) === 1;
     fac.availableDays = (row.available_days || '').split(',').filter(Boolean);
     fac.availableShifts = (row.available_shifts || '').split(',').filter(Boolean);
     const account = userByEmail.get(email);
@@ -647,12 +645,12 @@ function postScheduleAction(body) {
   });
 }
 
-function saveCertificateToServer(cert, isNew, removeClasses = false) {
-  return postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, subjects: cert.subjects || [], remove_classes: removeClasses });
+function saveCertificateToServer(cert, isNew) {
+  return postScheduleAction({ action: 'save_certificate', cert_id: isNew ? 0 : cert.id, cert_name: cert.name, areas: cert.areas, subjects: cert.subjects || [] });
 }
 
-function deleteCertificateFromServer(certId, removeClasses = false) {
-  return postScheduleAction({ action: 'delete_certificate', cert_id: certId, remove_classes: removeClasses });
+function deleteCertificateFromServer(certId) {
+  return postScheduleAction({ action: 'delete_certificate', cert_id: certId });
 }
 
 async function saveFacultyProfile(fac) {
@@ -666,7 +664,7 @@ async function saveFacultyProfile(fac) {
 }
 
 function saveFacultyAvailability(fac, profile = null) {
-  const body = { action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: fac.minLoad ?? defaultLoadUnits(fac.status).min, teaching_level: facultyTeachingLevel(fac), seasoned: fac.seasoned ? 1 : 0 };
+  const body = { action: 'save_faculty_availability', email: fac.email, status: fac.status, days: fac.availableDays || [], shifts: fac.availableShifts || [], max_load: facultyMaxUnits(fac), min_load: fac.minLoad ?? defaultLoadUnits(fac.status).min, teaching_level: facultyTeachingLevel(fac) };
   if (profile) return postScheduleAction({...body,...profile});
   return flushScheduleSave().then(() => postScheduleAction(body));
 }

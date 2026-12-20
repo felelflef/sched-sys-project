@@ -82,7 +82,6 @@ function renderFacultyCards() {
       <td>
         <div class="faculty-badges">
           <span class="badge" style="${level === 'shs' ? 'background:#F3E8FF; color:#6B21A8;' : level === 'mixed' ? 'background:#FEF3C7; color:#92400E;' : 'background:#DBEAFE; color:#1E40AF;'}" title="Levels this teacher may teach">${escapeHtml(TEACHING_LEVEL_NAMES[level])}</span>
-          ${fac.seasoned ? '<span class="badge" style="background:#FEF9C3; color:#854D0E;" title="Preferred when the generator hands out classes">Seasoned</span>' : ''}
         </div>
       </td>
       <td data-sort="${units}">${formatUnits(units)} / ${max}<br><small>Minimum ${min}</small></td>
@@ -168,8 +167,7 @@ window.submitDefaultLoads = async function() {
         shifts: f.availableShifts || [],
         max_load: nextMax,
         min_load: nextMin,
-        teaching_level: facultyTeachingLevel(f),
-        seasoned: f.seasoned ? 1 : 0
+        teaching_level: facultyTeachingLevel(f)
       });
       if (!res || !res.ok) { skippedOver++; continue; }
       f.minLoad = nextMin;
@@ -231,8 +229,7 @@ function readFacultySettings(prefix, status, teachingLevel) {
     maxLoad: load.max,
     availableDays: status === 'Part-time' ? picked.days : [],
     availableShifts: status === 'Part-time' ? picked.shifts : [],
-    certificates: readCertificatePicker(prefix + 'CertPicker'),
-    seasoned: document.getElementById(prefix + 'Seasoned').checked
+    certificates: readCertificatePicker(prefix + 'CertPicker')
   };
 }
 

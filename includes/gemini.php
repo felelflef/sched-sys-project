@@ -1,6 +1,6 @@
 <?php
-// Both features retry the same transient failures and send the API key via header.
-function requestGemini(array $payload, string $apiKey, bool $forSchedule): array {
+// Retries transient Gemini API failures and sends the API key via header.
+function requestGemini(array $payload, string $apiKey): array {
     $models = array_values(array_unique([getenv('GEMINI_MODEL') ?: 'gemini-flash-lite-latest', 'gemini-3.8-flash']));
     $body = json_encode($payload);
     $headers = ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey];
@@ -13,10 +13,10 @@ function requestGemini(array $payload, string $apiKey, bool $forSchedule): array
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT => $forSchedule ? 45 : 40,
+            CURLOPT_TIMEOUT => 40,
             CURLOPT_SSL_VERIFYPEER => true,
         ]);
-        if ($forSchedule || $attempt === 0) curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+        if ($attempt === 0) curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
         if (PHP_OS_FAMILY === 'Windows') curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
         $response = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

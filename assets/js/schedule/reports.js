@@ -87,8 +87,6 @@ function defaultVacancySearch() {
   };
 }
 let vacancySearch = defaultVacancySearch();
-let vacancyResults = [];
-let vacancyExportMeta = { headers: [], note: '' };
 
 function checkRoomAtTime(day, at = defaultVacancyTime()) {
   vacancySearch = { ...defaultVacancySearch(), day, at, dayIndex: 0 };
@@ -139,7 +137,6 @@ function vacancyCard() {
 function renderVacancies() {
   const f = vacancySearch, box = document.getElementById('vacancyRows');
   if (!box) return;
-  vacancyResults = [];
   const seatsInput = document.querySelector('#vacancyFilters input');
   if (seatsInput && !seatsInput.validity.valid) {
     box.innerHTML = '<p class="report-empty">Enter a positive minimum seat count.</p>';
@@ -153,16 +150,6 @@ function renderVacancies() {
   const dayPages = [];
   const found = new Set();
   let slotCount = 0;
-
-  vacancyExportMeta = atTime
-    ? {
-        headers: ['Day', 'Room', 'Room type', 'Floor', 'Seats', 'Status', 'Free window', `Free from ${reportClock(atMin)}`, 'Next class', 'Week left (h)'],
-        note: `Rooms free at ${reportClock(atMin)}${f.day ? ' on ' + f.day : ' (Mon–Sat)'}. Full uninterrupted free windows are shown; overlapping terms are excluded.`
-      }
-    : {
-        headers: ['Day', 'Room', 'Room type', 'Floor', 'Seats', 'Status', 'Free from', 'Until', 'Duration', 'Week left (h)'],
-        note: `All vacant rooms and free periods (30 min minimum)${f.day ? ' on ' + f.day : ' (Mon–Sat)'}. Overlapping terms are excluded.`
-      };
 
   for (const day of DAYS) {
     if (f.day && f.day !== day) continue;
@@ -209,7 +196,6 @@ function renderVacancies() {
         const [a, b] = m.span;
         const spanText = openingTime(a, b);
         const durText = `${openingDuration(b - atMin)} left from ${reportClock(atMin)}`;
-        vacancyResults.push([day, room.code, type, room.floor || '-', room.cap, status, spanText, durText, m.nextLabel, formatUnits(remaining)]);
         const extraSlots = free.filter(([x, y]) => x !== a || y !== b);
         const extraNote = extraSlots.length
           ? `<div class="ra-sub-times">Also free: ${extraSlots.map(([x, y]) => escapeHtml(openingTime(x, y))).join(', ')}</div>`
@@ -226,9 +212,6 @@ function renderVacancies() {
         ]);
       } else {
         slotCount += free.length;
-        free.forEach(([a, b]) => {
-          vacancyResults.push([day, room.code, type, room.floor || '-', room.cap, status, reportClock(a), reportClock(b), reportHours(b - a), formatUnits(remaining)]);
-        });
         const slotsHtml = free.map(([a, b]) =>
           `<div class="ra-slot-row"><span class="ra-time-chip">${escapeHtml(openingTime(a, b))}</span><small>${escapeHtml(openingDuration(b - a))}</small></div>`
         ).join('');
@@ -284,7 +267,7 @@ function reportStretchMinutes(stretches) {
   return { total, extended };
 }
 
-function computeRoomUtilization(activeTerm, roomList, usage = '') {
+function computeRoomUtilization(activeTerm, roomList) {
   const termClasses = activeTermClasses();
   const otherClasses = concurrentClasses(activeTerm.id);
   const allClasses = [...termClasses, ...otherClasses];
@@ -333,11 +316,6 @@ function computeRoomUtilization(activeTerm, roomList, usage = '') {
     const termHours = termMin / 60;
     const otherHours = Math.max(0, totalMin - termMin) / 60;
     const extendedHours = extendedMin / 60;
-    // Only included rooms contribute to the daily totals and capacity.
-    if (usage && roomUseLabel(hours, room) !== usage) {
-      for (const day of DAYS) allByRoomDay.delete(room.code + '|' + day);
-      continue;
-    }
     daily.forEach((st, di) => {
       dayTotals[di].minutes += st.total;
       dayTotals[di].extendedMinutes += st.extended;

@@ -1,6 +1,5 @@
 const RECOMMEND_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
 let slotRecommendations = [];
-let roomMergeSuggestions = [];
 
 function recommendTimeRange(start, end) {
   const a = formatTime12(start);
@@ -190,65 +189,4 @@ window.useEditRecommendation = function(index) {
   set('editScheduleEndTime', minutesToTime(o.start + o.meetings[0]));
   set('editScheduleRoom', o.room);
   set('editScheduleInstructor', o.teacher);
-};
-
-function findRoomMergeSuggestions() {
-  const { termClasses, isFree, roomMinutes } = recommendContext();
-  const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const minutes = { ...roomMinutes };
-  const taken = new Map();
-  const under = Object.keys(minutes).filter(r => minutes[r] / 60 < minRoomHours - 0.001).sort((a, b) => minutes[a] - minutes[b]);
-  const suggestions = [];
-  under.forEach(from => {
-    const fromClasses = termClasses.filter(c => c.room === from);
-    const moves = [];
-    const planned = { ...minutes };
-    const plannedTaken = new Map(taken);
-    for (const c of fromClasses) {
-      const sec = ACADEMIC_SECTIONS.find(s => s.code === c.section && s.termId === c.termId);
-      const subj = sec && curriculumSubjectFor(sec, c.subjectCode, sec.termId);
-      if (!subj || c.locked || sectionShiftProblem(c, sec)) return;
-      const part = classPart(c, subj, sec.program);
-      const start = timeToMinutes(c.startTime);
-      const end = timeToMinutes(c.endTime);
-      const to = ROOMS.filter(r => r.code !== from && (planned[r.code] || 0) > 0 && !under.includes(r.code)
-          && !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture')
-          && (planned[r.code] + end - start) / 60 <= roomWeekMaxHours(r) + 0.001
-          && isFree('room', c.day, r.code, start, end) && !(plannedTaken.get(`${r.code}|${c.day}`) || []).some(([s, e]) => start < e && end > s))
-        .sort((a, b) => (planned[b.code] || 0) - (planned[a.code] || 0))[0];
-      if (!to) return;
-      moves.push({ id: c.id, to: to.code });
-      planned[to.code] += end - start;
-      planned[from] -= end - start;
-      const key = `${to.code}|${c.day}`;
-      plannedTaken.set(key, [...(plannedTaken.get(key) || []), [start, end]]);
-    }
-    if (moves.length === 0) return;
-    Object.assign(minutes, planned);
-    plannedTaken.forEach((v, k) => taken.set(k, v));
-    const targets = [...new Set(moves.map(m => m.to))];
-    suggestions.push({ from, moves, hours: roomMinutes[from] / 60, targets: targets.map(t => ({ room: t, after: minutes[t] / 60 })) });
-  });
-  return suggestions;
-}
-
-function roomMergeLinesHtml() {
-  roomMergeSuggestions = findRoomMergeSuggestions();
-  return roomMergeSuggestions.map((s, i) => `
-    <li class="warn rec-merge"><span aria-hidden="true">→</span> Suggestion: move ${escapeHtml(s.from)}'s ${s.moves.length} class${s.moves.length === 1 ? '' : 'es'} (${formatUnits(s.hours)} hrs) into
-      ${s.targets.map(t => `${escapeHtml(t.room)} (→ ${formatUnits(Math.round(t.after * 10) / 10)} hrs)`).join(', ')}, same days and times; ${escapeHtml(s.from)} becomes free.
-      <button type="button" class="btn btn-outline btn-sm" onclick="applyRoomMerge(${i})">Apply Suggestion</button></li>`).join('');
-}
-
-window.applyRoomMerge = function(index) {
-  const s = roomMergeSuggestions[index];
-  if (!s) return;
-  s.moves.forEach(m => {
-    const c = MASTER_SCHEDULE_DATA.find(x => x.id === m.id);
-    if (c) c.room = m.to;
-  });
-  queueScheduleSave();
-  renderGrid();
-  updateScheduleStats();
-  renderGenerateSummary();
 };
