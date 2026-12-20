@@ -33,51 +33,34 @@ function renderFacultyCards() {
   setText('statPartTimeFaculty', FACULTY.length - fullTime);
 
   const levelFilter = document.getElementById('facultyLevelFilter')?.value;
-  const openUnits = Number(document.getElementById('facultyOpenUnits')?.value || 0);
-  const qualification = document.getElementById('facultySubjectFilter')?.value.trim().toLowerCase();
-  const courses = qualification && SUBJECTS.filter(s => (s.code+' '+s.title).toLowerCase().includes(qualification)
-    && (!levelFilter || catalogFitsLevel(s,levelFilter)));
   setText('facultyLoadTerm',termLabelFor(getActiveAcademicContext().activeTerm.id)+' · Assigned units include overlapping semesters.');
-  const loadFilter = document.getElementById('facultyLoadFilter')?.value || 'all';
   const totals = peakConcurrentUsage(concurrentClasses(getActiveAcademicContext().activeTerm.id),'instructor',classUnits);
   for (const c of activeTermClasses()) totals.set(c.instructor,(totals.get(c.instructor)||0)+classUnits(c));
-  const workload = new Map(FACULTY.map(f=>{
-    const units = totals.get(f.name)||0, max = facultyMaxUnits(f), min = facultyMinUnits(f);
-    const state = units>max ? 'Over maximum' : !units ? 'Unassigned' : units===max ? 'At maximum'
-      : units<min ? 'Below minimum' : 'Within load';
-    return [f,{units,max,min,state}];
-  }));
+  const workload = new Map(FACULTY.map(f=>[f,{units: totals.get(f.name)||0, max: facultyMaxUnits(f), min: facultyMinUnits(f)}]));
   const facIndex = new Map(FACULTY.map((f, i) => [f, i]));
   const filtered = sortByChoice(FACULTY.filter(fac => {
     const matchDept = deptFilter === 'all' || fac.dept === deptFilter;
     const matchStatus = statusFilter === 'all' || fac.status === statusFilter;
     const matchSearch = !searchVal || fac.name.toLowerCase().includes(searchVal) || fac.email.split('@')[0].toLowerCase().includes(searchVal);
-    const {units,max,min,state} = workload.get(fac);
-    if (openUnits>0 && max-units<openUnits) return false;
     if (levelFilter && !facultyTeachesLevel(fac,levelFilter)) return false;
-    if (courses && !courses.some(s=>isFacultyQualified(fac,s.code) &&
-        ['shs','tertiary'].some(l=>facultyTeachesLevel(fac,l) && catalogFitsLevel(s,l)))) return false;
-    const matches = loadFilter==='all' || loadFilter===state ||
-      (loadFilter==='Remaining capacity' && units<max) || (loadFilter==='Below minimum' && units<min) ||
-      (loadFilter==='No qualifications' && !fac.certificates?.length) ||
-      (loadFilter==='Limited availability' && hasLimitedTeachingHours(fac));
-    return matches && matchDept && matchStatus && matchSearch;
+    return matchDept && matchStatus && matchSearch;
   }), sortChoice, fac => facIndex.get(fac), fac => fac.name);
   setText('facultySummaryText', filtered.length === FACULTY.length
     ? `${FACULTY.length} faculty profiles`
     : `Showing ${filtered.length} of ${FACULTY.length} teachers`);
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No faculty members match the selected filters or search.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No faculty members match the selected filters or search.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered.map(fac => {
-    const {units,max,min,state} = workload.get(fac);
+    const {units,max,min} = workload.get(fac);
     const initials = nameInitials(fac.name);
-    const facultyActionBtns = isAdmin
-      ? `<button class="btn btn-outline btn-sm" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>`
-      : '';
+    const facultyActionBtns = [
+      `<button type="button" class="btn btn-outline btn-sm" onclick="viewTeacherSheet(${jsArg(fac.name)})">Timetable</button>`,
+      isAdmin ? `<button class="btn btn-outline btn-sm" onclick="openChangeFacultyDeptModal(${jsArg(fac.email)})">Edit Profile</button>` : ''
+    ].filter(Boolean).join(' ');
     const level = facultyTeachingLevel(fac);
     return `<tr>
       <td>
@@ -103,10 +86,7 @@ function renderFacultyCards() {
         </div>
       </td>
       <td data-sort="${units}">${formatUnits(units)} / ${max}<br><small>Minimum ${min}</small></td>
-      <td>${formatUnits(Math.max(0,max-units))}</td>
-      <td><span class="work-badge" data-state="${state}">${state}</span>
-        <button type="button" class="report-jump-link" onclick="viewTeacherSheet(${jsArg(fac.name)})">Timetable</button></td>
-      <td style="text-align:right;">${facultyActionBtns}</td>
+      <td style="text-align:right; white-space:nowrap;">${facultyActionBtns}</td>
     </tr>`;
   }).join('');
 }

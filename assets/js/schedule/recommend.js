@@ -113,7 +113,9 @@ window.renderSlotRecommendations = function() {
     box.innerHTML = '<p class="rec-hint">Enter the section and subject to see the recommended day, time, room and teacher.</p>';
     return;
   }
-  const missing = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === subj.code.toUpperCase() && p.scheduledMinutes < p.requiredMinutes);
+  const preferredPart = typeof slotModalState !== 'undefined' ? slotModalState.part : '';
+  const missingParts = sectionSubjectProgress(sec).filter(p => p.subject.code.toUpperCase() === subj.code.toUpperCase() && p.scheduledMinutes < p.requiredMinutes);
+  const missing = (preferredPart && missingParts.find(p => p.part === preferredPart)) || missingParts[0];
   if (!missing) {
     box.innerHTML = `<p class="rec-hint">Every hour of ${escapeHtml(subj.code)} is already on ${escapeHtml(sec.code)}'s timetable.</p>`;
     return;

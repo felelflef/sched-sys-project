@@ -1,18 +1,14 @@
 <div class="modal-overlay" id="editUserModal" style="display:none; z-index:1000;">
   <div class="modal dialog-card-440">
     <div class="dialog-head">
-      <h3 class="dialog-title">Edit Account</h3>
+      <h3 class="dialog-title">Edit Role</h3>
       <button class="btn-close" onclick="closeEditUserModal()" aria-label="Close">&times;</button>
     </div>
     <div style="padding:20px 24px;">
       <input type="hidden" id="editUserTargetEmail" value="" />
       <div class="info-panel">
-        <div style="font-size:0.857rem; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-secondary); font-weight:600; margin-bottom:2px;">Username</div>
+        <div style="font-size:0.857rem; text-transform:uppercase; letter-spacing:0.5px; color:var(--text-secondary); font-weight:600; margin-bottom:2px;">Account</div>
         <div id="editUsernameDisplay" style="font-size:0.929rem; font-weight:600; color:var(--text-primary);"></div>
-      </div>
-      <div class="form-group" style="margin-bottom:14px;">
-        <label class="form-label field-label" for="editUserNameInput">Full Name</label>
-        <input type="text" id="editUserNameInput" class="form-input" style="width:100%; padding:8px 12px; border-radius:6px; border:1px solid var(--border-subtle); font-size:0.929rem;" />
       </div>
       <div class="form-group" id="editUserRoleGroup" style="margin-bottom:14px;">
         <label class="form-label field-label" for="editUserRoleSelect">Account Role</label>
@@ -22,11 +18,11 @@
         </select>
         <span id="editRoleHint" class="field-hint"></span>
       </div>
-      <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Department, employment status, teaching loads, availability, and FCC certificates are managed in Faculty Profiles.</p>
+      <p style="margin:0; font-size:0.857rem; color:var(--text-secondary);">Name, department, employment status, teaching loads, availability, and FCC certificates are managed in Faculty Profiles.</p>
     </div>
     <div class="dialog-foot">
       <button class="btn btn-outline" onclick="closeEditUserModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="submitEditUser()">Save Changes</button>
+      <button class="btn btn-primary" onclick="submitEditUser()">Save Role</button>
     </div>
   </div>
 </div>

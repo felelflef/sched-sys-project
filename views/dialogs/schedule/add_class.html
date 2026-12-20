@@ -1,5 +1,5 @@
 <div class="modal-overlay" id="slotModal" style="display:none; z-index:1000;">
-  <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:450px; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
+  <div class="modal" style="background:#fff; border-radius:12px; width:100%; max-width:500px; box-shadow:0 20px 40px rgba(0,0,0,0.2); overflow:hidden;">
     <div class="dialog-head">
       <h3 id="slotModalTitle" class="dialog-title">Assign Teacher to Slot</h3>
       <button class="btn-close" onclick="closeSlotModal()" aria-label="Close">&times;</button>
@@ -10,31 +10,39 @@
       <div class="form-row grid-2col">
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="slotRoomSelect">Classroom</label>
-          <select id="slotRoomSelect" class="form-input"></select>
+          <select id="slotRoomSelect" class="form-input" onchange="handleSlotRoomChange()"></select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="slotDaySelect">Day</label>
-          <select id="slotDaySelect" class="form-input"></select>
+          <select id="slotDaySelect" class="form-input" onchange="handleSlotTimingChange()"></select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="slotStartSelect">Start Time</label>
-          <select id="slotStartSelect" class="form-input"></select>
+          <select id="slotStartSelect" class="form-input" onchange="handleSlotStartChange()"></select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="slotEndSelect">End Time</label>
-          <select id="slotEndSelect" class="form-input"></select>
+          <select id="slotEndSelect" class="form-input" onchange="handleSlotTimingChange()"></select>
         </div>
+      </div>
+
+      <div id="slotPairRow" class="slot-pair-row" hidden>
+        <label class="slot-pair-label">
+          <input type="checkbox" id="slotPairCheck" onchange="handleSlotPairToggle()" />
+          <span id="slotPairText">Also place paired day</span>
+        </label>
       </div>
 
       <div class="form-group" style="margin-bottom:14px;">
         <label class="form-label" for="slotFacultySelect">Teacher</label>
-        <select id="slotFacultySelect" class="form-input">
+        <select id="slotFacultySelect" class="form-input" onchange="handleSlotTeacherChange()">
         </select>
-        <span style="font-size:0.857rem; color:var(--text-secondary); margin-top:4px; display:block;">Choose a teacher registered in Faculty Profiles.</span>
+        <span style="font-size:0.857rem; color:var(--text-secondary); margin-top:4px; display:block;">Available qualified teachers are listed first with their current unit load.</span>
       </div>
 
       <div class="form-group" style="margin-bottom:14px;">
         <label class="form-label" for="slotSubjectInput">Course / Subject Code <span class="slot-required">Required</span></label>
+        <div id="slotUnscheduledPicks" class="slot-unscheduled-picks" hidden></div>
         <input type="text" id="slotSubjectInput" required list="subjectDatalist" aria-describedby="slotSubjectHint" class="form-input" placeholder="e.g. GE 2 or Rizal" oninput="handleSlotSubjectInput()" />
         <datalist id="subjectDatalist"></datalist>
         <span id="slotSubjectHint" class="slot-subject-hint" aria-live="polite">Type a course code, or part of a subject title to find its code.</span>
@@ -49,7 +57,7 @@
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label class="form-label" for="slotSectionInput">Section Name <span class="slot-required">Required</span></label>
-          <input type="text" id="slotSectionInput" required class="form-input" placeholder="e.g. BSIT 1A" oninput="handleSlotSubjectInput()" />
+          <input type="text" id="slotSectionInput" required class="form-input" placeholder="e.g. BSIT 1A" oninput="handleSlotSectionInput()" />
         </div>
       </div>
       <div id="slotRecommendations" class="rec-box" style="margin-top:14px;"></div>

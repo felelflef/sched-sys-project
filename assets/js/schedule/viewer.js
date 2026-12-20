@@ -93,7 +93,6 @@ function renderScheduleViewer() {
       viewerDefaultedFor = CURRENT_USER.email;
       viewerMode = 'teacher';
       viewerSelection.teacher = own.name;
-      if (!termClasses.some(c=>c.instructor===own.name)) document.getElementById('viewerOccupied').checked=false;
     }
   }
 
@@ -104,9 +103,7 @@ function renderScheduleViewer() {
     btn.setAttribute('aria-pressed', String(isActive));
   });
 
-  const occupied = document.getElementById('viewerOccupied').checked;
-  const used = new Set(termClasses.map(c => c[viewerMode === 'teacher' ? 'instructor' : viewerMode]));
-  const options = viewerOptions(activeTerm, termClasses).filter(o => !occupied || used.has(o.value));
+  const options = viewerOptions(activeTerm, termClasses);
   if (!options.some(o => o.value === viewerSelection[viewerMode])) {
     viewerSelection[viewerMode] = options.length ? options[0].value : '';
   }
@@ -184,7 +181,6 @@ window.setViewerSelection = function(value) {
 function viewTeacherSheet(name) {
   viewerTermId = null;
   viewerDefaultedFor = CURRENT_USER?.email;
-  document.getElementById('viewerOccupied').checked = false;
   viewerSelection.teacher = name;
   viewerMode = 'teacher';
   switchPage('viewer');
@@ -193,7 +189,6 @@ function viewTeacherSheet(name) {
 window.viewRoomSchedule = function(roomCode) {
   if (typeof closeClassDetailModal === 'function') closeClassDetailModal();
   viewerTermId = null;
-  document.getElementById('viewerOccupied').checked = false;
   viewerMode = 'room';
   viewerSelection.room = (roomCode || '').trim();
   switchPage('viewer');

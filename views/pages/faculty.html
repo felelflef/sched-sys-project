@@ -58,21 +58,6 @@
           </select>
         </div>
         <div class="filter-group">
-          <label for="facultyOpenUnits">Units needed</label>
-          <input type="number" class="form-input short-field" min="0" step="0.5" id="facultyOpenUnits" oninput="renderFacultyCards()" placeholder="Any">
-        </div>
-        <div class="filter-group">
-          <label for="facultySubjectFilter">Qualified for</label>
-          <input id="facultySubjectFilter" class="form-input compact-filter" type="search" placeholder="Subject code or title" oninput="renderFacultyCards()">
-        </div>
-        <div class="filter-group">
-          <label for="facultyLoadFilter">Workload</label>
-          <select id="facultyLoadFilter" onchange="renderFacultyCards()">
-            <option value="all">All workloads</option><option>Below minimum</option><option>Within load</option>
-            <option>At maximum</option><option>Over maximum</option><option>Unassigned</option>
-            <option>Remaining capacity</option><option>No qualifications</option><option>Limited availability</option>
-          </select>
-        </div><div class="filter-group">
           <label for="facultySearchInput">Search:</label>
           <input type="search" id="facultySearchInput" class="form-input filter-search" placeholder="Name or username..." oninput="renderFacultyCards()" />
         </div>
@@ -88,7 +73,7 @@
               <th style="width:140px;">Department</th>
               <th style="width:110px;">Status</th>
               <th style="width:110px;">Teaches</th>
-              <th>Assigned / max units</th><th>Remaining units</th><th>Workload</th>
+              <th>Assigned / max units</th>
               <th style="text-align:right;">Actions</th>
             </tr>
           </thead>

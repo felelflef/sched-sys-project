@@ -12,23 +12,6 @@ function closeExportMenu() {
   document.getElementById('btnExport')?.setAttribute('aria-expanded', 'false');
 }
 
-const printHiddenElements = [];
-window.addEventListener('beforeprint', () => {
-  const sheet = [...document.querySelectorAll('.module-page.active .timetable-sheet-card')].find(el => el.offsetParent !== null);
-  if (!sheet) return;
-  for (let el = sheet; el.parentElement && el !== document.body; el = el.parentElement) {
-    [...el.parentElement.children].forEach(sibling => {
-      if (sibling !== el && !sibling.classList.contains('print-hide')) {
-        sibling.classList.add('print-hide');
-        printHiddenElements.push(sibling);
-      }
-    });
-  }
-});
-window.addEventListener('afterprint', () => {
-  printHiddenElements.splice(0).forEach(el => el.classList.remove('print-hide'));
-});
-
 const PDF_TOOLS_MISSING = "The PDF tool couldn't load. Check your internet connection and reload the page.";
 let pdfExportBusy = false;
 
@@ -157,32 +140,34 @@ function drawSideSubjectList(pdf, head, classes, mode, x, y, width, weekMinutes)
   ];
 
   function measureTier(tier) {
-    const codeMaxW = width - (4 * tier.colStep + 6);
+    const labelMaxW = width - (4 * tier.colStep + 6);
     const items = rows.map(r => {
       const meta = rowMeta(r);
-      const title = pdfText(r.title);
+      const primary = pdfText(r.title || r.code) || '-';
+      const codeSub = r.title && r.code && r.title.trim().toUpperCase() !== r.code.trim().toUpperCase() ? pdfText(r.code) : '';
+      const subParts = [codeSub, meta].filter(Boolean);
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(tier.fontSize);
       if (tier.layout === 'oneLine') {
-        const codeText = fitLine(r.code, codeMaxW);
-        const codeW = pdf.getTextWidth(codeText + ' ');
+        const titleText = fitLine(primary, labelMaxW);
+        const titleW = pdf.getTextWidth(titleText + ' ');
         pdf.setFont('helvetica', 'normal');
-        const rest = [title, meta].filter(Boolean).join(' \u00B7 ');
-        const inlineText = codeMaxW - codeW > 8 && rest ? fitLine(rest, codeMaxW - codeW) : '';
-        return { r, code: [codeText], inlineX: x + 2 + codeW, inlineText, details: [], height: tier.pad + tier.step };
+        const rest = subParts.join(' \u00B7 ');
+        const inlineText = labelMaxW - titleW > 8 && rest ? fitLine(rest, labelMaxW - titleW) : '';
+        return { r, code: [titleText], inlineX: x + 2 + titleW, inlineText, details: [], height: tier.pad + tier.step };
       }
       if (tier.layout === 'twoLine') {
-        const codeText = fitLine(r.code, codeMaxW);
+        const titleText = fitLine(primary, labelMaxW);
         pdf.setFont('helvetica', 'normal');
-        const combined = [title, meta].filter(Boolean).join(' \u00B7 ');
+        const combined = subParts.join(' \u00B7 ');
         const detailLine = combined ? [fitLine(combined, width - 4)] : [];
-        return { r, code: [codeText], details: detailLine, height: tier.pad + (1 + detailLine.length) * tier.step };
+        return { r, code: [titleText], details: detailLine, height: tier.pad + (1 + detailLine.length) * tier.step };
       }
-      const code = pdf.splitTextToSize(pdfText(r.code) || '-', codeMaxW);
+      const code = pdf.splitTextToSize(primary, labelMaxW);
       pdf.setFont('helvetica', 'normal');
       const parts = tier.layout === 'combined'
-        ? [[title, meta].filter(Boolean).join(' \u00B7 ')].filter(Boolean)
-        : [title, meta].filter(Boolean);
+        ? [subParts.join(' \u00B7 ')].filter(Boolean)
+        : subParts;
       const details = parts.flatMap(value => pdf.splitTextToSize(pdfText(value) || '-', width - 4));
       return { r, code, details, height: tier.pad + (code.length + details.length) * tier.step };
     });
@@ -457,7 +442,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
       pdf.rect(margin + timeW, y, gridW - timeW, rowH, 'F');
     }
     pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(onHour ? 0.35 : 0.18);
+    pdf.setLineWidth(i === 0 || onHour ? 0.6 : 0.45);
     pdf.line(margin, y, margin + gridW, y);
     pdf.setFont('helvetica', onHour ? 'bold' : 'normal');
     pdf.setFontSize(onHour ? 8 : 7.5);
@@ -465,10 +450,10 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     pdf.text(formatTime12(minutesToTime(slotMin)), margin + timeW - 2, y + Math.min(4, rowH - 1.5), { align: 'right' });
   }
   pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(0.25);
+  pdf.setLineWidth(0.55);
   for (let i = 0; i <= DAYS.length; i++) {
     const x = margin + timeW + colW * i;
-    pdf.line(x, gridTop, x, gridBottom + footH);
+    pdf.line(x, top, x, gridBottom + footH);
   }
 
   const lineGap = size => size * 0.4;
@@ -487,26 +472,49 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     const boxW = colW - 1.2;
     const boxH = Math.max(2, y2 - y1 - 1.0);
     pdf.setFillColor(...fill);
-    pdf.setDrawColor(...edge);
-    pdf.setLineWidth(0.7);
+    pdf.setDrawColor(0, 0, 0);
+    pdf.setLineWidth(0.9);
     pdf.roundedRect(boxX, boxY, boxW, boxH, 1.4, 1.4, 'FD');
 
-    const part = classPartTag(c).match(/Lab$|Lecture$/)?.[0];
-    const code = pdfText(c.subjectCode || c.subjectTitle || '-');
-    const rawLines = [
-      [code + (part ? (part === 'Lab' ? ' LAB' : ' LEC') : ''), 'bold', 8.5, PDF_DARK],
-      [pdfText(mode === 'section' ? c.room : c.section), 'bold', 8, PDF_DARK],
-      [pdfText(mode === 'teacher' ? c.room : c.instructor), 'normal', 7.5, PDF_SLATE]
-    ].filter(([txt]) => txt);
+    const subjectName = pdfText(c.subjectTitle || c.subjectCode || '-');
+    const secondLine = pdfText(mode === 'section' ? c.room : c.section);
+    const thirdLine = pdfText(mode === 'teacher' ? c.room : c.instructor);
     const textW = boxW - 2;
+    const metaCount = (secondLine ? 1 : 0) + (thirdLine ? 1 : 0);
+    const titleSize = boxH >= 18 ? 7.6 : boxH >= 12 ? 7.0 : 6.4;
+    const metaSize = boxH >= 18 ? 7.2 : 6.6;
+    const maxTitleLines = boxH >= 20 ? 3 : boxH >= 11 ? 2 : 1;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(titleSize);
+    const splitTitle = pdf.splitTextToSize(subjectName, textW);
+    const titleLines = splitTitle.slice(0, maxTitleLines);
+    if (splitTitle.length > maxTitleLines) {
+      const lastIdx = maxTitleLines - 1;
+      titleLines[lastIdx] = fitText(splitTitle.slice(lastIdx).join(' '), textW, titleSize, titleSize);
+    }
+    const metaBudget = metaCount * lineGap(metaSize);
+    while (titleLines.length > 1 && titleLines.length * lineGap(titleSize) + metaBudget > boxH - 0.8) {
+      titleLines.pop();
+      const lastIdx = titleLines.length - 1;
+      titleLines[lastIdx] = fitText(splitTitle.slice(lastIdx).join(' '), textW, titleSize, titleSize);
+    }
     const fitted = [];
     let usedH = 0;
-    for (const [label, weight, preferredSize, color] of rawLines) {
+    titleLines.forEach(line => {
+      const step = lineGap(titleSize);
+      fitted.push([line, 'bold', titleSize, PDF_DARK, step]);
+      usedH += step;
+    });
+    const metaRaw = [
+      [secondLine, 'bold', metaSize, PDF_DARK],
+      [thirdLine, 'normal', Math.max(6.2, metaSize - 0.4), PDF_SLATE]
+    ].filter(([txt]) => txt);
+    for (const [label, weight, preferredSize, color] of metaRaw) {
       pdf.setFont('helvetica', weight);
-      const text = fitText(label, textW, preferredSize, 6.5);
+      const text = fitText(label, textW, preferredSize, 5.8);
       const size = pdf.getFontSize();
       const step = lineGap(size);
-      if (usedH + step > boxH - 0.6 && fitted.length) break;
+      if (usedH + step > boxH - 0.5 && fitted.length) break;
       fitted.push([text, weight, size, color, step]);
       usedH += step;
     }
@@ -524,8 +532,9 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
   pdf.setFillColor(241, 243, 247);
   pdf.rect(margin, gridBottom, gridW, footH, 'F');
   pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(0.25);
+  pdf.setLineWidth(0.6);
   pdf.line(margin, gridBottom, margin + gridW, gridBottom);
+  pdf.setLineWidth(0.55);
   for (let i = 0; i <= DAYS.length; i++) pdf.line(margin + timeW + colW * i, gridBottom, margin + timeW + colW * i, gridBottom + footH);
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.5);
@@ -543,7 +552,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     pdf.setFillColor(232, 239, 248);
     pdf.rect(margin, weekY, gridW, weekFootH, 'F');
     pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(0.25);
+    pdf.setLineWidth(0.6);
     pdf.line(margin, weekY, margin + gridW, weekY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(...PDF_NAVY);
@@ -551,7 +560,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     pdf.text(fitText(weekText, gridW - 6, 8, 6.5), margin + gridW / 2, weekY + 4.4, { align: 'center' });
   }
   pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(0.5);
+  pdf.setLineWidth(0.9);
   pdf.rect(margin, top, gridW, gridBottom + footH + weekFootH - top);
 
   const legendY = gridBottom + footH + weekFootH + 6;
@@ -560,10 +569,10 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
   pdf.setFontSize(7.5);
   const legend=yearColors ? ['1st year','2nd year','3rd year','4th year'].map((label,i)=>[label,PDF_YEAR_COLORS[i+1]]) :
     [['Lecture room', PDF_ROOM_COLORS.lecture], ['Computer lab', PDF_ROOM_COLORS.lab], ['Specialized lab (Kitchen, Bar, Tourism)', PDF_ROOM_COLORS.special]];
-  legend.forEach(([name, [fill, edge]]) => {
+  legend.forEach(([name, [fill]]) => {
     pdf.setFillColor(...fill);
-    pdf.setDrawColor(...edge);
-    pdf.setLineWidth(0.45);
+    pdf.setDrawColor(0, 0, 0);
+    pdf.setLineWidth(0.55);
     pdf.roundedRect(legendX, legendY - 3, 4, 4, 0.8, 0.8, 'FD');
     pdf.setTextColor(...PDF_GREY);
     pdf.text(name, legendX + 5.5, legendY);
@@ -642,7 +651,7 @@ function chooseTimetableBatch(mode, context) {
   dialog.className = 'batch-choice';
   dialog.setAttribute('aria-labelledby','batchTitle');
   dialog.innerHTML = '<h3 id="batchTitle">' + VIEWER_LABELS[mode] + ' timetables</h3><p>' + escapeHtml(label) +
-    '</p><div class="batch-fields"></div><label><input type="checkbox" checked> Exclude empty timetables</label>' +
+    '</p><div class="batch-fields"></div>' +
     '<p role="status"></p><button class="btn btn-outline">Cancel</button> <button class="btn btn-primary">Download PDF</button>';
   const fields = dialog.querySelector('.batch-fields');
   function field(key, name) {
@@ -669,8 +678,7 @@ function chooseTimetableBatch(mode, context) {
   function refresh() {
     const allowed = new Set(sections.filter(s=>(!program.value || program.value===s.program) &&
       (!year.value || year.value===String(s.year))).map(s=>s.code));
-    selected = options.filter(o=>(mode!=='section'||allowed.has(o.value)) &&
-      (!dialog.querySelector('input').checked || groups.has(o.value)));
+    selected = options.filter(o => mode !== 'section' || allowed.has(o.value));
     info.textContent = selected.length + ' selected';
     download.disabled = !selected.length;
   }
@@ -680,7 +688,7 @@ function chooseTimetableBatch(mode, context) {
   download.onclick = async () => {
     if (pdfExportBusy) return;
     pdfExportBusy = true;
-    dialog.querySelectorAll('input,select,button:last-child').forEach(el=>el.disabled=true);
+    dialog.querySelectorAll('select,button:last-child').forEach(el=>el.disabled=true);
     try {
       if (!await ensurePdfTools()) {
         alert(PDF_TOOLS_MISSING);

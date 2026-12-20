@@ -97,7 +97,12 @@ function splitIntoMeetings(totalMinutes) {
 
 const COLLEGE_DAY_PAIRS = [['Mon', 'Thu'], ['Tue', 'Fri'], ['Wed', 'Sat']];
 
-// A locked half of a pair fixes the other day and time.
+function collegePairDay(day) {
+  const pair = COLLEGE_DAY_PAIRS.find(p => p.includes(day));
+  return pair ? pair.find(d => d !== day) || '' : '';
+}
+
+// A retained meeting fixes the partner day, teacher and room. Its time is preferred.
 function collegeMeetingRule(subj, part, kept, final = false) {
   const { lec, lab } = subjectPartMinutes(subj);
   const expected = collegeProfile(subj);
@@ -135,9 +140,9 @@ function collegeMeetingRule(subj, part, kept, final = false) {
     const other = kept[1];
     if (kept.length !== 2 || !days || !days.includes(other.day) || fixed.day === other.day ||
         !fixed.instructor || fixed.instructor !== other.instructor ||
-        timeToMinutes(fixed.startTime) !== timeToMinutes(other.startTime) ||
+        !fixed.room || fixed.room !== other.room ||
         classMinutes(fixed) !== lengths[0] || classMinutes(other) !== lengths[1]) {
-      return { problem: 'Use two matching meetings on Mon/Thu, Tue/Fri or Wed/Sat with the same instructor, start time and duration. Review locked meetings.' };
+      return { problem: 'Use two equal-length meetings on Mon/Thu, Tue/Fri or Wed/Sat with the same instructor and room. Review locked meetings.' };
     }
     return null;
   }

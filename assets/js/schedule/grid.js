@@ -77,7 +77,84 @@ function setSheetSubtitle(text, activeTerm, activeSy) {
   el.dataset.term = `${activeTerm.termName} ${activeSy.yearCode}`;
 }
 
+function renderSectionUnscheduledBar(secMeta = null, filteredClasses = []) {
+  const bar = document.getElementById('sectionUnscheduledBar');
+  if (!bar) return;
+  if (gridMode !== 'section' || !canEditSchedule() || !secMeta) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const missing = sectionSubjectProgress(secMeta, filteredClasses).filter(p => p.scheduledMinutes < p.requiredMinutes);
+  if (!missing.length) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const totalLeft = formatUnits(missing.reduce((sum, p) => sum + (p.requiredMinutes - p.scheduledMinutes), 0) / 60);
+  bar.hidden = false;
+  bar.innerHTML = `<span class="section-unscheduled-title">Still to schedule (${totalLeft}h left):</span>`
+    + missing.map(p => {
+      const left = formatUnits((p.requiredMinutes - p.scheduledMinutes) / 60);
+      return `<button type="button" class="slot-pick-chip" data-code="${escapeHtml(p.subject.code)}" data-part="${escapeHtml(p.part)}" onclick="openUnscheduledSubjectSlot(this.dataset.code, this.dataset.part)" title="Schedule ${escapeHtml(p.subject.code)} — ${escapeHtml(p.subject.name)} (${left}h remaining)">${escapeHtml(p.label)} <span class="slot-pick-hrs">${left}h</span></button>`;
+    }).join('')
+    + '<span class="section-unscheduled-sub">Click a subject to pre-fill an open slot</span>';
+}
+
+window.openUnscheduledSubjectSlot = function(code, part) {
+  if (!canEditSchedule() || !currentSelectedSection) return;
+  const { activeTerm } = getActiveAcademicContext();
+  const sec = ACADEMIC_SECTIONS.find(s => s.termId === activeTerm.id && s.code === currentSelectedSection);
+  if (!sec) return;
+  const prog = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === String(code || '').toUpperCase() && (!part || p.part === part));
+  if (!prog || prog.scheduledMinutes >= prog.requiredMinutes) return;
+
+  const remaining = prog.requiredMinutes - prog.scheduledMinutes;
+  const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
+  const meetings = isCollege ? splitIntoPairMeetings(remaining) : splitIntoMeetings(remaining);
+  const preferTeacher = sectionChosenTeacher(sec, prog.subject.code)?.name || '';
+  const best = typeof recommendPlacements === 'function'
+    ? recommendPlacements({ sec, subj: prog.subject, part: prog.part, meetings, preferTeacher, limit: 1 })[0]
+    : null;
+
+  if (best) {
+    openManualSlotModal(best.days[0], minutesToTime(best.start), {
+      section: sec.code,
+      subjectCode: prog.subject.code,
+      part: prog.part,
+      durationMin: best.meetings[0],
+      room: best.room,
+      instructor: best.teacher,
+      paired: isCollege && best.days.length === 2
+    });
+    return;
+  }
+
+  const duration = Math.max(30, meetings[0] || remaining);
+  const [shiftFrom, shiftTo] = SHIFT_WINDOWS[sec.shift || 'AM'] || SHIFT_WINDOWS.AM;
+  const secClasses = activeTermClasses().filter(c => c.section === sec.code);
+  let fallbackDay = 'Mon';
+  let fallbackStart = shiftFrom;
+  outer: for (const d of DAYS) {
+    for (let s = shiftFrom; s + duration <= shiftTo; s += 30) {
+      const clash = secClasses.some(c => c.day === d && s < timeToMinutes(c.endTime) && (s + duration) > timeToMinutes(c.startTime));
+      if (!clash) {
+        fallbackDay = d;
+        fallbackStart = s;
+        break outer;
+      }
+    }
+  }
+  openManualSlotModal(fallbackDay, minutesToTime(fallbackStart), {
+    section: sec.code,
+    subjectCode: prog.subject.code,
+    part: prog.part,
+    durationMin: duration
+  });
+};
+
 function renderRoomOrTeacherGrid(tbody) {
+  renderSectionUnscheduledBar();
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const options = viewerOptions(activeTerm, gridMode === 'room' ? [] : activeTermClasses(),
     gridMode, { includeHistorical: false });
@@ -131,6 +208,7 @@ function renderGrid() {
 
   {
     if (!currentSelectedSection) {
+      renderSectionUnscheduledBar();
       setSheetSubtitle('', activeTerm, activeSy);
       document.getElementById('sheetSectionTitle').textContent = 'No Section Selected';
       document.getElementById('sheetStatLabel1').textContent = 'Total Units';
@@ -171,6 +249,7 @@ function renderGrid() {
     document.getElementById('sheetStudentsCount').textContent = String(secMeta.studentCount || 35);
     document.getElementById('sheetStatLabel3').textContent = 'Adviser';
     document.getElementById('sheetAdviser').textContent = sectionAdviserName(secMeta) || '—';
+    renderSectionUnscheduledBar(secMeta, filteredClasses);
   }
   tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule());
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
@@ -185,14 +264,13 @@ function classPartTag(item) {
 
 function classBlockHtml(item, mode = gridMode) {
   const title = item.subjectTitle?.trim();
-  const code = item.subjectCode?.trim() || title || 'Untitled subject';
-  const part = classPartTag(item).match(/Lab$|Lecture$/)?.[0] || '';
+  const code = item.subjectCode?.trim();
+  const subjectLabel = title || code || 'Untitled subject';
   const section = item.section || 'No section';
   const room = item.room || 'Room pending';
   const teacher = item.instructor || 'Teacher pending';
   return `<div class="class-block-details">
-    <strong class="class-section">${escapeHtml(code)}${part ? ` <span class="class-part">${escapeHtml(part)}</span>` : ''}</strong>
-    ${title && title !== code ? `<span class="class-subject">${escapeHtml(title)}</span>` : ''}
+    <strong class="class-subject">${escapeHtml(subjectLabel)}</strong>
     <strong class="class-room">${escapeHtml(mode === 'section' ? room : section)}</strong>
     <span class="class-professor">${escapeHtml(mode === 'teacher' ? room : teacher)}</span>
   </div>`;
