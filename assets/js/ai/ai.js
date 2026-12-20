@@ -1,5 +1,13 @@
 let isAiLoading = false;
 
+const AI_ACTION_LABELS = {
+  executive_summary: 'Pre-Publish Summary',
+  faculty_loads: 'PTFL & PT Load Audit',
+  room_usage: 'Room Usage & Vacant Slots',
+  bottlenecks: 'Bottlenecks & Missing Hours',
+  full_audit: 'Schedule Analysis'
+};
+
 async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   if (isAiLoading) return;
 
@@ -8,15 +16,17 @@ async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   const loadingIndicator = document.getElementById('aiLoadingIndicator');
   const querySummary = document.getElementById('aiQuerySummary');
   const askBtn = document.getElementById('aiAskBtn');
+  const quickBtns = document.querySelectorAll('.ai-quick-chip');
   const questionInput = document.getElementById('aiQuestionInput');
 
   isAiLoading = true;
   if (askBtn) askBtn.disabled = true;
+  quickBtns.forEach(btn => { btn.disabled = true; });
 
   if (resultsCard) resultsCard.style.display = 'block';
   if (loadingIndicator) loadingIndicator.style.display = 'flex';
   if (resultsContainer) resultsContainer.style.display = 'none';
-  if (querySummary) querySummary.textContent = customQuestion ? `Inquiry: "${customQuestion}"` : 'Schedule Analysis';
+  if (querySummary) querySummary.textContent = customQuestion ? `Inquiry: "${customQuestion}"` : (AI_ACTION_LABELS[action] || 'Schedule Analysis');
 
   try {
     let outputText = '';
@@ -47,6 +57,7 @@ async function runAiAnalysis(action = 'full_audit', customQuestion = '') {
   } finally {
     isAiLoading = false;
     if (askBtn) askBtn.disabled = false;
+    quickBtns.forEach(btn => { btn.disabled = false; });
     if (loadingIndicator) loadingIndicator.style.display = 'none';
     if (resultsContainer) resultsContainer.style.display = 'block';
   }

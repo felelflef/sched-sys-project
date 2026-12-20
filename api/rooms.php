@@ -56,7 +56,7 @@ if ($action === 'add' || $action === 'edit') {
 
 if ($action === 'add') {
     requireUniqueRoomName($db, $room_name_number);
-    $stmt = $db->prepare("INSERT INTO classrooms (room_name_number, room_type, capacity, floor_level, current_status) VALUES (?, ?, ?, ?, 'Vacant')");
+    $stmt = $db->prepare("INSERT INTO classrooms (room_name_number, room_type, capacity, floor_level) VALUES (?, ?, ?, ?)");
     $stmt->execute([$room_name_number, $room_type, $capacity, $floor_level]);
 
     $roomId = $db->lastInsertId();

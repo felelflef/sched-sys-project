@@ -1,4 +1,4 @@
-// Schedule generation UI: confirm modal, progress, summary banner, undo, and local draft test.
+// Schedule generation UI: confirm modal, progress, summary banner, and undo.
 
 function openConfirmRegenerateModal() {
   const modal = document.getElementById('confirmRegenerateModal');
@@ -256,9 +256,7 @@ function renderGenerateSummary(loadWarnings = null) {
   group('Teachers without classes', idleTeachers.map(f => chip('teacher', f.name)));
   const roomChip = r => chip('room', r, `${r} · ${formatUnits(roomHours[r])} h`);
   group(`Rooms over ${maxRoomHours} hours per week`, roomsOver.map(roomChip));
-  const merges = roomsUnder.length && level === 'tertiary' && typeof roomMergeLinesHtml === 'function' ? roomMergeLinesHtml() : '';
-  group(`Rooms below ${minRoomHours} hours per week`, roomsUnder.map(roomChip),
-    merges ? `<ul class="generate-summary-list gs-merge-list">${merges}</ul>` : '');
+  group(`Rooms below ${minRoomHours} hours per week`, roomsUnder.map(roomChip));
   group('Unused rooms', ROOMS.filter(r => !roomHours[r.code]).map(r => chip('room', r.code)));
 
   const total = Object.values(dayHours).reduce((sum, hours) => sum + hours, 0);
@@ -413,51 +411,3 @@ function queueUnassignedBannerRefresh() {
   if (!controls || typeof ResizeObserver === 'undefined') return;
   new ResizeObserver(() => panel.style.setProperty('--timetable-head-top', `${Math.max(0, controls.offsetHeight - 14)}px`)).observe(controls);
 })();
-
-// Local acceptance test. Only use data already loaded by the signed-in app.
-function testActiveScheduleDraft() {
-  if (!['localhost','127.0.0.1','[::1]'].includes(location.hostname) || !canEditSchedule()) return;
-  closeExportMenu();
-  const {activeTerm} = getActiveAcademicContext();
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
-  if (!sections.length) return alert('No sections in the selected term.');
-  const problem = scheduleDateProblem(activeTerm);
-  if (problem) return alert(problem);
-  const seed = generationSeed(activeTerm.id);
-  if (termSchoolLevel(activeTerm.id) === 'tertiary') {
-    const lockedProblem = retainedClassProblem(seed, sections, COLLEGE_GENERATOR_WINDOWS);
-    if (lockedProblem) return alert(lockedProblem);
-  }
-  const previous = UNASSIGNED_CLASSES, report = LAST_GENERATE_REPORT;
-  try {
-    const tasks = buildSchedulingTasks(activeTerm.id, sections);
-    if (sections.some(s => !tasks.some(t => t.sec === s))) return alert('Check sections without a curriculum.');
-    UNASSIGNED_CLASSES = [];
-    const started = performance.now();
-    const { draft, v } = withLocalGenerationWindows(activeTerm.id, () => {
-      const draft = generateBestSchedules({seed, tasks, retryMissing: true});
-      return { draft, v: verifyGeneratedSchedule(draft, tasks, activeTerm.id) };
-    });
-    const missingNotes = UNASSIGNED_CLASSES.slice(0, 5).map(u =>
-      [u.section, u.code, formatUnits(u.minutes / 60) + ' hrs missing', u.reason].join(' · '));
-    if (UNASSIGNED_CLASSES.length > 5) missingNotes.push('Plus ' + (UNASSIGNED_CLASSES.length - 5) + ' more incomplete components.');
-    const result = v.problem ? 'Validation failed. ' + v.problem
-      : v.missingHours ? 'Scheduled meetings passed validation. The timetable is incomplete.'
-      : 'All required hours scheduled. Validation passed.';
-    alert([
-      'Test only — nothing saved.',
-      result,
-      sections.length + ' sections · ' + draft.length + ' meetings · ' + formatUnits(v.missingHours) + ' hrs missing',
-      ...missingNotes,
-      'Student gaps to review: ' + v.unnecessarySectionGaps + '. Teacher waits over 30 minutes: ' + v.instructorGaps.over30,
-      seed.length + ' retained meetings · ' + ((performance.now() - started) / 1000).toFixed(1) + ' seconds'
-    ].join('\n'));
-  } finally {
-    UNASSIGNED_CLASSES = previous;
-    LAST_GENERATE_REPORT = report;
-  }
-}
-if (typeof location !== 'undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) {
-  const button = document.getElementById('testLocalSchedule');
-  if (button) button.hidden = false;
-}

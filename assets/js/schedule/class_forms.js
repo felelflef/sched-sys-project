@@ -105,7 +105,7 @@ function showClassDetails(classId) {
         <div style="font-size:0.964rem; color:var(--text-secondary); margin-top:2px;">${escapeHtml(item.subjectTitle || 'No title available')}</div>
       </div>
       <span class="badge" style="background:#EEF1F7; color:var(--accent-primary); font-weight:700; font-size:0.857rem; text-transform:uppercase;">
-        ${escapeHtml(item.type || 'Lecture')}${item.aiPlaced ? ' · Placed by AI' : ''}
+        ${escapeHtml(item.type || 'Lecture')}
       </span>
     </div>
 

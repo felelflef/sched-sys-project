@@ -87,7 +87,6 @@ window.openChangeFacultyDeptModal = function(identifier) {
   }
   document.getElementById('changeFacultyLevelSelect').value = facultyTeachingLevel(fac);
   renderCertificatePicker('changeFacultyCertPicker', fac.certificates || []);
-  document.getElementById('changeFacultySeasoned').checked = !!fac.seasoned;
   renderAvailabilityPicker('changeFaculty', fac.status || 'Full-time', fac.availableDays || [], fac.availableShifts || []);
   const originalHours = readAvailabilityPicker('changeFaculty');
   const availability = document.getElementById('changeFacultyAvailability');

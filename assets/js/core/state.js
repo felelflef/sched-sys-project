@@ -71,7 +71,7 @@ function facultySetupIssues(fac) {
   if (!DEPARTMENTS.includes(fac.dept)) missing.push('department');
   if (!['Full-time','Part-time'].includes(fac.status)) missing.push('employment status');
   if (!TEACHING_LEVEL_NAMES[fac.teachingLevel]) missing.push('teaching level');
-  const min = facultyMinUnits(fac, 'shs');
+  const min = facultyMinUnits(fac, facultyTeachingLevel(fac) === 'tertiary' ? 'tertiary' : 'shs');
   const max = facultyMaxUnits(fac);
   if (!Number.isInteger(min) || min < 0 || !Number.isInteger(max) || max < Math.max(3, min) || max > 40) missing.push('valid load');
   if (!facultyCertificates(fac).length) missing.push('FCC certificate');

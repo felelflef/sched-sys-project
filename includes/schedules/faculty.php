@@ -1,42 +1,5 @@
 <?php
 
-if ($action === 'save_faculty_qualifications') {
-
-    $findUser = $db->prepare("SELECT user_id FROM users WHERE email = ? AND role IN ('faculty', 'program-head')");
-    $findUser->execute([trim($input['email'] ?? '')]);
-    $userId = (int)$findUser->fetchColumn();
-    if (!$userId) {
-        jsonResponse(['success' => false, 'message' => 'That teacher has no user account in the database.'], 404);
-    }
-
-    $knownCerts = array_map('intval', $db->query("SELECT cert_id FROM fcc_certificates")->fetchAll(PDO::FETCH_COLUMN));
-    $certIds = array_values(array_unique(array_map('intval', is_array($input['cert_ids'] ?? null) ? $input['cert_ids'] : [])));
-    if (array_diff($certIds, $knownCerts)) {
-        jsonResponse(['success' => false, 'message' => 'One of those FCC certificates no longer exists. Please reload and try again.'], 400);
-    }
-
-    $held = $db->prepare("SELECT cert_id FROM faculty_certificates WHERE user_id = ?");
-    $held->execute([$userId]);
-    $heldIds = array_map('intval', $held->fetchAll(PDO::FETCH_COLUMN));
-    if (empty($input['remove_profile']) && !array_diff($heldIds, $certIds) && !array_diff($certIds, $heldIds)) {
-        setActivitySummary('');
-        jsonResponse(['success' => true, 'message' => 'FCC certificates saved']);
-    }
-
-    // A qualification edit must never remove meetings, even from older clients.
-    if (classesLosingQualification($db, ['userCerts' => [$userId => $certIds]])) {
-        rejectInput('Reassign affected classes before removing their FCC coverage.');
-    }
-    $db->beginTransaction();
-    $db->prepare("DELETE FROM faculty_certificates WHERE user_id = ?")->execute([$userId]);
-    $insertCert = $db->prepare("INSERT INTO faculty_certificates (user_id, cert_id) VALUES (?, ?)");
-    foreach ($certIds as $certId) {
-        $insertCert->execute([$userId, $certId]);
-    }
-    $db->commit();
-    jsonResponse(['success' => true, 'message' => 'FCC certificates saved']);
-}
-
 if ($action === 'save_certificate') {
     $certId = (int)($input['cert_id'] ?? 0);
     [$name, $areas, $subjects] = cleanCertificate($db, $input);
@@ -147,10 +110,9 @@ if ($action === 'save_faculty_availability') {
         $teachingLevel !== ($current['teaching_level'] ?: 'tertiary') ? $teachingLevel : null,
         $maxLoad < ((int)$current['max_load'] ?: 39) ? $maxLoad : null);
     if ($problem !== null) rejectInput('This teacher ' . lcfirst($problem) . ' Reassign those classes first.');
-    $seasoned = !empty($input['seasoned']) ? 1 : 0;
-    $values = [$status, implode(',', $days), implode(',', $shifts), $maxLoad, $minLoad, $teachingLevel, $seasoned];
-    $update = $db->prepare("UPDATE users SET employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?, seasoned = ?
-            WHERE user_id = ? AND (employment_status, available_days, available_shifts, max_load, min_load, teaching_level, seasoned) IS DISTINCT FROM (?, ?, ?, ?, ?, ?, ?)");
+    $values = [$status, implode(',', $days), implode(',', $shifts), $maxLoad, $minLoad, $teachingLevel];
+    $update = $db->prepare("UPDATE users SET employment_status = ?, available_days = ?, available_shifts = ?, max_load = ?, min_load = ?, teaching_level = ?
+            WHERE user_id = ? AND (employment_status, available_days, available_shifts, max_load, min_load, teaching_level) IS DISTINCT FROM (?, ?, ?, ?, ?, ?)");
     if ($profile) {
         $oldFullName = trim("{$current['first_name']} {$current['last_name']}");
         $newFullName = trim("{$first} {$last}");

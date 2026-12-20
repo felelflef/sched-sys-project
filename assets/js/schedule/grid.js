@@ -363,7 +363,6 @@ function timetableRowsHtml(filteredClasses, readOnly = false, mode = gridMode) {
           `${formatTime12(item.startTime)} - ${formatTime12(item.endTime)}`, item.room, item.instructor
         ].filter(Boolean).join(', ');
         const badges = [
-          item.aiPlaced ? '<span class="class-ai-badge" title="Placed by AI">AI</span>' : '',
           !readOnly && item.locked ? '<span class="class-lock-badge" title="Generate keeps this class in place">Locked</span>' : '',
           conflictReason ? `<span class="class-conflict-badge" title="${escapeHtml(conflictReason)}">Clash: ${escapeHtml(conflictReason)}</span>` : ''
         ].join('');
