@@ -334,10 +334,13 @@ if ($action === 'save_term_subject') {
     if ($subject_id <= 0) {
         requireTermExists($db, $term_id);
     } else {
-        $subjectTerm = $db->prepare("SELECT term_id, subject_code, program, year_level FROM term_subjects WHERE subject_id = ?");
+        $db->beginTransaction();
+        lockSubjectTimetables($db, [$subject_id], $input);
+        $subjectTerm = $db->prepare("SELECT term_id, subject_code, program, year_level FROM term_subjects WHERE subject_id = ? FOR UPDATE");
         $subjectTerm->execute([$subject_id]);
         $existingSubject = $subjectTerm->fetch();
         if (!$existingSubject) {
+            $db->rollBack();
             jsonResponse(['success' => false, 'message' => 'That subject no longer exists. Please reload and try again.'], 404);
         }
         $term_id = (int)$existingSubject['term_id'];
@@ -346,21 +349,35 @@ if ($action === 'save_term_subject') {
     $sameSubject = $db->prepare("SELECT COUNT(*) FROM term_subjects WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND program = ? AND year_level = ? AND subject_id <> ?");
     $sameSubject->execute([$term_id, $subject_code, $program, $year_level, $subject_id]);
     if ((int)$sameSubject->fetchColumn()) {
+        if ($db->inTransaction()) $db->rollBack();
         $yearName = $year_level >= 11 ? "Grade {$year_level}" : "Year {$year_level}";
         jsonResponse(['success' => false, 'message' => "{$subject_code} is already in this term for {$program} {$yearName}. No changes were made."], 409);
     }
 
     if ($subject_id > 0) {
-        $db->beginTransaction();
         $stmt = $db->prepare("UPDATE term_subjects SET subject_code=?, subject_name=?, units=?, lab_units=?, lecture_hours=?, lab_hours=?, subject_type=?, program=?, year_level=?, curriculum=?, is_included=? WHERE subject_id=?");
         $stmt->execute([$subject_code, $subject_name, $units, $lab_units, $lecture_hours, $lab_hours, $subject_type, $program, $year_level, $curriculum, $is_included, $subject_id]);
         $schedChanged = false;
         if (!$is_included || $existingSubject['program'] !== $program || (int)$existingSubject['year_level'] !== $year_level) {
             $schedChanged = deleteSubjectSchedules($db, $term_id, $existingSubject['subject_code'], $existingSubject['program'], (int)$existingSubject['year_level']);
+        } elseif (strcasecmp($existingSubject['subject_code'], $subject_code) !== 0 && !empty($input['unschedule']) && isset($input['expected_versions'])) {
+            // Select Subjects confirms unscheduling the old code before submitting.
+            $schedChanged = deleteSubjectSchedules($db, $term_id, $existingSubject['subject_code'], $program, $year_level);
         } elseif (strcasecmp($existingSubject['subject_code'], $subject_code) !== 0) {
             $renSched = $db->prepare("UPDATE schedules SET subject_code = ? WHERE term_id = ? AND UPPER(subject_code) = UPPER(?) AND UPPER(section_name) IN (SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND program = ? AND year_level = ?)");
             $renSched->execute([$subject_code, $term_id, $existingSubject['subject_code'], $term_id, $program, $year_level]);
             $schedChanged = $renSched->rowCount() > 0;
+        } elseif (!empty($input['unschedule']) && isset($input['expected_versions'])) {
+            // The same room may still fit a smaller section.
+            $del = $db->prepare("DELETE FROM schedules s USING classrooms r, academic_sections a,
+                json_to_recordset(CAST(? AS json)) AS affected(section text, room text)
+                WHERE s.room_id = r.room_id AND r.room_name_number = affected.room
+                  AND s.section_name = affected.section
+                  AND s.term_id = ? AND UPPER(s.subject_code) = UPPER(?)
+                  AND a.term_id = s.term_id AND a.program = ? AND a.year_level = ?
+                  AND UPPER(a.section_code) = UPPER(s.section_name)");
+            $del->execute([json_encode($input['unschedule']), $term_id, $existingSubject['subject_code'], $program, $year_level]);
+            $schedChanged = $del->rowCount() > 0;
         }
         if ($schedChanged) bumpScheduleVersion($db, $term_id);
         $db->commit();
@@ -369,6 +386,26 @@ if ($action === 'save_term_subject') {
         $stmt = $db->prepare("INSERT INTO term_subjects (term_id, subject_code, subject_name, units, lab_units, lecture_hours, lab_hours, subject_type, program, year_level, curriculum, is_included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([$term_id, $subject_code, $subject_name, $units, $lab_units, $lecture_hours, $lab_hours, $subject_type, $program, $year_level, $curriculum, $is_included]);
         jsonResponse(['success' => true, 'message' => 'Subject added', 'subject_id' => $db->lastInsertId()]);
+    }
+}
+
+function lockSubjectTimetables(PDO $db, array $ids, array $input): void {
+    if (!isset($input['expected_versions'])) return; // Older clients omit versions.
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $find = $db->prepare("SELECT term_id FROM term_subjects WHERE subject_id IN ($marks) ORDER BY term_id, subject_id FOR UPDATE");
+    $find->execute($ids);
+    $terms = $find->fetchAll(PDO::FETCH_COLUMN);
+    if (count($terms) !== count($ids)) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'error' => 'A selected subject no longer exists. Review the latest subject list.'], 409);
+    }
+    foreach (array_unique($terms) as $id) {
+        $version = $input['expected_versions'][$id] ?? null;
+        if (!is_int($version)) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'Reload the timetable before changing these subjects.'], 409);
+        }
+        lockScheduleVersion($db, (int)$id, $version);
     }
 }
 
@@ -381,6 +418,7 @@ function deleteSubjectSchedules(PDO $db, int $termId, string $code, string $prog
 if ($action === 'toggle_term_subject') {
     $subject_id = (int)($input['subject_id'] ?? 0);
     $db->beginTransaction();
+    lockSubjectTimetables($db, [$subject_id], $input);
     $find = $db->prepare("SELECT term_id, subject_code, program, year_level, is_included FROM term_subjects WHERE subject_id = ? FOR UPDATE");
     $find->execute([$subject_id]);
     $subj = $find->fetch();
@@ -403,6 +441,7 @@ if ($action === 'set_all_subjects_included') {
     $marks = implode(',', array_fill(0, count($ids), '?'));
     $included = !empty($input['is_included']) ? 1 : 0;
     $db->beginTransaction();
+    lockSubjectTimetables($db, $ids, $input);
     $stmt = $db->prepare("UPDATE term_subjects SET is_included = ? WHERE subject_id IN ($marks)");
     $stmt->execute(array_merge([$included], $ids));
     if (!$included) {
@@ -422,6 +461,7 @@ if ($action === 'set_all_subjects_included') {
 if ($action === 'delete_term_subject') {
     $subject_id = (int)($input['subject_id'] ?? 0);
     $db->beginTransaction();
+    lockSubjectTimetables($db, [$subject_id], $input);
     $find = $db->prepare("SELECT term_id, subject_code, program, year_level FROM term_subjects WHERE subject_id = ? FOR UPDATE");
     $find->execute([$subject_id]);
     if ($subj = $find->fetch()) {

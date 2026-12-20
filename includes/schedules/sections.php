@@ -27,15 +27,28 @@ if ($action === 'save_section_plan') {
     requireHomeRoomFits($db, $homeRoom, (int)$section['student_count'], $section['section_code']);
     $level = termSchoolLevel($db, (int)$section['term_id']);
     $qualifications = loadQualifications($db);
-    $findTeacher = $db->prepare("SELECT user_id, TRIM(CONCAT(first_name, ' ', last_name)) AS name, teaching_level FROM users WHERE email = ? AND role IN ('faculty', 'program-head') LIMIT 1");
-    $plan = [];
+    $entries = [];
+    $lookupEmails = [];
     foreach ((array)($input['subject_teachers'] ?? []) as $code => $email) {
         $code = strtoupper(trim((string)$code));
         $email = trim((string)$email);
         if ($code === '' || $email === '') continue;
         requireFieldLengths(['Subject code' => [$code, 20], 'Instructor email' => [$email, 100]]);
-        $findTeacher->execute([$email]);
-        $teacher = $findTeacher->fetch();
+        $entries[] = [$code, $email];
+        $lookupEmails[strtolower($email)] = strtolower($email);
+    }
+    $teachersByEmail = [];
+    if ($lookupEmails) {
+        $marks = implode(',', array_fill(0, count($lookupEmails), '?'));
+        $findTeachers = $db->prepare("SELECT user_id, email, TRIM(CONCAT(first_name, ' ', last_name)) AS name, teaching_level FROM users WHERE LOWER(email) IN ({$marks}) AND role IN ('faculty', 'program-head')");
+        $findTeachers->execute(array_values($lookupEmails));
+        foreach ($findTeachers->fetchAll() as $row) {
+            $teachersByEmail[strtolower((string)$row['email'])] = $row;
+        }
+    }
+    $plan = [];
+    foreach ($entries as [$code, $email]) {
+        $teacher = $teachersByEmail[strtolower($email)] ?? null;
         if (!$teacher) {
             jsonResponse(['success' => false, 'message' => "The instructor chosen for {$code} no longer has a faculty account. Please choose another."], 400);
         }
@@ -166,6 +179,15 @@ if ($action === 'save_section') {
         $stmt->execute([$section_code, $section_name, $program, $year_level, $student_count, $adviser, $shift, $homeRoom, $section_id]);
         if ($previousCode !== '' && $previousCode !== $section_code) {
             $db->prepare("UPDATE schedules SET section_name = ? WHERE UPPER(section_name) = UPPER(?) AND term_id = ?")->execute([$section_code, $previousCode, $term_id]);
+            foreach (['schedule_publications', 'schedule_snapshots'] as $jsonTable) {
+                rewriteJsonColumn($db, $jsonTable, 'term_id', 'schedule_json', function(array $rows) use ($previousCode, $section_code) {
+                    foreach ($rows as &$row) {
+                        if (strcasecmp((string)($row['section_name'] ?? ''), $previousCode) === 0) $row['section_name'] = $section_code;
+                    }
+                    unset($row);
+                    return $rows;
+                }, "term_id = {$term_id}");
+            }
         }
         $changed = $affected || $previousCode !== $section_code;
         if ($changed) bumpScheduleVersion($db, $term_id);

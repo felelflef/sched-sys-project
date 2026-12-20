@@ -28,9 +28,10 @@ function sortSubjectSetItems(items) {
 
 let catalogTab = 'subjects';
 function showCatalogTab(tab) {
-  catalogTab = tab === 'sets' ? 'sets' : 'subjects';
+  catalogTab = ['sets','curriculum'].includes(tab) ? tab : 'subjects';
+  if (catalogTab === 'curriculum') curriculum.browse();
   if (catalogTab === 'sets') renderSubjectSetTable();
-  [['subjects', 'catalogTabSubjects', 'subjectCatalogCard'], ['sets', 'catalogTabSets', 'subjectSetsCard']].forEach(([name, tabId, panelId]) => {
+  [['subjects', 'catalogTabSubjects', 'subjectCatalogCard'], ['curriculum','catalogTabCurriculum','programCurriculum'], ['sets', 'catalogTabSets', 'subjectSetsCard']].forEach(([name, tabId, panelId]) => {
     const isOpen = name === catalogTab;
     const tabButton = document.getElementById(tabId);
     const panel = document.getElementById(panelId);
@@ -224,26 +225,24 @@ async function submitSubjectSet() {
   let id = subjectSetDraft.id;
   const items = subjectSetDraft.items.map(item => ({ ...item }));
 
-  if (!IS_STANDALONE) {
-    subjectSetSaving = true;
-    const btn = document.getElementById('subjectSetSaveBtn');
-    btn.disabled = true;
-    try {
-      const res = await fetch('api/schedules.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        quietFailure: true,
-        body: JSON.stringify({ action: 'save_subject_set', set_id: id || 0, set_name: name, items })
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok || !body.success) return showSubjectSetError(body.message || 'The subject set could not be saved.');
-      id = Number(body.set_id) || id;
-    } catch (e) {
-      return showSubjectSetError('Could not reach the server, so the subject set was not saved.');
-    } finally {
-      subjectSetSaving = false;
-      btn.disabled = false;
-    }
+  subjectSetSaving = true;
+  const btn = document.getElementById('subjectSetSaveBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('api/schedules.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      quietFailure: true,
+      body: JSON.stringify({ action: 'save_subject_set', set_id: id || 0, set_name: name, items })
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.success) return showSubjectSetError(body.message || 'The subject set could not be saved.');
+    id = Number(body.set_id) || id;
+  } catch (e) {
+    return showSubjectSetError('Could not reach the server, so the subject set was not saved.');
+  } finally {
+    subjectSetSaving = false;
+    btn.disabled = false;
   }
 
   if (!id) id = SUBJECT_SETS.length ? Math.max(...SUBJECT_SETS.map(s => s.id)) + 1 : 1;
@@ -254,7 +253,6 @@ async function submitSubjectSet() {
   } else {
     SUBJECT_SETS.push({ id, name, items });
   }
-  saveStateToStorage();
   closeSubjectSetModal();
   renderSubjectSetTable();
 }
@@ -265,7 +263,6 @@ async function deleteSubjectSet(id) {
   if (!set) return;
   if (!(await askConfirm(`"${set.name}" will be deleted. Subjects already loaded into a term stay in that term.`, { title: 'Delete this subject set?', confirmLabel: 'Delete Set', danger: true }))) return;
   SUBJECT_SETS = SUBJECT_SETS.filter(s => s.id !== id);
-  saveStateToStorage();
   renderSubjectSetTable();
   postScheduleAction({ action: 'delete_subject_set', set_id: id });
 }
@@ -421,7 +418,6 @@ function submitLoadSubjectSet() {
       isIncluded: true
     });
   });
-  saveStateToStorage();
   closeLoadSubjectSetModal();
   renderSubjectOfferingTable();
 

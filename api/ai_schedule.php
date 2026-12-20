@@ -32,6 +32,13 @@ requireFieldLengths(['Instructions' => [$instructions, 500]]);
 
 $db = getDB();
 
+$aiDraftLimitKey = hash('sha256', 'ai-draft|' . ($_SESSION['user_id'] ?? '0'));
+$aiDraftLockSeconds = attemptLockSeconds($db, $aiDraftLimitKey, 30);
+if ($aiDraftLockSeconds > 0) {
+    jsonResponse(['success' => false, 'message' => 'Too many AI draft requests. Please wait ' . ceil($aiDraftLockSeconds / 60) . ' minute(s) and try again.'], 429);
+}
+recordFailedAttempt($db, $aiDraftLimitKey);
+
 $placeholders = implode(',', array_fill(0, count($sectionCodes), '?'));
 $stmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift, home_room FROM academic_sections WHERE term_id = ? AND section_code IN ($placeholders)");
 $stmt->execute(array_merge([$termId], array_map('strval', $sectionCodes)));
@@ -60,9 +67,9 @@ $qualifications = loadQualifications($db);
 $termLevel = termSchoolLevel($db, $termId);
 $teachers = [];
 foreach ($db->query("
-    SELECT user_id, email, CONCAT(first_name, ' ', last_name) AS name, employment_status, available_days, available_shifts, teaching_level, seasoned
+    SELECT user_id, email, CONCAT(first_name, ' ', last_name) AS name, employment_status, available_days, available_shifts, teaching_level, seasoned, min_load
     FROM users WHERE role IN ('faculty', 'program-head')
-    ORDER BY email
+    ORDER BY CASE WHEN employment_status = 'Full-time' THEN 0 ELSE 1 END, email
 ")->fetchAll() as $row) {
     $level = $row['teaching_level'] ?: 'tertiary';
     if ($level !== 'mixed' && $level !== $termLevel) {
@@ -72,12 +79,16 @@ foreach ($db->query("
     if (!$codes) {
         continue;
     }
-    $limited = $row['employment_status'] === 'Part-time' && $row['available_days'] !== '' && $row['available_shifts'] !== '';
+    $isPtfl = $row['employment_status'] === 'Full-time';
+    $limited = !$isPtfl && $row['available_days'] !== '' && $row['available_shifts'] !== '';
+    $minLoad = $isPtfl ? max($termLevel === 'shs' ? 30 : 24, (int)($row['min_load'] ?? 24)) : (int)($row['min_load'] ?? 0);
     $teachers[$row['email']] = [
         'name' => $row['name'],
         'subjects' => $codes,
+        'ptfl' => $isPtfl,
+        'min_load' => $minLoad,
         'availability' => $limited ? " [only {$row['available_days']}, " . (preg_match('/^\d\d:\d\d-\d\d:\d\d$/', $row['available_shifts']) ? "hours {$row['available_shifts']}" : "shifts {$row['available_shifts']}") . "]" : '',
-        'tags' => implode(', ', array_keys(array_filter(['part-time' => $row['employment_status'] === 'Part-time', 'seasoned' => !empty($row['seasoned'])]))),
+        'tags' => implode(', ', array_keys(array_filter(['PTFL' => $isPtfl, 'PT' => !$isPtfl, 'seasoned' => !empty($row['seasoned'])]))),
     ];
 }
 
@@ -86,9 +97,12 @@ $teacherLines = [];
 foreach (array_values($teachers) as $index => $teacher) {
     $id = 'T' . ($index + 1);
     $teacherNames[$id] = $teacher['name'];
-    $maxUnits = (int)($limits[$teacher['name']] ?? 39);
+    $maxUnits = (int)($limits[$teacher['name']] ?? ($teacher['ptfl'] ? 39 : 24));
+    $loadSpec = $teacher['ptfl']
+        ? "min {$teacher['min_load']}, max {$maxUnits} units, max 4 courses"
+        : "max {$maxUnits} units";
     $tags = $teacher['tags'] !== '' ? ", {$teacher['tags']}" : '';
-    $teacherLines[] = "{$id} = {$teacher['name']} (max {$maxUnits} units{$tags}){$teacher['availability']}: " . implode(', ', $teacher['subjects']);
+    $teacherLines[] = "{$id} = {$teacher['name']} ({$loadSpec}{$tags}){$teacher['availability']}: " . implode(', ', $teacher['subjects']);
 }
 $teacherIds = array_flip($teacherNames);
 
@@ -141,18 +155,23 @@ $prompt = "Create a weekly class timetable.\n\n"
     . "TEACHERS AND THE ONLY SUBJECTS EACH MAY TEACH:\n" . implode("\n", $teacherLines) . "\n\n"
     . "ALREADY BOOKED (day start end room teacher), never overlap these:\n" . ($bookedLines ? implode("\n", $bookedLines) : 'none') . "\n\n"
     . "RULES:\n"
-    . "- Give every subject of every section its full weekly lecture and lab hours, in meetings of 1 to 4 hours on different days.\n"
-    . "- Use only days {$allowedDaysText} and times from 06:30 to 19:00 in 24-hour HH:MM format.\n"
+    . "- Prioritize compact section schedules: place each section's classes back-to-back with no big idle gaps between classes on the same day.\n"
+    . "- Give every subject of every section its full weekly lecture and lab hours.\n"
+    . ($termLevel === 'tertiary'
+        ? "- College day pairing and session split: pair meetings strictly on Mon & Thu, Tue & Fri, or Wed & Sat with the SAME instructor, room, and start/end time. Split any component with 2 or more weekly hours into 2 equal sessions (e.g., 3h GE/lecture = 2x1.5h; IT/CS lab course = 2h lec as 2x1h + 3h lab as 2x1.5h; HRS 5-unit = 2x1h lec + 2x1.5h kitchen lab; HRS 7-unit = 2x1h lec + 2x2.5h kitchen lab; BSTM 3h lab = 2x1.5h). Keep 1-hour courses (such as Euthenics) as a single 1-hour session.\n"
+        : "- Give every subject of every section its full weekly lecture and lab hours, in meetings of 1 to 4 hours on different days.\n")
+    . "- Use only days {$allowedDaysText} and times from 06:30 to 19:00 in 24-hour HH:MM format (start classes as early as 06:30 AM).\n"
+    . "- Maximum 6 continuous class hours: neither a section nor a teacher may exceed 6 continuous hours on a day without at least a full 1-hour break.\n"
     . "- A room, teacher or section can never be in two classes at overlapping times.\n"
     . "- A teacher may only be given subjects listed for them, and must stay within their maximum units. A subject's meetings carry its units in proportion to their hours.\n"
+    . "- PTFL preparation limit: a teacher marked PTFL may teach at most 4 different course codes (preparations) in total.\n"
+    . "- Loading priority: prioritize PTFL teachers first—aim to load them to at least their minimum units (24 units for college) up to their maximum (39 units)—before assigning classes to PT (part-time) teachers.\n"
     . "- Shift hours: " . implode(', ', $shiftHours) . ".\n"
     . "- A teacher marked [only ...] may only teach on those days and within their listed hours or shift windows.\n"
     . "- The room must seat all the section's students. Lecture hours use Lecture rooms. Use the lab specified for each subject. CompLab always requires a computer lab. Tourism may use CompLab only if no Tourism Lab exists. A subject with both gets separate lecture and lab meetings, preferably with the same teacher.\n"
     . "- Every meeting must start and end within its section's shift hours.\n"
     . "- Keep each section in one room per room type as much as possible: use its home room when the room type fits, otherwise reuse the same room for its other classes.\n"
-    . "- Give part-time teachers their classes first, since their available times are limited.\n"
-    . "- When several teachers may teach a subject, prefer seasoned teachers, but keep loads balanced.\n"
-    . "- Spread the classes of different sections across the suitable rooms and across the week.\n";
+    . "- Fully utilize available rooms without unnecessary gaps or exceeding weekly limits; when choosing among equally available PTFL teachers, prefer seasoned teachers while keeping loads balanced.\n";
 
 if ($instructions !== '') {
     $prompt .= "\nSCHEDULER'S PREFERENCES (follow them when they don't break a rule above):\n" . $instructions . "\n";

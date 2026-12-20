@@ -62,13 +62,25 @@ function aiDraftRejectReason(raw, accepted, sections, termId, avoidSaturday = fa
   const toBlock = c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)];
   if (!sectionGetsBreakIn(sameDay.map(toBlock), start, end)) return 'Section needs a full 1-hour break before exceeding 6 hours';
 
+  const teacherSameDay = accepted.concat(concurrentClasses(termId))
+    .filter(c => c.instructor === raw.teacher && c.day === raw.day);
+  if (!sectionGetsBreakIn(teacherSameDay.map(toBlock), start, end)) return 'Teacher needs a full 1-hour break before exceeding 6 hours';
+
   const hours = (end - start) / 60;
   const part = classPart({ room: raw.room }, subject, section.program);
   const partHours = aiDraftPartHours(accepted, { section: raw.section, subjectCode: raw.subject, room: raw.room }, subject, section);
   if (partHours + hours > subjectPartMinutes(subject)[part] / 60) return `More ${part === 'lab' ? 'lab' : 'lecture'} hours than the subject requires`;
 
-  const addedUnits = subjectLoadUnits(subject, termId) * hours * 60 / (subjectWeeklyMinutes(subject) || hours * 60);
+  const addedUnits = componentLoadUnits(subject, termId, part, hours * 60);
   if (facultyLoadUnits(raw.teacher, accepted) + concurrentLoadUnits(raw.teacher, termId) + addedUnits > facultyMaxUnits(teacher) + 0.001) return 'Teacher would exceed their maximum load';
+
+  if (teacher.status === 'Full-time') {
+    const preps = new Set(accepted.concat(concurrentClasses(termId))
+      .filter(c => c.instructor === raw.teacher)
+      .map(c => String(c.subjectCode || '').trim().toUpperCase()));
+    preps.add(String(raw.subject || '').trim().toUpperCase());
+    if (preps.size > 4) return 'PTFL teacher exceeds four different courses (preparations)';
+  }
 
   return null;
 }
@@ -76,8 +88,8 @@ function aiDraftRejectReason(raw, accepted, sections, termId, avoidSaturday = fa
 function aiDraftBuildClass(raw, sections, termId, index) {
   const section = sections.find(s => s.code === raw.section);
   const subject = aiDraftSubjectsFor(section, termId).find(s => s.code === raw.subject);
-  const hours = (timeToMinutes(raw.end) - timeToMinutes(raw.start)) / 60;
-  const totalHours = subjectWeeklyMinutes(subject) / 60;
+  const minutes = timeToMinutes(raw.end) - timeToMinutes(raw.start);
+  const part = classPart({ room: raw.room }, subject, section.program);
   return {
     id: `AI-${index}`,
     aiPlaced: true,
@@ -88,7 +100,7 @@ function aiDraftBuildClass(raw, sections, termId, index) {
     subjectCode: raw.subject,
     subjectTitle: subject.name,
     type: subject.type,
-    units: Math.round((subject.units * hours / totalHours) * 100) / 100,
+    units: Math.round(componentLoadUnits(subject, termId, part, minutes) * 100) / 100,
     room: raw.room,
     instructor: raw.teacher,
     day: raw.day,
@@ -142,10 +154,6 @@ function aiDraftSetStage(stage) {
 }
 
 window.openAiDraftModal = function() {
-  if (IS_STANDALONE) {
-    alert('AI scheduling is not available in demo mode.');
-    return;
-  }
   if (!CURRENT_USER || CURRENT_USER.role === 'faculty') {
     alert('Only scheduling staff can generate schedules.');
     return;
@@ -365,7 +373,7 @@ window.applyAiDraft = async function() {
   try {
     const res = await saveTermSchedule('generate_baseline', termId, schedules, { strict: true, expected_version: expectedVersion });
     if (!res.ok) return;
-    const saved = !IS_STANDALONE ? await res.json().catch(() => null) : null;
+    const saved = await res.json().catch(() => null);
     closeAiDraftModal();
     await loadServerState();
     clearEditUndo();

@@ -1,151 +1,14 @@
-const VALID_USERS = {
-  'admin@sti.edu':   { name: 'System Administrator', role: 'admin',         initials: 'SA' },
-  'acah@sti.edu':    { name: 'Prof. IT Instructor',  role: 'faculty',       initials: 'IT' },
-  'proh@sti.edu':    { name: 'Program Head',         role: 'program-head',  initials: 'PH' },
-  'faculty@sti.edu': { name: 'Faculty Member',       role: 'faculty',       initials: 'FM' },
-};
-
 const ROLE_NAMES = { admin: 'Academic Head/Admin', 'program-head': 'Program Head/Assistant Principal', faculty: 'Faculty' };
 function roleName(role) {
   return ROLE_NAMES[role] || role || 'User';
 }
 
 let CURRENT_USER = null;
-
-let ROOMS = [
-  { code: 'CL-101', floor: '1F', type: 'CompLab', cap: 35, name: 'Computer Laboratory 1' },
-  { code: 'CL-102', floor: '1F', type: 'CompLab', cap: 35, name: 'Computer Laboratory 2' },
-  { code: 'CL-103', floor: '1F', type: 'CompLab', cap: 40, name: 'Computer Laboratory 3' },
-  { code: 'CL-104', floor: '1F', type: 'CompLab', cap: 30, name: 'Computer Laboratory 4' },
-  { code: 'LR-101', floor: '1F', type: 'Lecture', cap: 40, name: 'Lecture Room 101' },
-  { code: 'LR-102', floor: '1F', type: 'Lecture', cap: 40, name: 'Lecture Room 102' },
-  { code: 'LR-103', floor: '1F', type: 'Lecture', cap: 40, name: 'Lecture Room 103' },
-  { code: 'Kitchen Lab', floor: '1F', type: 'Special', cap: 40, name: 'Culinary Arts Kitchen Lab' },
-
-  { code: 'LR-201', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 201' },
-  { code: 'LR-202', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 202' },
-  { code: 'LR-203', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 203' },
-  { code: 'LR-204', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 204' },
-  { code: 'LR-205', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 205' },
-  { code: 'LR-206', floor: '2F', type: 'Lecture', cap: 40, name: 'Lecture Room 206' },
-
-  { code: 'LR-301', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 301' },
-  { code: 'LR-302', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 302' },
-  { code: 'LR-303', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 303' },
-  { code: 'LR-304', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 304' },
-  { code: 'LR-305', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 305' },
-  { code: 'LR-306', floor: '3F', type: 'Lecture', cap: 40, name: 'Lecture Room 306' },
-  { code: 'Tourism Lab', floor: '3F', type: 'Special', cap: 30, name: 'Tourism & Hospitality Mock Center' }
-];
-
-let SUBJECTS = [
-  { code: "GE 1", title: "Understanding the Self", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 2", title: "Readings in Philippine History", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 3", title: "The Contemporary World", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 4", title: "Mathematics in the Modern World", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 5", title: "Purposive Communication", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 6", title: "Art Appreciation", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 7", title: "Science, Technology and Society", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 8", title: "Ethics", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "GE 9", title: "Life and Works of Rizal", dept: "General Education", units: 3, level: 'tertiary' },
-  { code: "PATHFIT 1", title: "Movement Competency Training", dept: "PE & NSTP", units: 2, level: 'tertiary' },
-  { code: "PATHFIT 2", title: "Exercise-based Fitness Activities", dept: "PE & NSTP", units: 2, level: 'tertiary' },
-  { code: "PATHFIT 3", title: "Sports and Dance", dept: "PE & NSTP", units: 2, level: 'tertiary' },
-  { code: "PATHFIT 4", title: "Outdoor and Adventure Activities", dept: "PE & NSTP", units: 2, level: 'tertiary' },
-  { code: "NSTP 1", title: "National Service Training Program 1", dept: "PE & NSTP", units: 3, level: 'tertiary' },
-  { code: "NSTP 2", title: "National Service Training Program 2", dept: "PE & NSTP", units: 3, level: 'tertiary' },
-  { code: "COMP 101", title: "Introduction to Computing", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "COMP 102", title: "Computer Programming 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "COMP 103", title: "Computer Programming 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "COMP 104", title: "Data Structures and Algorithms", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "COMP 105", title: "Information Management", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "COMP 106", title: "Applications Development and Emerging Technologies", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 102", title: "Human Computer Interaction", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 103", title: "Networking 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 104", title: "Networking 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 105", title: "Web Systems and Technologies", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 106", title: "Integrative Programming and Technologies", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 107", title: "Information Assurance and Security", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 108", title: "Systems Integration and Architecture", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 109", title: "Systems Administration and Maintenance", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 110", title: "Mobile Application Development", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 111", title: "Cloud Computing", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 112", title: "Capstone Project 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "IT 113", title: "Capstone Project 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 101", title: "Discrete Structures 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 102", title: "Discrete Structures 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 103", title: "Object-Oriented Programming", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 104", title: "Algorithms and Complexity", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 105", title: "Automata Theory and Formal Languages", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 106", title: "Programming Languages", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 107", title: "Software Engineering 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 108", title: "Software Engineering 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 109", title: "Operating Systems", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 110", title: "Architecture and Organization", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 111", title: "Networks and Communications", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 112", title: "Machine Learning", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 113", title: "Data Science and Analytics", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 114", title: "Thesis 1", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "CS 115", title: "Thesis 2", dept: "IT / Computing", units: 3, level: 'tertiary' },
-  { code: "MAWD 101", title: "Computer Programming (Java) 1", dept: "IT / Computing", units: 3, level: 'shs' },
-  { code: "MAWD 102", title: "Computer Programming (Java) 2", dept: "IT / Computing", units: 3, level: 'shs' },
-  { code: "MAWD 103", title: "Web Development (HTML, CSS and JavaScript)", dept: "IT / Computing", units: 3, level: 'shs' },
-  { code: "MAWD 104", title: "Mobile App Development", dept: "IT / Computing", units: 3, level: 'shs' },
-  { code: "THC 101", title: "Macro Perspective of Tourism and Hospitality", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 102", title: "Risk Management as Applied to Safety, Security and Sanitation", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 103", title: "Quality Service Management in Tourism and Hospitality", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 104", title: "Philippine Culture and Tourism Geography", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 105", title: "Micro Perspective of Tourism and Hospitality", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 106", title: "Tourism and Hospitality Marketing", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 107", title: "Legal Aspects in Tourism and Hospitality", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 108", title: "Multicultural Diversity in the Workplace", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "THC 109", title: "Entrepreneurship in Tourism and Hospitality", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 101", title: "Tour and Travel Management", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 102", title: "Sustainable Tourism", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 103", title: "Global Culture and Tourism Geography", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 104", title: "Transportation Management", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 105", title: "Tourism Policy Planning and Development", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 106", title: "Applied Business Tools and Technologies (GDS)", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 107", title: "Introduction to MICE", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 108", title: "Airline Management and Operations", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TPC 109", title: "Research in Tourism", dept: "Tourism", units: 3, level: 'tertiary' },
-  { code: "TOPER 101", title: "Travel and Tour Services", dept: "Tourism", units: 3, level: 'shs' },
-  { code: "TOPER 102", title: "Local Guiding Services", dept: "Tourism", units: 3, level: 'shs' },
-  { code: "TOPER 103", title: "Front Office Services (SHS)", dept: "Tourism", units: 3, level: 'shs' },
-  { code: "TOPER 104", title: "Events Management", dept: "Tourism", units: 3, level: 'shs' },
-  { code: "HRS 101", title: "Cookery", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "HRS 102", title: "Food and Beverage Services", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "HRS 103", title: "Bread and Pastry Production", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "HRS 104", title: "Housekeeping", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "HRS 105", title: "Front Office Services", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "HRS 106", title: "Customer Communication Services", dept: "Hospitality & Culinary", units: 3, level: 'tertiary' },
-  { code: "CUART 101", title: "Kitchen Safety and Sanitation", dept: "Hospitality & Culinary", units: 3, level: 'shs' },
-  { code: "CUART 102", title: "Culinary Cookery", dept: "Hospitality & Culinary", units: 3, level: 'shs' },
-  { code: "CUART 103", title: "Baking and Pastry", dept: "Hospitality & Culinary", units: 3, level: 'shs' },
-  { code: "CUART 104", title: "Food and Beverage Service (SHS)", dept: "Hospitality & Culinary", units: 3, level: 'shs' },
-  { code: "SHS 101", title: "Effective Communication", dept: "General Education", units: 3, level: 'shs' },
-  { code: "SHS 102", title: "General Mathematics", dept: "General Education", units: 3, level: 'shs' },
-  { code: "SHS 103", title: "General Science", dept: "General Education", units: 3, level: 'shs' },
-  { code: "SHS 104", title: "Life and Career Skills", dept: "General Education", units: 3, level: 'shs' },
-  { code: "SHS 105", title: "Pag-aaral ng Kasaysayan at Lipunang Pilipino", dept: "General Education", units: 3, level: 'shs' },
-  { code: "SHS 106", title: "Physical Education and Health", dept: "PE & NSTP", units: 2, level: 'shs' }
-];
-
-let DEPARTMENTS = ["IT / Computing","Tourism","Hospitality & Culinary","Business & Entrepreneurship","Arts & Social Sciences","General Education","PE & NSTP"];
-
-let FACULTY = [
-  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [1], bg: '#25447A' },
-  { name: 'Program Head', email: 'proh@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, certificates: [1], bg: '#2E7D5B' },
-  { name: 'Faculty Member', email: 'faculty@sti.edu', dept: 'IT / Computing', status: 'Full-time', maxLoad: 39, certificates: [1], bg: '#6C3483' },
-  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', dept: 'Tourism', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [2], bg: '#0E7490' },
-  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', dept: 'Hospitality & Culinary', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [3], bg: '#D97706' },
-  { name: 'Prof. Business Faculty', email: 'business@sti.edu', dept: 'Business & Entrepreneurship', status: 'Full-time', maxLoad: 39, teachingLevel: 'shs', certificates: [4], bg: '#2563EB' },
-  { name: 'Prof. Arts & Humanities', email: 'arts@sti.edu', dept: 'Arts & Social Sciences', status: 'Part-time', maxLoad: 24, minLoad: 15, teachingLevel: 'shs', certificates: [5], bg: '#BE185D' },
-  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', dept: 'General Education', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [6], bg: '#0D9488' },
-  { name: 'Coach PE Instructor', email: 'pe@sti.edu', dept: 'PE & NSTP', status: 'Full-time', maxLoad: 39, teachingLevel: 'mixed', certificates: [7], bg: '#4B5563' }
-];
-
-let FCC_CERTIFICATES = DEPARTMENTS.map((dept, i) => ({ id: i + 1, name: `FCC - ${dept}`, areas: [dept], subjects: [] }));
+let ROOMS = [];
+let SUBJECTS = [];
+let DEPARTMENTS = [];
+let FACULTY = [];
+let FCC_CERTIFICATES = [];
 
 function certificateCovers(cert, subjectCode, area) {
   if (!area || !(cert.areas || []).includes(area)) return false;
@@ -348,22 +211,11 @@ function canManageData() {
   return !!(CURRENT_USER && (CURRENT_USER.role === 'admin' || CURRENT_USER.role === 'program-head'));
 }
 
-let USERS = [
-  { name: 'System Administrator', email: 'admin@sti.edu', role: 'admin', roleLabel: ROLE_NAMES.admin, lastActive: 'Just now', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. IT Instructor', email: 'acah@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '5 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Program Head', email: 'proh@sti.edu', role: 'program-head', roleLabel: ROLE_NAMES['program-head'], lastActive: '10 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Faculty Member', email: 'faculty@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '15 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Tourism Faculty', email: 'tourism@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '20 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Chef Hospitality Faculty', email: 'hospitality@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '25 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Business Faculty', email: 'business@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '30 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Prof. Arts & Humanities', email: 'arts@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '35 min ago', status: 'Online', employmentType: 'Part-time' },
-  { name: 'Prof. GenEd Instructor', email: 'gened@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '40 min ago', status: 'Online', employmentType: 'Full-time' },
-  { name: 'Coach PE Instructor', email: 'pe@sti.edu', role: 'faculty', roleLabel: ROLE_NAMES.faculty, lastActive: '45 min ago', status: 'Online', employmentType: 'Full-time' }
-];
+let USERS = [];
 
 const MODULE_TITLES = {
-  schedule: { title: 'Master Schedule', sub: 'Set up the term and build the weekly timetable' },
-  viewer:   { title: 'View Schedule', sub: 'Weekly timetables by section, teacher or room' },
+  schedule: { title: 'Master Schedule', sub: 'Set up the semester and build the weekly timetable' },
+  viewer:   { title: 'View Timetables', sub: 'Weekly timetables by section, teacher or room' },
   reports:  { title: 'Room Utilization', sub: 'Explore occupancy, compare rooms and find available times' },
   rooms:    { title: 'Room Information', sub: 'Rooms, capacity and weekly schedules' },
   faculty:  { title: 'Faculty Profiles', sub: 'Teachers and the subjects they can teach' },
@@ -376,10 +228,7 @@ let ACTIVE_SCHEDULE_STEP = 7;
 let SCHEDULE_SNAPSHOTS = [];
 let SCHEDULE_PUBLICATIONS = [];
 
-let SCHOOL_YEARS = [
-  { id: 1, yearCode: 'AY 2026-2027', isActive: true,  created: '2026-06-01' },
-  { id: 2, yearCode: 'AY 2027-2028', isActive: false, created: '2026-10-15' }
-];
+let SCHOOL_YEARS = [];
 
 const LEVEL_PROGRAMS = { tertiary: ['BSCS', 'BSIT', 'BSTM', 'HRS'], shs: ['HTCUA', 'HTTO', 'ASSH', 'B&E', 'ICT-SCPT'] };
 const LEVEL_YEARS = { tertiary: [1, 2, 3, 4], shs: [11, 12] };
@@ -431,101 +280,19 @@ function termsOfYear(yearId) {
     .sort((a, b) => String(a.startDate || '').localeCompare(String(b.startDate || '')) || a.id - b.id);
 }
 
-let SCHOOL_TERMS = [
-  { id: 1, yearId: 1, termName: '1st Sem', level: 'tertiary', startDate: '2026-08-17', endDate: '2026-12-18', status: 'active', isActive: true },
-  { id: 2, yearId: 1, termName: '2nd Sem', level: 'tertiary', startDate: '2027-01-11', endDate: '2027-05-28', status: 'draft',  isActive: false },
-  { id: 3, yearId: 1, termName: 'Summer', level: 'tertiary',  startDate: '2027-06-07', endDate: '2027-07-23', status: 'draft',  isActive: false },
-  { id: 7, yearId: 1, termName: '1st Term', level: 'shs', startDate: '2026-08-16', endDate: '2026-11-14', status: 'draft', isActive: false },
-  { id: 8, yearId: 1, termName: '2nd Term', level: 'shs', startDate: '2026-11-23', endDate: '2027-02-26', status: 'draft', isActive: false },
-  { id: 9, yearId: 1, termName: '3rd Term', level: 'shs', startDate: '2027-03-08', endDate: '2027-05-28', status: 'draft', isActive: false },
-  { id: 13, yearId: 1, termName: 'Summer', level: 'shs', startDate: '2027-06-07', endDate: '2027-07-23', status: 'draft', isActive: false },
-  { id: 4, yearId: 2, termName: '1st Sem', level: 'tertiary', startDate: '2027-08-16', endDate: '2027-12-17', status: 'draft',  isActive: false },
-  { id: 5, yearId: 2, termName: '2nd Sem', level: 'tertiary', startDate: '2028-01-10', endDate: '2028-05-26', status: 'draft',  isActive: false },
-  { id: 6, yearId: 2, termName: 'Summer', level: 'tertiary',  startDate: '2028-06-05', endDate: '2028-07-21', status: 'draft',  isActive: false },
-  { id: 10, yearId: 2, termName: '1st Term', level: 'shs', startDate: '2027-08-16', endDate: '2027-11-14', status: 'draft', isActive: false },
-  { id: 11, yearId: 2, termName: '2nd Term', level: 'shs', startDate: '2027-11-23', endDate: '2028-02-26', status: 'draft', isActive: false },
-  { id: 12, yearId: 2, termName: '3rd Term', level: 'shs', startDate: '2028-03-08', endDate: '2028-05-28', status: 'draft', isActive: false },
-  { id: 14, yearId: 2, termName: 'Summer', level: 'shs', startDate: '2028-06-05', endDate: '2028-07-21', status: 'draft', isActive: false }
-];
-
-let CURRICULUM_SUBJECTS = [
-  { id: 1, termId: 1, termName: "1st Sem", code: "COMP 101", name: "Introduction to Computing", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 2, termId: 1, termName: "1st Sem", code: "COMP 102", name: "Computer Programming 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 3, termId: 1, termName: "1st Sem", code: "GE 1", name: "Understanding the Self", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 4, termId: 1, termName: "1st Sem", code: "GE 5", name: "Purposive Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 5, termId: 1, termName: "1st Sem", code: "PATHFIT 1", name: "Movement Competency Training", units: 2, labUnits: 0, lecHours: 2.0, labHours: 0.0, type: "pe", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 6, termId: 1, termName: "1st Sem", code: "NSTP 1", name: "National Service Training Program 1", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "special", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 7, termId: 1, termName: "1st Sem", code: "COMP 104", name: "Data Structures and Algorithms", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 8, termId: 1, termName: "1st Sem", code: "COMP 105", name: "Information Management", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 9, termId: 1, termName: "1st Sem", code: "IT 102", name: "Human Computer Interaction", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 10, termId: 1, termName: "1st Sem", code: "IT 103", name: "Networking 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 11, termId: 1, termName: "1st Sem", code: "COMP 101", name: "Introduction to Computing", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 12, termId: 1, termName: "1st Sem", code: "COMP 102", name: "Computer Programming 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 13, termId: 1, termName: "1st Sem", code: "CS 101", name: "Discrete Structures 1", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 14, termId: 1, termName: "1st Sem", code: "GE 4", name: "Mathematics in the Modern World", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 15, termId: 1, termName: "1st Sem", code: "THC 101", name: "Macro Perspective of Tourism and Hospitality", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 16, termId: 1, termName: "1st Sem", code: "THC 104", name: "Philippine Culture and Tourism Geography", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 17, termId: 1, termName: "1st Sem", code: "GE 1", name: "Understanding the Self", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 18, termId: 1, termName: "1st Sem", code: "TPC 101", name: "Tour and Travel Management", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 19, termId: 1, termName: "1st Sem", code: "HRS 101", name: "Cookery", units: 3, labUnits: 2, lecHours: 1.0, labHours: 6.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 20, termId: 1, termName: "1st Sem", code: "HRS 102", name: "Food and Beverage Services", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 21, termId: 1, termName: "1st Sem", code: "GE 5", name: "Purposive Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 22, termId: 2, termName: "2nd Sem", code: "COMP 103", name: "Computer Programming 2", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 23, termId: 2, termName: "2nd Sem", code: "GE 2", name: "Readings in Philippine History", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 24, termId: 2, termName: "2nd Sem", code: "PATHFIT 2", name: "Exercise-based Fitness Activities", units: 2, labUnits: 0, lecHours: 2.0, labHours: 0.0, type: "pe", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 25, termId: 2, termName: "2nd Sem", code: "NSTP 2", name: "National Service Training Program 2", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "special", program: "BSIT", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 26, termId: 2, termName: "2nd Sem", code: "IT 105", name: "Web Systems and Technologies", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 27, termId: 2, termName: "2nd Sem", code: "CS 102", name: "Discrete Structures 2", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 28, termId: 2, termName: "2nd Sem", code: "COMP 103", name: "Computer Programming 2", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 29, termId: 2, termName: "2nd Sem", code: "THC 105", name: "Micro Perspective of Tourism and Hospitality", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 30, termId: 2, termName: "2nd Sem", code: "TPC 102", name: "Sustainable Tourism", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "BSTM", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 31, termId: 2, termName: "2nd Sem", code: "HRS 103", name: "Bread and Pastry Production", units: 3, labUnits: 2, lecHours: 1.0, labHours: 6.0, type: "lab", program: "HRS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 32, termId: 3, termName: "Summer", code: "IT 106", name: "Integrative Programming and Technologies", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSIT", year: 2, curriculum: '2024 Revised', isIncluded: true },
-  { id: 33, termId: 3, termName: "Summer", code: "CS 103", name: "Object-Oriented Programming", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "BSCS", year: 1, curriculum: '2024 Revised', isIncluded: true },
-  { id: 34, termId: 7, termName: "1st Term", code: "MAWD 101", name: "Computer Programming (Java) 1", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 35, termId: 7, termName: "1st Term", code: "SHS 101", name: "Effective Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 36, termId: 7, termName: "1st Term", code: "SHS 102", name: "General Mathematics", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "ICT-SCPT", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 37, termId: 7, termName: "1st Term", code: "CUART 101", name: "Kitchen Safety and Sanitation", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HTCUA", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 38, termId: 7, termName: "1st Term", code: "CUART 102", name: "Culinary Cookery", units: 3, labUnits: 2, lecHours: 1.0, labHours: 6.0, type: "lab", program: "HTCUA", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 39, termId: 7, termName: "1st Term", code: "SHS 101", name: "Effective Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HTCUA", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 40, termId: 7, termName: "1st Term", code: "TOPER 101", name: "Travel and Tour Services", units: 3, labUnits: 1, lecHours: 2.0, labHours: 3.0, type: "lecture", program: "HTTO", year: 11, curriculum: '2024 Revised', isIncluded: true },
-  { id: 41, termId: 7, termName: "1st Term", code: "SHS 101", name: "Effective Communication", units: 3, labUnits: 0, lecHours: 3.0, labHours: 0.0, type: "lecture", program: "HTTO", year: 11, curriculum: '2024 Revised', isIncluded: true }
-];
+let SCHOOL_TERMS = [];
+let CURRICULUM_SUBJECTS = [];
 
 function subjectSetItem(s) {
   return { code: s.code, name: s.name, units: s.units, labUnits: subjectLabUnits(s), lecHours: s.lecHours, labHours: s.labHours, type: s.type, program: s.program, year: Number(s.year) };
 }
-let SUBJECT_SETS = SCHOOL_TERMS.map(term => {
-  const year = SCHOOL_YEARS.find(y => y.id === term.yearId);
-  return { id: term.id, name: `${term.termName}${year ? ` ${year.yearCode}` : ''}`, items: CURRICULUM_SUBJECTS.filter(s => s.termId === term.id).map(subjectSetItem) };
-}).filter(set => set.items.length > 0);
-
-let ACADEMIC_SECTIONS = [
-  { id: 1, termId: 1, code: "IT101M", name: "BSIT 1A", program: "BSIT", year: 1, studentCount: 38, shift: 'AM' },
-  { id: 2, termId: 1, code: "IT102M", name: "BSIT 1B", program: "BSIT", year: 1, studentCount: 36, shift: 'AM' },
-  { id: 3, termId: 1, code: "IT201M", name: "BSIT 2A", program: "BSIT", year: 2, studentCount: 35, shift: 'AM' },
-  { id: 4, termId: 1, code: "CS101M", name: "BSCS 1A", program: "BSCS", year: 1, studentCount: 32, shift: 'AM' },
-  { id: 5, termId: 1, code: "TM101M", name: "BSTM 1A", program: "BSTM", year: 1, studentCount: 34, shift: 'AM' },
-  { id: 6, termId: 1, code: "HRS101M", name: "HRS 1A", program: "HRS", year: 1, studentCount: 35, shift: 'AM' },
-  { id: 7, termId: 4, code: "IT101M", name: "BSIT 1A", program: "BSIT", year: 1, studentCount: 38, shift: 'AM' },
-  { id: 8, termId: 4, code: "IT102M", name: "BSIT 1B", program: "BSIT", year: 1, studentCount: 36, shift: 'AM' },
-  { id: 9, termId: 4, code: "IT201M", name: "BSIT 2A", program: "BSIT", year: 2, studentCount: 35, shift: 'AM' },
-  { id: 10, termId: 4, code: "CS101M", name: "BSCS 1A", program: "BSCS", year: 1, studentCount: 32, shift: 'AM' },
-  { id: 11, termId: 4, code: "TM101M", name: "BSTM 1A", program: "BSTM", year: 1, studentCount: 34, shift: 'AM' },
-  { id: 12, termId: 4, code: "HRS101M", name: "HRS 1A", program: "HRS", year: 1, studentCount: 35, shift: 'AM' },
-  { id: 13, termId: 7, code: "ICT-SCPT11-A", name: "ICT-SCPT 11A", program: "ICT-SCPT", year: 11, studentCount: 36, shift: 'PM' },
-  { id: 14, termId: 7, code: "HTCUA11-A", name: "HTCUA 11A", program: "HTCUA", year: 11, studentCount: 30, shift: 'PM' },
-  { id: 15, termId: 7, code: "HTTO11-A", name: "HTTO 11A", program: "HTTO", year: 11, studentCount: 30, shift: 'PM' }
-];
-
+let SUBJECT_SETS = [];
+let ACADEMIC_SECTIONS = [];
 let UNASSIGNED_CLASSES = [];
 
-const STANDARD_SUBJECTS = SUBJECTS.map(s => ({ ...s }));
 const CATALOG_LEVEL_NAMES = { tertiary: 'College', shs: 'SHS', both: 'Both' };
 function catalogLevel(subj) {
-  if (subj && CATALOG_LEVEL_NAMES[subj.level]) return subj.level;
-  const standard = STANDARD_SUBJECTS.find(s => s.code.toUpperCase() === String(subj?.code || '').toUpperCase());
-  return standard ? standard.level : 'both';
+  return subj && CATALOG_LEVEL_NAMES[subj.level] ? subj.level : 'both';
 }
 function catalogFitsLevel(subj, level) {
   const own = catalogLevel(subj);

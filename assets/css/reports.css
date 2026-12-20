@@ -75,14 +75,12 @@
 #reportsContent { min-width:0; color:var(--text-primary); --text-primary:#192d46; --text-secondary:#3e5066; --border-subtle:#ced9e6; font-size:1rem; line-height:1.5; }
 #reportsContent .report-header-bar { margin-bottom:18px; }
 #reportsContent .report-term { font-size:1rem; font-weight:650; }
-.ra-actions,.ra-subnav,.ra-filters,.ra-alerts,.ra-scale {
+.ra-actions,.ra-filters,.ra-scale {
   display:flex; flex-wrap:wrap; align-items:center; gap:8px;
 }
-.ra-actions,.ra-subnav,.ra-alerts,.ra-filters { margin-bottom:14px; }
+.ra-actions,.ra-filters { margin-bottom:14px; }
 .report-header-bar .ra-actions { margin:0; }
 .report-card .ra-actions,.ra-scale { padding:12px 16px; margin:0; }
-.ra-subnav .report-tab { border:1px solid var(--border-subtle); border-radius:20px; padding:7px 14px; background:white; font-size:.9375rem; }
-.ra-subnav .report-tab.is-active { background:#e6efff; color:#1a427d; border-color:#9fbbea; }
 .ra-filters {
   padding:14px 16px; border-radius:12px; background:var(--bg-secondary,#fff);
   align-items:end; border:1px solid var(--border-subtle); gap:12px;
@@ -99,7 +97,6 @@
 .ra-metric span { font-weight:600; font-size:.9375rem; }
 .ra-metric strong { font-size:1.9rem; color:var(--accent-primary); font-variant-numeric:tabular-nums; }
 .ra-metric small { color:var(--text-secondary); font-size:.9375rem; }
-.ra-alerts { padding:12px 16px; gap:10px 20px; background:#fff7e6; color:#854d0e; border:1px solid #f7d998; border-radius:10px; }
 #reportsContent .report-card .data-table-wrapper { overflow:auto; max-width:100%; max-height:65vh; scroll-padding:52px 0 0 120px; }
 #reportsContent .report-card .data-table { width:100%; }
 #reportsContent .report-card :is(th,td) { padding:13px 15px; font-size:.96rem; color:var(--text-primary); }
@@ -149,8 +146,6 @@
   .ra-metrics { gap:8px; }
   .ra-filters { padding:10px; }
   .ra-actions .btn { font-size:.9375rem; padding:8px; }
-  .ra-subnav { flex-wrap:nowrap; overflow:auto; }
-  .ra-subnav button { white-space:nowrap; }
 }
 /* Keep labels beside the values they describe, including on narrow screens. */
 #reportsContent .util-tiles { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); padding:0; background:none; margin:14px 0 20px; }
@@ -158,6 +153,13 @@
 #reportsContent .util-tile-value { font-size:1.28rem; }
 #reportsContent .util-period-tiles .util-tile { background:#e9f1fb; }
 #reportsContent .util-period-tiles .util-tile-value { font-size:1.65rem; }
+#reportsContent .util-period-tiles .util-tile:first-child { background:#143863; color:#fff; }
+#reportsContent .util-period-tiles .util-tile:first-child .util-tile-label { color:#e4efff; }
+#reportsContent .util-period-tiles .util-tile:first-child .util-tile-value { color:white; font-size:2rem; }
+@media print {
+  #reportsContent .util-period-tiles .util-tile:first-child { background:white; border:1px solid #143863; }
+  #reportsContent .util-period-tiles .util-tile:first-child :is(.util-tile-label,.util-tile-value) { color:black; }
+}
 #reportsContent :is(.util-tile-label,.util-day-label,.util-day-value,.util-room small,.util-note,.util-value,.util-subtitle small) { font-size:.93rem; line-height:1.45; }
 #reportsContent .util-subtitle { font-size:1.06rem; margin-top:16px; }
 #reportsContent .util-subtitle small { display:block; color:var(--text-secondary); font-weight:500; }

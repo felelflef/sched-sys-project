@@ -72,12 +72,15 @@ const INPUT_RULES = {
 
 let isScheduleInitialized = false;
 
-let viewingTermId = (() => { try { return Number(localStorage.getItem('sti_viewing_term')) || null; } catch (e) { return null; } })();
+function schedulePreference(name) {
+  return 'sti_schedule_' + name + ':' + (CURRENT_USER?.email || 'local');
+}
+let viewingTermId = (() => { try { return Number(localStorage.getItem(schedulePreference('term'))) || null; } catch { return null; } })();
 function setViewingTerm(termId) {
   viewingTermId = termId || null;
   try {
-    if (viewingTermId) localStorage.setItem('sti_viewing_term', String(viewingTermId));
-    else localStorage.removeItem('sti_viewing_term');
+    if (viewingTermId) localStorage.setItem(schedulePreference('term'), String(viewingTermId));
+    else localStorage.removeItem(schedulePreference('term'));
   } catch (e) {}
   if (typeof refreshAllSchedulingViews === 'function') refreshAllSchedulingViews();
 }
@@ -110,7 +113,7 @@ function getSchoolCurrentContext() {
 function firstIncompleteStep() {
   if (!SCHOOL_YEARS.length) return { step: 1, reason: 'Add a school year.' };
   const { activeSy } = getActiveAcademicContext();
-  if (!SCHOOL_TERMS.some(t => t.yearId === activeSy.id)) return { step: 2, reason: `Add a school term for ${activeSy.yearCode}.` };
+  if (!SCHOOL_TERMS.some(t => t.yearId === activeSy.id)) return { step: 2, reason: `Add a semester for ${activeSy.yearCode}.` };
 
   const { activeTerm } = getActiveAcademicContext();
   if (!CURRICULUM_SUBJECTS.some(s => s.termId === activeTerm.id && s.isIncluded)) {
@@ -154,8 +157,8 @@ window.clickScheduleStep = function(stepNumber) {
   const reason = canEditSchedule() ? stepLockReason(stepNumber) : '';
   if (reason) {
     const incomplete = firstIncompleteStep();
-    const detail = incomplete && (stepNumber !== 7 || incomplete.step === 6) ? `\n\n• ${incomplete.reason}` : '';
-    alert(`${reason.replace(/^Locked: (.)/, (_, c) => c.toUpperCase())}.${detail}`);
+    const detail = incomplete && (stepNumber !== 7 || incomplete.step === 6) ? incomplete.reason : '';
+    alert([reason.replace(/^Locked: (.)/, (_, c) => c.toUpperCase()) + '.', detail].filter(Boolean).join('\n\n'));
     return;
   }
   goToScheduleStep(stepNumber);
@@ -170,7 +173,7 @@ function goToScheduleStep(stepNumber) {
   if (isScheduleInitialized && (stepNumber === 4 || stepNumber === 5)) {
     const incomplete = firstIncompleteStep();
     if (incomplete && incomplete.step < stepNumber) {
-      const names = { 4: 'Create Sections', 5: 'Rooms & Teachers' };
+      const names = { 4: 'Sections', 5: 'Assignments (Optional)' };
       alert(`Step ${stepNumber} (${names[stepNumber]}) isn't ready yet.\n\nFinish Step ${incomplete.step} first:\n\u2022 ${incomplete.reason}`);
       goToScheduleStep(incomplete.step);
       return;
@@ -178,11 +181,14 @@ function goToScheduleStep(stepNumber) {
   }
   if (isScheduleInitialized && stepNumber === 7 && canEditSchedule()
     && ACADEMIC_SECTIONS.filter(s => s.termId === getActiveAcademicContext().activeTerm.id).length === 0) {
-    alert(`Step 7 (Timetable) needs sections.\n\nCreate this term's sections in Step 4 first.`);
+    alert(`Step 7 (Class Schedule) needs sections.\n\nCreate this term's sections in Step 4 first.`);
     goToScheduleStep(4);
     return;
   }
   ACTIVE_SCHEDULE_STEP = stepNumber;
+  if (canEditSchedule()) {
+    try { localStorage.setItem(schedulePreference('step'),String(stepNumber)); } catch {}
+  }
 
   const incompleteStep = firstIncompleteStep();
   const isStepDone = i => i < stepNumber && !(incompleteStep && incompleteStep.step <= i);
@@ -193,6 +199,8 @@ function goToScheduleStep(stepNumber) {
     if (btn) {
       btn.classList.toggle('active', i === stepNumber);
       btn.classList.toggle('completed', isStepDone(i));
+      if (i === stepNumber) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
     }
     if (num) {
       if (isStepDone(i)) {

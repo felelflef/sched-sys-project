@@ -154,7 +154,6 @@ window.addRecommendedClasses = function(index) {
     added.push(cls);
   }
   queueScheduleSave();
-  saveStateToStorage();
   closeSlotModal();
   renderGrid();
   updateScheduleStats();
@@ -247,7 +246,6 @@ window.applyRoomMerge = function(index) {
     if (c) c.room = m.to;
   });
   queueScheduleSave();
-  saveStateToStorage();
   renderGrid();
   updateScheduleStats();
   renderGenerateSummary();

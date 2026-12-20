@@ -177,7 +177,6 @@ window.editCertificate = function(id) {
 };
 
 function refreshAfterCertificateChange() {
-  saveStateToStorage();
   resetCertForm();
   renderCertList();
   if (document.getElementById('changeFacultyDeptModal').style.display === 'flex') refreshProfileCertificates();
@@ -237,12 +236,10 @@ window.submitCertificate = async function() {
   }
   const response = await saveCertificateToServer(cert, !id);
   if (!response?.ok) return;
-  if (!IS_STANDALONE) {
-    const result = await response.json().catch(() => null);
-    const savedId = Number(result?.data?.cert_id ?? result?.cert_id);
-    if (!result?.success || !savedId) return alert(result?.error || 'Could not confirm the saved certificate.');
-    cert.id = savedId;
-  }
+  const result = await response.json().catch(() => null);
+  const savedId = Number(result?.data?.cert_id ?? result?.cert_id);
+  if (!result?.success || !savedId) return alert(result?.error || 'Could not confirm the saved certificate.');
+  cert.id = savedId;
   FCC_CERTIFICATES = updated;
   refreshAfterCertificateChange();
 };
@@ -261,7 +258,7 @@ window.deleteCertificate = async function(id) {
   const ok = await askConfirm(`${cert.name} will be deleted${holders.length ? ` and taken away from ${holders.map(f => f.name).join(', ')}` : ''}.`, { title: 'Delete this certificate?', confirmLabel: 'Delete Certificate', danger: true });
   if (!ok) return;
   const response = await deleteCertificateFromServer(id);
-  if (!response?.ok || (!IS_STANDALONE && !(await response.json().catch(() => null))?.success)) return;
+  if (!response?.ok || !(await response.json().catch(() => null))?.success) return;
   FCC_CERTIFICATES = remaining;
   holders.forEach(f => { f.certificates = f.certificates.filter(c => c !== id); });
   refreshAfterCertificateChange();

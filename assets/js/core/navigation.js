@@ -5,9 +5,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const home = homePageForRole(role);
       const parentSection = item.closest('.nav-section');
       const hiddenForRole = getComputedStyle(item).display === 'none'
-        || (parentSection && getComputedStyle(parentSection).display === 'none')
+        || (parentSection && parentSection.classList.contains('nav-section-admin') && role === 'faculty')
         || (item.dataset.module === 'users' && CURRENT_USER && role !== 'admin')
-        || (item.dataset.module === 'schedule' && role === 'faculty');
+        || ((item.dataset.module === 'schedule' || item.dataset.module === 'reports') && role === 'faculty');
       if (hiddenForRole && item.dataset.module !== home) {
         window.switchPage(home);
         return;
@@ -31,23 +31,31 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mod !== 'schedule' && mod !== 'viewer' && typeof setAiPanelOpen === 'function') setAiPanelOpen(false);
       try {
         localStorage.setItem('sti_active_page', mod);
+        if (CURRENT_USER?.email) localStorage.setItem(schedulePreference('page'),mod);
       } catch (e) {}
 
-      if (mod === 'rooms') renderRoomTable();
-      if (mod === 'viewer') {
-        if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
+      if (!CURRENT_USER || typeof isScheduleInitialized === 'undefined' || isScheduleInitialized) {
+        if (mod === 'rooms') renderRoomTable();
+        if (mod === 'viewer') {
+          if (typeof renderScheduleViewer === 'function') renderScheduleViewer();
+        }
+        if (mod === 'faculty') renderFacultyCards();
+        if (mod === 'subjects') renderSubjectTable();
+        if (mod === 'schedule') {
+          if (ACTIVE_SCHEDULE_STEP === 4) renderSectionsTable();
+          if (ACTIVE_SCHEDULE_STEP === 3) renderSubjectOfferingTable(true);
+          renderGrid();
+          updateScheduleStats();
+        }
+        if (mod === 'users') renderUserTable();
+        if (mod === 'activity') loadActivityLog(true);
+        if (mod === 'reports') renderScheduleReports();
       }
-      if (mod === 'faculty') renderFacultyCards();
-      if (mod === 'subjects') renderSubjectTable();
-      if (mod === 'schedule') { renderGrid(); updateScheduleStats(); }
-      if (mod === 'users') renderUserTable();
-      if (mod === 'activity') loadActivityLog(true);
-      if (mod === 'reports') renderScheduleReports();
     });
   });
 
   try {
-    const savedPage = localStorage.getItem('sti_active_page');
+    const savedPage = CURRENT_USER?.email ? localStorage.getItem(schedulePreference('page')) || localStorage.getItem('sti_active_page') : null;
     if (savedPage) {
       window.switchPage(document.querySelector(`.nav-item[data-module="${savedPage}"]`) ? savedPage : homePageForRole(CURRENT_USER && CURRENT_USER.role));
     }
@@ -80,7 +88,7 @@ function syncMobileSection(item) {
 
 window.openMobileSection = function(name) {
   const section = document.querySelector(`.nav-section[data-section="${name}"]`);
-  if (!section) return;
+  if (!section || (section.classList.contains('nav-section-admin') && CURRENT_USER?.role === 'faculty')) return;
   const pages = [...section.querySelectorAll('.nav-item[data-module]')].filter(item => getComputedStyle(item).display !== 'none');
   const target = pages.find(item => item.dataset.module === lastPageInSection[name]) || pages[0];
   if (target) target.click();

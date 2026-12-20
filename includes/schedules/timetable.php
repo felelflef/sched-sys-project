@@ -119,33 +119,9 @@ if ($action === 'publish_schedule') {
     setActivitySummary("Published the timetable of {$termLabel} (" . activityCount(count($after), 'class') . '; '
         . ($before === null ? 'first publish' : activityCount(count($changed), 'teacher') . ' with changes') . ')');
 
-    $emailed = 0;
-    $emailErrors = [];
-    require_once __DIR__ . '/../mailer.php';
-    if (!empty($input['notify']) && $changed && mailConfigured()) {
-        set_time_limit(120);
-        $marks = implode(',', array_fill(0, count($changed), '?'));
-        $people = $db->prepare("SELECT user_id, first_name, last_name, email FROM users WHERE user_id IN ({$marks})");
-        $people->execute(array_keys($changed));
-        [$smtp, $openError] = smtpOpen();
-        if (!$smtp) {
-            $emailErrors[] = $openError;
-        } else {
-            foreach ($people->fetchAll() as $p) {
-                $theirs = array_values(array_filter($after, fn($c) => (int)$c['faculty_id'] === (int)$p['user_id']));
-                [$subject, $body] = timetableChangedEmail($p['first_name'], $termLabel, $theirs);
-                $error = smtpSendMessage($smtp, $p['email'], trim("{$p['first_name']} {$p['last_name']}"), $subject, $body);
-                if ($error === null) $emailed++; else $emailErrors[] = "{$p['email']}: {$error}";
-            }
-            smtpClose($smtp);
-        }
-    }
     jsonResponse(['success' => true, 'data' => [
         'classes' => count($after),
-        'teachersChanged' => array_values(array_filter($changed)),
-        'emailed' => $emailed,
-        'emailErrors' => $emailErrors,
-        'mailConfigured' => mailConfigured()
+        'teachersChanged' => array_values(array_filter($changed))
     ]]);
 }
 

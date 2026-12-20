@@ -20,8 +20,15 @@ function updateSectionDropdown() {
   if (prog !== 'all') list = list.filter(s => s.program === prog);
   if (yr !== 'all') list = list.filter(s => String(s.year) === yr);
 
+  const attention = document.getElementById('gridAttention')?.checked;
+  if (attention) list = list.filter(sec => sectionReview(sec).state !== 'Complete');
+  const matches = builderSearchMatcher('sectionSearchInput');
+  if (matches) list = list.filter(sec => matches(sec.code, sec.name, sec.program));
   if (list.length === 0) {
-    secSelect.innerHTML = `<option value="">-- No Sections in this Term --</option>`;
+    const filtered = attention || matches || prog !== 'all' || yr !== 'all';
+    secSelect.innerHTML = filtered
+      ? '<option value="">No matching sections. Clear filters.</option>'
+      : '<option value="">No sections for this term</option>';
     currentSelectedSection = '';
     return;
   }
@@ -72,20 +79,8 @@ function setSheetSubtitle(text, activeTerm, activeSy) {
 
 function renderRoomOrTeacherGrid(tbody) {
   const { activeSy, activeTerm } = getActiveAcademicContext();
-  let options;
-  if (gridMode === 'room') {
-    options = ROOMS.map(r => ({ value: r.code, label: `${r.code} (${r.type}, ${r.cap} seats)` })).sort((a, b) => a.label.localeCompare(b.label));
-  } else {
-    const termClasses = activeTermClasses();
-    const otherLoads = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
-    const loadMap = new Map();
-    for (const c of termClasses) loadMap.set(c.instructor, (loadMap.get(c.instructor) || 0) + classUnits(c));
-    options = FACULTY.map(f => {
-      const units = (loadMap.get(f.name) || 0) + (otherLoads.get(f.name) || 0);
-      const meta = f.dept ? `${f.dept} · ${formatUnits(units)} units` : `${formatUnits(units)} units`;
-      return { value: f.name, label: `${f.name} (${meta})`, units };
-    }).sort((a, b) => b.units - a.units || a.value.localeCompare(b.value));
-  }
+  const options = viewerOptions(activeTerm, gridMode === 'room' ? [] : activeTermClasses(),
+    gridMode, { includeHistorical: false });
   if (!options.some(o => o.value === gridSelection[gridMode])) gridSelection[gridMode] = options.length ? options[0].value : '';
   const selected = gridSelection[gridMode];
   document.getElementById('gridPickLabel').textContent = `${GRID_MODE_LABELS[gridMode]}:`;
@@ -121,6 +116,7 @@ function setSheetStat(index, label, value) {
 function renderGrid() {
   const tbody = document.getElementById('sectionGridBody');
   if (!tbody) return;
+  queueMicrotask(() => updateTimetableNav(false));
   applyTimetableColors(tbody);
   applyScheduleRole();
   queueUnassignedBannerRefresh();
@@ -143,8 +139,16 @@ function renderGrid() {
       document.getElementById('sheetStudentsCount').textContent = '0';
       document.getElementById('sheetStatLabel3').textContent = 'Adviser';
       document.getElementById('sheetAdviser').textContent = '—';
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:48px 16px; color:var(--text-secondary);"><div style="font-size:1.143rem; font-weight:700; color:var(--text-primary); margin-bottom:8px;">No Sections Configured for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}</div><div>Please go to <strong>Step 4 (Create Sections)</strong> to add or generate sections for this academic period.</div></td></tr>`;
+      if (ACADEMIC_SECTIONS.some(s => s.termId === activeTerm.id)) {
+        tbody.innerHTML = '<tr><td colspan="7">No matching sections. Clear filters to see the full list.</td></tr>';
+        renderTimetableHours([], 'hrs-', 'weeklyTotalHours');
+        return;
+      }
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:48px 16px; color:var(--text-secondary);"><div style="font-size:1.143rem; font-weight:700; color:var(--text-primary); margin-bottom:8px;">No Sections Configured for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}</div><div>Please go to <strong>Step 4 (Sections)</strong> to add or generate sections for this academic period.</div></td></tr>`;
       return;
+    }
+    if (canEditSchedule() && isScheduleInitialized) {
+      try { localStorage.setItem(schedulePreference('section'),currentSelectedSection); } catch {}
     }
     filteredClasses = MASTER_SCHEDULE_DATA.filter(c => c.section === currentSelectedSection && (!c.termId || c.termId === activeTerm.id));
 
@@ -176,20 +180,25 @@ function classPartTag(item) {
   const sec = ACADEMIC_SECTIONS.find(s => s.code === item.section && (!item.termId || s.termId === item.termId));
   const subj = sec && curriculumSubjectFor(sec, item.subjectCode, sec.termId);
   if (!subj || subjectParts(subj).length < 2) return '';
-  return classPart(item, subj, sec.program) === 'lab' ? ' · Lab' : ' · Lecture';
+  return classPart(item, subj, sec.program) === 'lab' ? ' · Laboratory' : ' · Lecture';
 }
 
-function classBlockHtml(item) {
-  const title = item.subjectTitle?.trim() || item.subjectCode || 'Untitled subject';
+function classBlockHtml(item, mode = gridMode) {
+  const title = item.subjectTitle?.trim();
+  const code = item.subjectCode?.trim() || title || 'Untitled subject';
+  const part = classPartTag(item).match(/Lab$|Lecture$/)?.[0] || '';
+  const section = item.section || 'No section';
+  const room = item.room || 'Room pending';
+  const teacher = item.instructor || 'Teacher pending';
   return `<div class="class-block-details">
-    <strong class="class-section">${escapeHtml(item.section || 'No section')}</strong>
-    <span class="class-subject">${escapeHtml(title)}</span>
-    <strong class="class-room">${escapeHtml(item.room || 'Room pending')}</strong>
-    <span class="class-professor">${escapeHtml(item.instructor || 'Professor pending')}</span>
+    <strong class="class-section">${escapeHtml(code)}${part ? ` <span class="class-part">${escapeHtml(part)}</span>` : ''}</strong>
+    ${title && title !== code ? `<span class="class-subject">${escapeHtml(title)}</span>` : ''}
+    <strong class="class-room">${escapeHtml(mode === 'section' ? room : section)}</strong>
+    <span class="class-professor">${escapeHtml(mode === 'teacher' ? room : teacher)}</span>
   </div>`;
 }
 
-function timetableRowsHtml(filteredClasses, readOnly = false) {
+function timetableRowsHtml(filteredClasses, readOnly = false, mode = gridMode) {
   const viewedTermId = getActiveAcademicContext().activeTerm.id;
   let minMinutes = CLASS_DAY_START;
   let maxMinutes = CLASS_DAY_END;
@@ -295,7 +304,7 @@ function timetableRowsHtml(filteredClasses, readOnly = false) {
               aria-label="${escapeHtml(description)}. Press Enter for details."`}
               title="${escapeHtml(description)}">
             <div class="class-cell-inner">
-              ${classBlockHtml(item)}
+              ${classBlockHtml(item, mode)}
               ${badges ? `<div class="class-status">${badges}</div>` : ''}
               ${cellReadOnly ? '' : `<button class="cell-quick-edit-btn" onclick="event.stopPropagation(); openEditClassScheduleModal('${item.id}')" title="Edit subject or time" aria-label="Edit ${escapeHtml(item.subjectCode)}">Edit</button>`}
             </div>
@@ -342,23 +351,15 @@ function renderTimetableHours(filteredClasses, dayIdPrefix, totalId, room = fals
 
   const totalEl = document.getElementById(totalId);
   if (totalEl) {
-    totalEl.textContent = `${(weeklyTotalMins / 60).toFixed(1)} hrs / week` + (room ? roomUsageSuffix(weeklyTotalMins, true) : '');
+    totalEl.textContent = room
+      ? `${(weeklyTotalMins / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weeklyTotalMins, true)}`
+      : `${(weeklyTotalMins / 60).toFixed(1)} hrs / week`;
   }
 }
 
-function handleSectionSearch(query) {
-  const q = (query || '').trim().toLowerCase();
-  if (!q) return;
-
-  const { activeTerm } = getActiveAcademicContext();
-  const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
-  const match = termSections.find(s => s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q));
-  if (match) {
-    currentSelectedSection = match.code;
-    const secSelect = document.getElementById('sectionSelect');
-    if (secSelect) secSelect.value = match.code;
-    renderGrid();
-  }
+function handleSectionSearch() {
+  updateSectionDropdown();
+  renderGrid();
 }
 
 function updateScheduleStats() {
@@ -368,7 +369,8 @@ function updateScheduleStats() {
   const schoolTerm = getSchoolCurrentContext().currentTerms.find(t => schoolLevelOfTerm(t) === schoolLevelOfTerm(activeTerm));
   const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   const totalSections = termSections.length;
-  const fullyScheduledSections = termSections.filter(isSectionFullyScheduled).length;
+  const bySection = classesBySection(activeTermClasses());
+  const fullyScheduledSections = termSections.filter(s => isSectionFullyScheduled(s, bySection.get(s.code) || [])).length;
   const totalRooms = ROOMS.length;
 
   const statTotal = document.getElementById('statTotalSections');
@@ -378,10 +380,14 @@ function updateScheduleStats() {
   if (statAssigned) statAssigned.textContent = String(fullyScheduledSections);
   updatePublishStatus();
 
+  const work = document.getElementById('workSemester');
+  if (work) work.textContent = 'Working on ' + activeSy.yearCode + ' · ' + activeTerm.termName + ' · ' + (schoolLevelOfTerm(activeTerm) === 'shs' ? 'SHS' : 'College');
+  const current = document.getElementById('currentSemesterLink');
+  if (current) current.hidden = !schoolTerm || schoolTerm.id === activeTerm.id;
   const headerSub = document.getElementById('headerSubtitle');
   if (headerSub && document.getElementById('page-schedule')?.classList.contains('active')) {
     headerSub.textContent = `${activeTerm.termName} ${activeSy.yearCode} · ${totalSections} sections across ${totalRooms} rooms`
-      + (schoolTerm && schoolTerm.id !== activeTerm.id ? ` · Current ${schoolLevelOfTerm(activeTerm) === 'shs' ? 'SHS' : 'Tertiary'} term: ${termLabelFor(schoolTerm.id)}` : '');
+      + (schoolTerm && schoolTerm.id !== activeTerm.id ? ` · Current ${schoolLevelOfTerm(activeTerm) === 'shs' ? 'SHS' : 'College'} term: ${termLabelFor(schoolTerm.id)}` : '');
   }
 
   const sub1 = document.getElementById('stepSub-1');

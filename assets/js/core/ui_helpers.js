@@ -1,4 +1,4 @@
-window.alert = function(message) {
+window.alert = function(message, type = 'auto') {
   const text = String(message);
   let stack = document.getElementById('toastStack');
   if (!stack) {
@@ -8,10 +8,23 @@ window.alert = function(message) {
     document.body.appendChild(stack);
   }
 
-  const isProblem = /^(\s*⚠|cannot|can't|could not|failed|access denied|the server did not|please|someone else|this class can't)/i.test(text)
+  const isProblem = type === 'error' || type === 'warning' || /^(\s*⚠|cannot|can't|could not|failed|access denied|the server did not|please|someone else|this class can't)/i.test(text)
     || /(can't|cannot|wasn't saved|already exists|no changes were made|not available|reassign|isn't ready yet|needs sections)/i.test(text);
+  const isSuccess = !isProblem && (type === 'success'
+    || /(saved|published|created|added|deleted|updated|changed|restored|applied|imported|downloaded|generated|locked|unlocked|discarded|backup download started|successfully)/i.test(text));
+  const variant = isProblem ? 'toast-problem' : isSuccess ? 'toast-success' : 'toast-info';
+
+  const existing = [...stack.children].find(el => el.dataset.toastText === text);
+  if (existing) existing.remove();
+  while (stack.children.length >= 4) {
+    const victim = [...stack.children].find(el => !el.classList.contains('toast-problem')) || stack.firstElementChild;
+    if (victim) victim.remove();
+    else break;
+  }
+
   const toast = document.createElement('div');
-  toast.className = `toast ${isProblem ? 'toast-problem' : 'toast-info'}`;
+  toast.className = `toast ${variant}`;
+  toast.dataset.toastText = text;
   toast.setAttribute('role', isProblem ? 'alert' : 'status');
 
   const body = document.createElement('div');
@@ -23,11 +36,37 @@ window.alert = function(message) {
   close.type = 'button';
   close.setAttribute('aria-label', 'Dismiss message');
   close.textContent = '×';
-  close.addEventListener('click', () => toast.remove());
+
+  let dismissTimer = null;
+  let remaining = isProblem ? 12000 : 5000;
+  let startedAt = 0;
+  const dismiss = () => {
+    clearTimeout(dismissTimer);
+    toast.remove();
+  };
+  const startTimer = () => {
+    if (type === 'error') return;
+    startedAt = Date.now();
+    clearTimeout(dismissTimer);
+    dismissTimer = setTimeout(dismiss, Math.max(800, remaining));
+  };
+  const pauseTimer = () => {
+    if (!dismissTimer) return;
+    clearTimeout(dismissTimer);
+    dismissTimer = null;
+    remaining = Math.max(800, remaining - (Date.now() - startedAt));
+  };
+
+  close.addEventListener('click', dismiss);
+  toast.addEventListener('mouseenter', pauseTimer);
+  toast.addEventListener('mouseleave', startTimer);
+  toast.addEventListener('focusin', pauseTimer);
+  toast.addEventListener('focusout', startTimer);
 
   toast.append(body, close);
   stack.appendChild(toast);
-  setTimeout(() => toast.remove(), isProblem ? 12000 : 6000);
+  startTimer();
+  return toast;
 };
 
 function requireManageData(action = 'do this') {
@@ -41,14 +80,44 @@ function closeModal(id) {
   if (modal) modal.style.display = 'none';
 }
 
+const FOCUSABLE_IN_MODAL = 'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
   const open = [...document.querySelectorAll('.modal-overlay')].filter(m => getComputedStyle(m).display !== 'none');
   const top = open[open.length - 1];
-  if (!top) return;
-  const closeButton = top.querySelector('button[onclick*="close" i]');
-  if (closeButton) closeButton.click();
-  else top.style.display = 'none';
+  if (event.key === 'Tab' && top && !document.querySelector('.confirm-dialog-overlay')) {
+    const focusable = [...top.querySelectorAll(FOCUSABLE_IN_MODAL)].filter(el => el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !top.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !top.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+    return;
+  }
+  if (event.key !== 'Escape') return;
+  if (top) {
+    const closeButton = top.querySelector('button[onclick*="close" i]');
+    if (closeButton) closeButton.click();
+    else top.style.display = 'none';
+    return;
+  }
+  const exportMenu = document.getElementById('exportDropdownMenu');
+  if (exportMenu && exportMenu.style.display === 'block') {
+    if (typeof closeExportMenu === 'function') closeExportMenu();
+    else exportMenu.style.display = 'none';
+    document.getElementById('btnExport')?.focus({ preventScroll: true });
+    return;
+  }
+  const userMenu = document.getElementById('userDropdownMenu');
+  if (userMenu && userMenu.style.display === 'block') {
+    userMenu.style.display = 'none';
+    document.getElementById('userMenuBtn')?.focus({ preventScroll: true });
+  }
 });
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -73,7 +142,7 @@ function focusOpenedDialog(overlay) {
   target.focus({ preventScroll: true });
 }
 document.addEventListener('DOMContentLoaded', () => {
-  new MutationObserver(records => {
+  const modalObserver = new MutationObserver(records => {
     records.forEach(record => {
       const overlay = record.target;
       if (!overlay.classList || !overlay.classList.contains('modal-overlay')) return;
@@ -87,7 +156,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (previous && previous.isConnected && typeof previous.focus === 'function') previous.focus({ preventScroll: true });
       }
     });
-  }).observe(document.body, { attributes: true, attributeFilter: ['style', 'class'], subtree: false });
+  });
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    modalObserver.observe(overlay, { attributes: true, attributeFilter: ['style', 'class'] });
+  });
 });
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -107,8 +179,12 @@ document.addEventListener('keydown', event => {
 
 const LABELLED_FIELD = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea';
 let labelLinkCount = 0;
-function linkFormLabels() {
-  document.querySelectorAll('label:not([for]), .form-label:not(label)').forEach(label => {
+function linkFormLabels(root = document) {
+  if (!root || typeof root.querySelectorAll !== 'function') return;
+  const labels = [];
+  if (root !== document && root.matches?.('label:not([for]), .form-label:not(label)')) labels.push(root);
+  labels.push(...root.querySelectorAll('label:not([for]), .form-label:not(label)'));
+  labels.forEach(label => {
     if (label.querySelector('input, select, textarea')) return;
     let field = label.nextElementSibling && label.nextElementSibling.matches(LABELLED_FIELD) ? label.nextElementSibling : null;
     if (!field) {
@@ -125,18 +201,37 @@ function linkFormLabels() {
       field.setAttribute('aria-labelledby', label.id);
     }
   });
-  document.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(field => {
+  const fields = [];
+  if (root !== document && root.matches?.('input[placeholder], textarea[placeholder]')) fields.push(root);
+  fields.push(...root.querySelectorAll('input[placeholder], textarea[placeholder]'));
+  fields.forEach(field => {
     if (!(field.labels && field.labels.length) && !field.getAttribute('aria-label') && !field.getAttribute('aria-labelledby')) {
       field.setAttribute('aria-label', field.placeholder);
     }
   });
 }
 let labelLinkTimer = null;
+const pendingLabelRoots = new Set();
 document.addEventListener('DOMContentLoaded', () => {
-  linkFormLabels();
-  new MutationObserver(() => {
+  linkFormLabels(document);
+  new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.id === 'toastStack' || node.classList?.contains('toast')) continue;
+        if (node.matches?.('label, .form-label, input[placeholder], textarea[placeholder]')
+            || node.querySelector?.('label:not([for]), .form-label:not(label), input[placeholder], textarea[placeholder]')) {
+          pendingLabelRoots.add(node);
+        }
+      }
+    }
+    if (!pendingLabelRoots.size) return;
     clearTimeout(labelLinkTimer);
-    labelLinkTimer = setTimeout(linkFormLabels, 100);
+    labelLinkTimer = setTimeout(() => {
+      const roots = [...pendingLabelRoots];
+      pendingLabelRoots.clear();
+      roots.forEach(r => { if (r.isConnected) linkFormLabels(r); });
+    }, 100);
   }).observe(document.body, { childList: true, subtree: true });
 });
 
@@ -177,58 +272,12 @@ function sortByChoice(items, choice, addedOrder, label) {
 }
 
 function clearTableSort(bodyId) {
-  const table = document.getElementById(bodyId).closest('table');
-  const sort = tableSorts.get(table);
-  if (sort) sort.observer.disconnect();
-  tableSorts.delete(table);
-  table.querySelectorAll('th[data-sorted]').forEach(heading => heading.removeAttribute('data-sorted'));
+  const table = document.getElementById(bodyId)?.closest('table');
+  const order = table && tableOrders.get(table);
+  if (!order) return;
+  order.direction=0;
+  table.querySelector('[aria-sort]')?.removeAttribute('aria-sort');
 }
-
-const SORTABLE_HEADINGS = '#page-rooms .data-table th, #page-faculty .data-table th, #page-subjects .data-table th, #page-users .data-table th, #page-reports .data-table th, #stepPanel-5 .lifecycle-table th';
-const tableSorts = new WeakMap();
-
-function leadingNumber(text) {
-  const m = text.match(/^-?\d+(?:\.\d+)?(?=\s|%|$|[–-])/);
-  return m ? parseFloat(m[0]) : null;
-}
-
-function applyTableSort(table) {
-  const sort = tableSorts.get(table);
-  const body = table.tBodies[0];
-  if (!sort || !body) return;
-  const rows = [...body.rows];
-  if (rows.length < 2 || rows.some(row => row.cells.length <= sort.column)) return;
-  const text = row => row.cells[sort.column].innerText.trim();
-  rows.sort((a, b) => {
-    const ta = text(a);
-    const tb = text(b);
-    const na = leadingNumber(ta);
-    const nb = leadingNumber(tb);
-    if (na !== null && nb !== null && na !== nb) return (na - nb) * sort.direction;
-    return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: 'base' }) * sort.direction;
-  });
-  sort.observer.disconnect();
-  rows.forEach(row => body.appendChild(row));
-  sort.observer.observe(body, { childList: true });
-}
-
-function isSortableHeading(th) {
-  return th.matches(SORTABLE_HEADINGS) && !/^actions?$/i.test(th.innerText.trim());
-}
-
-document.addEventListener('click', event => {
-  const th = event.target.closest && event.target.closest('th');
-  if (!th || !isSortableHeading(th)) return;
-  const table = th.closest('table');
-  const previous = tableSorts.get(table);
-  const direction = previous && previous.column === th.cellIndex ? -previous.direction : 1;
-  const observer = previous ? previous.observer : new MutationObserver(() => applyTableSort(table));
-
-  table.querySelectorAll('th[data-sorted]').forEach(heading => heading.removeAttribute('data-sorted'));
-  th.setAttribute('data-sorted', direction === 1 ? 'asc' : 'desc');
-  tableSorts.set(table, { column: th.cellIndex, direction, observer });
-  applyTableSort(table);
-});
 
 function askConfirm(message, { title = 'Please confirm', confirmLabel = 'Confirm', danger = false } = {}) {
   return new Promise(resolve => {

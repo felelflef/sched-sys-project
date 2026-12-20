@@ -1,5 +1,4 @@
 function saveRoomToServer(action, room) {
-  if (IS_STANDALONE) return Promise.resolve({ ok: true });
   const body = JSON.stringify({
     action,
     room_id: room.dbId,
@@ -36,8 +35,27 @@ function renderRoomTable() {
 
   const searchVal = (document.getElementById('roomSearchInput')?.value || '').trim().toLowerCase();
   const sortChoice = document.getElementById('roomSortSelect')?.value || 'az';
+  const minSeats = Number(document.getElementById('roomMinSeats')?.value || 0);
+  const kind = document.getElementById('roomKindFilter');
+  if (kind) {
+    const selected = kind.value;
+    const types = [...new Set(ROOMS.map(reportRoomKind))].sort();
+    if (kind.dataset.types !== JSON.stringify(types)) {
+      kind.dataset.types = JSON.stringify(types);
+      kind.replaceChildren(new Option('All types',''),...types.map(t=>new Option(t,t)));
+      if (types.includes(selected)) kind.value = selected;
+    }
+  }
+  setText('roomLoadTerm',termLabelFor(getActiveAcademicContext().activeTerm.id)+' · Weekly hours include overlapping semesters. Check Room Availability for specific times.');
+  const usage = document.getElementById('roomUsage')?.value || 'all';
+  const utilization = computeRoomUtilization(getActiveAcademicContext().activeTerm, ROOMS).rooms;
+  const hoursByCode = new Map(utilization.map(r=>[r.code,r.hours]));
   const rowsHtml = [];
   sortByChoice(ROOMS, sortChoice, r => r.dbId, r => r.code).forEach(room => {
+    if (room.cap<minSeats || (kind?.value && reportRoomKind(room)!==kind.value)) return;
+    const hours = hoursByCode.get(room.code)||0, limit = roomWeekMaxHours(room);
+    const state = roomUseLabel(hours,room);
+    if (usage!=='all' && usage!==state) return;
     let typeBadge = 'badge-lecture';
     let typeLabel = 'Lecture Room';
 
@@ -54,16 +72,19 @@ function renderRoomTable() {
     if (searchVal && ![room.code, String(room.floor), typeLabel].some(text => text.toLowerCase().includes(searchVal))) return;
 
     const actionButtons = isAdmin
-      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="viewRoomSchedule(${jsArg(room.code)})">View Schedule</button>
+      ? `<button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="viewRoomSchedule(${jsArg(room.code)})">View Timetables</button>
          <button class="btn btn-outline btn-sm" style="margin-right:4px;" onclick="openEditRoomModal(${jsArg(room.code)})">Edit</button>
          <button class="btn btn-danger btn-sm" onclick="promptDeleteRoom(${jsArg(room.code)})">Delete</button>`
-      : `<button class="btn btn-outline btn-sm" onclick="viewRoomSchedule(${jsArg(room.code)})">View Schedule</button>`;
+      : `<button class="btn btn-outline btn-sm" onclick="viewRoomSchedule(${jsArg(room.code)})">View Timetables</button>`;
 
     rowsHtml.push(`<tr>
       <td style="font-weight:700;">${escapeHtml(room.code)}</td>
       <td>${escapeHtml(room.floor)}</td>
       <td><span class="badge ${typeBadge}">${typeLabel}</span></td>
       <td>${room.cap} seats</td>
+      <td data-sort="${hours}"><button class="report-jump-link" onclick="viewRoomSchedule(${jsArg(room.code)})">${formatUnits(hours)} / ${limit}</button></td>
+      <td>${formatUnits(Math.max(0,limit-hours))}</td>
+      <td>${state}</td>
       <td style="text-align:right;">
         ${actionButtons}
       </td>
@@ -71,7 +92,7 @@ function renderRoomTable() {
   });
   tbody.innerHTML = rowsHtml.length
     ? rowsHtml.join('')
-    : '<tr><td colspan="5" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
+    : '<tr><td colspan="8" style="text-align:center; padding:32px 16px; color:var(--text-secondary);">No rooms found matching the selected criteria.</td></tr>';
 }
 
 function openRoomModal(room = null) {
@@ -128,6 +149,16 @@ window.submitRoomForm = async function() {
     if (origCode) {
       const room = ROOMS.find(r => r.code === origCode);
       if (room) {
+        const affected = new Set();
+        for (const c of MASTER_SCHEDULE_DATA) {
+          if (c.room !== origCode || cap >= room.cap) continue;
+          const sec = ACADEMIC_SECTIONS.find(s=>s.termId===c.termId && s.code===c.section);
+          if (sec && sec.studentCount>cap) affected.add(sec.code + ' (' + sec.studentCount + ' students)');
+        }
+        if (affected.size) {
+          alert('Move these sections to a larger room before reducing capacity. ' + [...affected].join(', '),'warning');
+          return;
+        }
         const updated = { ...room, code, floor, type, cap };
         const home = ACADEMIC_SECTIONS.find(s => s.homeRoom === origCode && s.studentCount > cap);
         if (cap < room.cap && home) {
@@ -149,40 +180,25 @@ window.submitRoomForm = async function() {
             return;
           }
         }
-        if (!IS_STANDALONE) {
-          const res = await saveRoomToServer('edit', updated);
-          if (!res) return;
-          if (!res.ok) {
-            const body = await res.json().catch(() => null);
-            if (body && (body.message || body.error)) alert(body.message || body.error);
-            return;
-          }
-        }
+        const res = await saveRoomToServer('edit', updated);
+        if (!await resourceSaveSucceeded(res)) return;
         Object.assign(room, updated);
         if (code !== origCode) {
           MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === origCode) c.room = code; });
           ACADEMIC_SECTIONS.forEach(s => { if (s.homeRoom === origCode) s.homeRoom = code; });
           if (typeof viewerSelection !== 'undefined' && viewerSelection.room === origCode) viewerSelection.room = code;
           if (typeof gridSelection !== 'undefined' && gridSelection.room === origCode) gridSelection.room = code;
-          if (!IS_STANDALONE && typeof loadServerState === 'function') await loadServerState();
+          if (typeof loadServerState === 'function') await loadServerState();
         }
       }
     } else {
       const room = { code, floor, type, cap };
-      if (!IS_STANDALONE) {
-        const res = await saveRoomToServer('add', room);
-        if (!res) return;
-        if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          if (body && (body.message || body.error)) alert(body.message || body.error);
-          return;
-        }
-        room.dbId = Number((await res.json()).room_id);
-      }
+      const res = await saveRoomToServer('add', room);
+      if (!await resourceSaveSucceeded(res)) return;
+      room.dbId = Number((await res.json()).room_id);
       ROOMS.push(room);
     }
 
-    saveStateToStorage();
     closeRoomModal();
     renderRoomTable();
     renderScheduleViewer();
@@ -200,7 +216,7 @@ window.promptDeleteRoom = async function(code) {
   if (roomDeleteBusy || !requireManageData('remove rooms')) return;
   const room = ROOMS.find(r => r.code === code);
   if (!room) return;
-  const roomClasses = IS_STANDALONE ? [] : MASTER_SCHEDULE_DATA.filter(c => c.room === code);
+  const roomClasses = MASTER_SCHEDULE_DATA.filter(c => c.room === code);
   const homeCount = ACADEMIC_SECTIONS.filter(s => s.homeRoom === code).length;
   const homeNote = homeCount ? `\n• ${homeCount} section${homeCount === 1 ? '' : 's'} will have their home room cleared.` : '';
   const details = `${room.code} (${room.floor} · ${room.type} · ${room.cap} seats)`;
@@ -227,7 +243,7 @@ window.promptDeleteRoom = async function(code) {
     }
     const res = await saveRoomToServer('delete', room);
     if (!res || !res.ok) {
-      if (!IS_STANDALONE) await loadServerState();
+      await loadServerState();
       return;
     }
     ROOMS = ROOMS.filter(r => r.code !== code);
@@ -235,7 +251,6 @@ window.promptDeleteRoom = async function(code) {
     if (typeof MASTER_SCHEDULE_DATA !== 'undefined' && Array.isArray(MASTER_SCHEDULE_DATA)) {
       MASTER_SCHEDULE_DATA.forEach(c => { if (c.room === code) c.room = 'TBA'; });
     }
-    saveStateToStorage();
     renderRoomTable();
     renderScheduleViewer();
     renderGrid();

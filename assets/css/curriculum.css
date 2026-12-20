@@ -1,0 +1,35 @@
+.curriculum { color:var(--text-primary); font-size:.95rem; }
+#curriculumDialog { width:min(970px,95vw); max-height:90vh; padding:0; border:0; border-radius:14px; margin:auto; box-shadow:0 15px 60px #14244133; }
+#curriculumDialog { display:flex; flex-direction:column; background:white; }
+#curriculumOverlay { padding:12px; }
+#planBody { overflow:auto; padding:0 22px 18px; }
+#programCurriculum { padding:20px; }
+.curriculum .plan-bar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0; }
+#curriculumDialog > .plan-bar { margin:0; padding:16px 22px; }
+#curriculumDialog footer { border-top:1px solid var(--border-subtle); background:#f6f8fc; }
+#planStatus,.curriculum h3 { flex:1 1 210px; margin:0; }
+.curriculum label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; font-weight:600; max-width:100%; }
+.curriculum :is(select,input:not([type=checkbox])) { border:1px solid #bdc9d9; border-radius:7px; background:white; padding:8px; max-width:100%; color:inherit; font:inherit; }
+.curriculum input[type=number] { width:74px; }
+.curriculum input[type=checkbox] { accent-color:var(--accent-primary); width:17px; height:17px; }
+.curriculum details { border-top:1px solid var(--border-subtle); padding:12px 0; }
+.curriculum summary { cursor:pointer; font-weight:600; }
+.curriculum small,.curriculum p { color:var(--text-secondary); line-height:1.5; }
+.curriculum small { display:block; }
+.curriculum p { margin:8px 0; }
+.curriculum .plan-table { overflow:auto; max-height:52vh; margin:12px 0; }
+.curriculum table { width:100%; border-collapse:collapse; text-align:left; }
+.curriculum th { position:sticky; top:0; background:#edf3fb; }
+.curriculum :is(th,td) { padding:10px; border-bottom:1px solid var(--border-subtle); vertical-align:top; }
+.curriculum td:first-child { white-space:nowrap; }
+.curriculum .plan-note { padding:10px 14px; background:#edf5ff; border-radius:8px; }
+.curriculum .plan-warn { color:#884707; background:#fff5db; padding:8px; border-radius:6px; }
+#curriculumCoverage { padding:0 16px 10px; }
+#curriculumCoverage details { padding:7px 0; }
+#curriculumCoverage summary { color:var(--accent-primary); }
+.curriculum [hidden], #loadLegacySet[hidden], #loadCurriculum[hidden] { display:none !important; }
+@media (max-width:600px) {
+  #programCurriculum,#planBody { padding:12px; }
+  .curriculum .plan-bar { gap:8px; }
+  .curriculum td { min-width:105px; }
+}

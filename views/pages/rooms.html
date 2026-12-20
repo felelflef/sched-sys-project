@@ -40,12 +40,25 @@
           </select>
         </div>
         <div class="filter-group">
+          <label for="roomMinSeats">Minimum seats</label>
+          <input id="roomMinSeats" class="form-input short-field" type="number" min="1" placeholder="Any" oninput="renderRoomTable()">
+        </div>
+        <div class="filter-group">
+          <label for="roomKindFilter">Type</label>
+          <select id="roomKindFilter" onchange="renderRoomTable()"><option value="">All types</option></select>
+        </div>
+        <div class="filter-group">
+          <label for="roomUsage">Weekly use</label>
+          <select id="roomUsage" onchange="renderRoomTable()"><option value="all">All rooms</option>
+            <option>Unused</option><option>Below target</option><option>Within target</option><option>At weekly limit</option>
+          </select></div><div class="filter-group">
           <label for="roomSearchInput">Search:</label>
           <input type="search" id="roomSearchInput" class="form-input filter-search" placeholder="Room code, floor or type..." oninput="renderRoomTable()" />
         </div>
       </div>
     </div>
     <div class="card-body" style="padding:0;">
+      <p class="resource-help resource-term" id="roomLoadTerm"></p>
       <div class="data-table-wrapper">
         <table class="data-table" id="roomTable">
           <thead>
@@ -53,7 +66,7 @@
               <th>Room Code</th>
               <th>Floor</th>
               <th>Type</th>
-              <th>Capacity</th>
+              <th>Capacity</th><th>Weekly hours</th><th>Remaining hours</th><th>Usage</th>
               <th style="width:140px; text-align:right;">Actions</th>
             </tr>
           </thead>

@@ -59,7 +59,10 @@ function openSearchResult(index) {
     if (filter) { filter.value = result.value; renderSubjectTable(); }
     return;
   }
-  if (result.termId && result.termId !== getActiveAcademicContext().activeTerm.id) setViewingTerm(result.termId);
+  if (result.termId) {
+    if (typeof viewerTermId !== 'undefined') viewerTermId = result.termId;
+    if (result.termId !== getActiveAcademicContext().activeTerm.id) setViewingTerm(result.termId);
+  }
   switchPage('viewer');
   setViewerMode(result.kind);
   setViewerSelection(result.value);
@@ -92,4 +95,27 @@ document.addEventListener('DOMContentLoaded', () => {
   input.addEventListener('keydown', handleSearchKeys);
   input.addEventListener('blur', () => setTimeout(() => { const list = document.getElementById('globalSearchResults'); if (list) list.hidden = true; }, 150));
   input.addEventListener('focus', () => { if (input.value.trim()) renderSearchResults(); });
+
+  document.addEventListener('keydown', event => {
+    if (!CURRENT_USER) return;
+    if (document.querySelector('.confirm-dialog-overlay, dialog[open]')
+        || [...document.querySelectorAll('.modal-overlay')].some(m => getComputedStyle(m).display !== 'none')) return;
+    const tag = event.target?.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable;
+    if (((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k')
+        || (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === '/')) {
+      event.preventDefault();
+      input.focus();
+      input.select();
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !typing && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const onViewer = document.getElementById('page-viewer')?.classList.contains('active');
+      const onGrid = document.getElementById('page-schedule')?.classList.contains('active')
+        && document.getElementById('stepPanel-7')?.classList.contains('active');
+      if (!onViewer && !onGrid) return;
+      event.preventDefault();
+      if (typeof stepTimetable === 'function') stepTimetable(onViewer, event.key === 'ArrowRight' ? 1 : -1);
+    }
+  });
 });

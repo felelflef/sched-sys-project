@@ -14,13 +14,6 @@ function renameCatalogReferences(PDO $db, string $old, string $code): void {
     $db->prepare("UPDATE term_subjects SET subject_code = ? WHERE UPPER(subject_code) = UPPER(?)")->execute([$code, $old]);
     $db->prepare("UPDATE schedules SET subject_code = ? WHERE UPPER(subject_code) = UPPER(?)")->execute([$code, $old]);
 
-    $legacy = $db->prepare("DELETE FROM faculty_qualifications WHERE UPPER(subject_code) = UPPER(?) RETURNING user_id");
-    $legacy->execute([$old]);
-    $saveLegacy = $db->prepare("INSERT INTO faculty_qualifications (user_id, subject_code) VALUES (?, ?) ON CONFLICT DO NOTHING");
-    foreach (array_unique($legacy->fetchAll(PDO::FETCH_COLUMN)) as $userId) {
-        $saveLegacy->execute([$userId, $code]);
-    }
-
     rewriteJsonColumn($db, 'fcc_certificates', 'cert_id', 'subjects_json',
         fn(array $subjects) => array_values(array_unique(array_map(fn($item) => $matches($item) ? $code : $item, $subjects))));
     rewriteJsonColumn($db, 'academic_sections', 'section_id', 'subject_teachers', function(array $plan) use ($matches, $code) {
@@ -120,14 +113,23 @@ if ($action === 'import_catalog') {
     if ($counts['ready'] === 0) {
         rejectInput('No rows are ready to import. Fix the rows marked with problems and check the file again.');
     }
+    $readyRows = array_values(array_filter($results, fn($r) => $r['status'] === 'ready'));
     $added = 0;
     $db->beginTransaction();
     try {
-        $ins = $db->prepare("INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES (?, ?, ?, 0, ?, ?) ON CONFLICT (subject_code) DO NOTHING");
-        foreach ($results as $r) {
-            if ($r['status'] !== 'ready') continue;
-            $v = $r['values'];
-            $ins->execute([$v['subject_code'], $v['subject_title'], $v['department'], $v['units'], $v['level']]);
+        $rowPlaceholder = '(?, ?, ?, 0, ?, ?)';
+        foreach (array_chunk($readyRows, 150) as $chunk) {
+            $params = [];
+            foreach ($chunk as $r) {
+                $v = $r['values'];
+                array_push($params, $v['subject_code'], $v['subject_title'], $v['department'], $v['units'], $v['level']);
+            }
+            $ins = $db->prepare(
+                "INSERT INTO subject_catalog (subject_code, subject_title, department, it_only, units, level) VALUES "
+                . implode(', ', array_fill(0, count($chunk), $rowPlaceholder))
+                . " ON CONFLICT (subject_code) DO NOTHING"
+            );
+            $ins->execute($params);
             $added += $ins->rowCount();
         }
         $db->commit();

@@ -130,7 +130,7 @@ if ($action === 'add') {
     $duplicate->execute([$email, trim($firstName . ' ' . $lastName)]);
     if ($duplicate->fetchColumn()) rejectInput('That name is already in use. Add a distinguishing number.');
 
-    $currentStmt = $db->prepare("SELECT user_id, role, subject_role FROM users WHERE email = ?");
+    $currentStmt = $db->prepare("SELECT user_id, first_name, last_name, role, subject_role FROM users WHERE email = ?");
     $currentStmt->execute([$email]);
     $currentUser = $currentStmt->fetch();
     if (!$currentUser) {
@@ -153,7 +153,11 @@ if ($action === 'add') {
         $roleChanged = true;
     }
 
+    $oldFullName = trim("{$currentUser['first_name']} {$currentUser['last_name']}");
+    $newFullName = trim("{$firstName} {$lastName}");
+    $nameChanged = $oldFullName !== $newFullName;
     try {
+        $db->beginTransaction();
         $sets = ['first_name = ?', 'last_name = ?'];
         $params = [$firstName, $lastName];
         if ($subjectRole !== null) {
@@ -163,15 +167,25 @@ if ($action === 'add') {
         if ($roleChanged) {
             $sets[] = 'role = ?';
             $params[] = $newRole;
+            $sets[] = 'active_session_token = NULL';
         }
         $params[] = $email;
         $stmt = $db->prepare("UPDATE users SET " . implode(', ', $sets) . " WHERE email = ?");
         $stmt->execute($params);
-        if ($roleChanged) {
-            $db->prepare("DELETE FROM app_sessions WHERE user_id = ?")->execute([(int)$currentUser['user_id']]);
+        if ($nameChanged) {
+            $uid = (int)$currentUser['user_id'];
+            rewriteJsonColumn($db, 'schedule_publications', 'term_id', 'schedule_json', function(array $rows) use ($uid, $newFullName) {
+                foreach ($rows as &$row) {
+                    if ((int)($row['faculty_id'] ?? 0) === $uid) $row['faculty_name'] = $newFullName;
+                }
+                unset($row);
+                return $rows;
+            });
         }
+        $db->commit();
         jsonResponse(['success' => true, 'message' => 'User account updated successfully']);
     } catch (PDOException $e) {
+        if ($db->inTransaction()) $db->rollBack();
         error_log('users.php: ' . $e->getMessage());
         jsonResponse(['success' => false, 'message' => 'A server error occurred. Please try again later.'], 500);
     }

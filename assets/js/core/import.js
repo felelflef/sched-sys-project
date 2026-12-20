@@ -113,6 +113,9 @@ async function previewImportFile(prefix, input, preview) {
     const problem = importFileProblem(file);
     if (problem) throw new Error(problem);
     if (label) label.textContent = 'Checking ' + file.name + '\u2026';
+    if (label) label.setAttribute('role','status');
+    input.disabled = true;
+    await new Promise(resolve=>setTimeout(resolve,0));
     await preview(file);
     setImportStep(prefix, 'Check');
   } catch (error) {
@@ -120,5 +123,6 @@ async function previewImportFile(prefix, input, preview) {
   } finally {
     if (label) label.textContent = '';
     input.value = '';
+    input.disabled = false;
   }
 }

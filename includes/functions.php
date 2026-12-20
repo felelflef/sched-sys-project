@@ -35,12 +35,6 @@ function rejectInput(string $message): void {
     jsonResponse(['success' => false, 'message' => $message], 400);
 }
 
-function requireValidName(string $label, string $value): void {
-    if (!preg_match("/^\p{L}[\p{L}\p{M} .'\-]*$/u", $value)) {
-        rejectInput("{$label} can only contain letters, spaces, periods, apostrophes and hyphens.");
-    }
-}
-
 function requireValidCode(string $label, string $value): void {
     if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 \-]*$/', $value)) {
         rejectInput("{$label} can only contain letters, numbers, spaces and hyphens.");
@@ -223,14 +217,6 @@ function jsonResponse(array $data, int $code = 200): never {
     header('Content-Type: application/json');
     echo json_encode($data);
     exit;
-}
-
-function teacherFitsLevel(string $teachingLevel, string $termLevel): bool {
-    return $teachingLevel === 'mixed' || $teachingLevel === $termLevel;
-}
-
-function schoolLevelLabel(string $level): string {
-    return $level === 'shs' ? 'Senior High School' : 'College';
 }
 
 function rewriteJsonColumn(PDO $db, string $table, string $idCol, string $jsonCol, callable $mutator, string $where = ''): void {

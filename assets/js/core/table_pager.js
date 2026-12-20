@@ -1,4 +1,4 @@
-const PAGER_AREAS = ['#page-users', '#page-faculty', '#page-subjects', '#page-rooms', '#page-activity', '#page-reports',
+const PAGER_AREAS = ['#page-users', '#page-faculty', '#page-subjects', '#page-rooms', '#page-reports',
   '#stepPanel-3', '#stepPanel-4', '#stepPanel-5', '#stepPanel-6'];
 const PAGER_LISTS = 'table.data-table > tbody, table.lifecycle-table > tbody, .util-rows';
 const PAGER_SIZES = [10, 25, 50, 0];
@@ -29,20 +29,23 @@ function pagerPageNumbers(page, pages) {
 }
 
 function pageList(list) {
+  orderTableRows(list);
   const items = [...list.children];
   let state = pagerState.get(list);
-  const firstText = items[0]?.textContent || '';
-  // A removal rebuilds the rows. Keep the current page and clamp it below.
-  const removed = state && items.length === state.count - 1 && state.firstText === firstText;
-  if (!state || (!removed && !list.contains(state.first) &&
-      (state.firstText !== firstText || items.length < state.count))) state = { page: 1 };
+  if (!state) state = { page: 1 };
+  if (list.tagName==='TBODY' && items[0] !== state.first && list.closest('.module-page.active') && items.length) {
+    const texts = items.map(item=>item.textContent.trim());
+    if (state.texts?.length === texts.length) {
+      const changed = texts.reduce((indexes,text,i)=>{if (text!==state.texts[i]) indexes.push(i);return indexes;},[]);
+      if (changed.length===1) items[changed[0]].classList.add('record-changed');
+    }
+    state.texts = texts;
+    state.first = items[0];
+  }
   const size = pagerSize || items.length || 1;
   const pages = Math.max(1, Math.ceil(items.length / size));
   state.page = Math.min(Math.max(1, state.page), pages);
   items.forEach((item, i) => item.classList.toggle('pager-off', Math.floor(i / size) !== state.page - 1));
-  state.first = items[0] || null;
-  state.firstText = firstText;
-  state.count = items.length;
   pagerState.set(list, state);
 
   const anchor = pagerAnchor(list);
@@ -83,7 +86,7 @@ function refreshPagers() {
   pagerQueued = false;
   PAGER_AREAS.forEach(sel => {
     const area = document.querySelector(sel);
-    if (area) area.querySelectorAll(PAGER_LISTS).forEach(pageList);
+    if (area && area.offsetParent !== null) area.querySelectorAll(PAGER_LISTS).forEach(pageList);
   });
   pagerObservers.forEach(o => o.takeRecords());
 }
@@ -118,11 +121,18 @@ document.addEventListener('change', event => {
   refreshPagers();
 });
 
+const pagerVisibilityObserver = new MutationObserver(queuePagerRefresh);
+const schedulePageEl = document.querySelector('#page-schedule');
+if (schedulePageEl) pagerVisibilityObserver.observe(schedulePageEl, { attributes: true, attributeFilter: ['class', 'style'] });
+
 PAGER_AREAS.forEach(sel => {
   const area = document.querySelector(sel);
   if (!area) return;
-  const observer = new MutationObserver(queuePagerRefresh);
+  const observer = new MutationObserver(() => {
+    if (area.offsetParent !== null) queuePagerRefresh();
+  });
   observer.observe(area, { childList: true, subtree: true });
+  pagerVisibilityObserver.observe(area, { attributes: true, attributeFilter: ['class', 'style'] });
   pagerObservers.push(observer);
 });
 queuePagerRefresh();
