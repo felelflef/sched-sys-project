@@ -327,6 +327,82 @@ if ($action === 'auto_generate_sections') {
         'schedule_version' => $changed ? $nextVersion : $nextVersion - 1]);
 }
 
+if ($action === 'toggle_section_included') {
+    $section_id = (int)($input['section_id'] ?? 0);
+    $db->beginTransaction();
+    $findSection = $db->prepare("SELECT section_code, term_id, is_included FROM academic_sections WHERE section_id = ? FOR UPDATE");
+    $findSection->execute([$section_id]);
+    $section = $findSection->fetch();
+    if (!$section) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'error' => 'That section no longer exists. Please reload and try again.'], 404);
+    }
+    $termId = (int)$section['term_id'];
+    $nextIncluded = isset($input['is_included']) ? ($input['is_included'] ? 1 : 0) : (1 - (int)$section['is_included']);
+    lockScheduleVersion($db, $termId, $input['expected_version'] ?? null);
+    if (!$nextIncluded) {
+        $locked = $db->prepare("SELECT COUNT(*) FROM schedules WHERE term_id = ? AND UPPER(section_name) = UPPER(?) AND is_locked = 1");
+        $locked->execute([$termId, $section['section_code']]);
+        if ((int)$locked->fetchColumn() > 0) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => "{$section['section_code']} has locked classes. Unlock or move them before excluding this section."], 409);
+        }
+        $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? AND UPPER(section_name) = UPPER(?)");
+        $del->execute([$termId, $section['section_code']]);
+        if ($del->rowCount() > 0) {
+            bumpScheduleVersion($db, $termId);
+        }
+    }
+    $db->prepare("UPDATE academic_sections SET is_included = ? WHERE section_id = ?")->execute([$nextIncluded, $section_id]);
+    $db->commit();
+    jsonResponse(['success' => true, 'data' => ['section_id' => $section_id, 'is_included' => $nextIncluded]]);
+}
+
+if ($action === 'set_all_sections_included') {
+    $ids = array_values(array_unique(array_filter(array_map('intval', (array)($input['section_ids'] ?? [])), fn($id) => $id > 0)));
+    if (!$ids) {
+        jsonResponse(['success' => false, 'error' => 'No sections were selected. No changes were made.'], 400);
+    }
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $included = !empty($input['is_included']) ? 1 : 0;
+    $db->beginTransaction();
+    $find = $db->prepare("SELECT section_id, term_id, section_code FROM academic_sections WHERE section_id IN ($marks) ORDER BY term_id, section_id FOR UPDATE");
+    $find->execute($ids);
+    $rows = $find->fetchAll();
+    if (count($rows) !== count($ids)) {
+        $db->rollBack();
+        jsonResponse(['success' => false, 'error' => 'A selected section no longer exists. Review the latest section list.'], 409);
+    }
+    $termIds = array_values(array_unique(array_map(fn($r) => (int)$r['term_id'], $rows)));
+    foreach ($termIds as $tid) {
+        $ver = $input['expected_versions'][$tid] ?? $input['expected_version'] ?? null;
+        lockScheduleVersion($db, $tid, $ver);
+    }
+    if (!$included) {
+        $locked = $db->prepare("SELECT DISTINCT a.section_code FROM schedules s
+            JOIN academic_sections a ON a.term_id = s.term_id AND UPPER(a.section_code) = UPPER(s.section_name)
+            WHERE a.section_id IN ($marks) AND s.is_locked = 1 ORDER BY a.section_code");
+        $locked->execute($ids);
+        $lockedCodes = $locked->fetchAll(PDO::FETCH_COLUMN);
+        if ($lockedCodes) {
+            $db->rollBack();
+            $list = implode(', ', array_slice($lockedCodes, 0, 5)) . (count($lockedCodes) > 5 ? '…' : '');
+            jsonResponse(['success' => false, 'error' => "Cannot exclude sections with locked classes ({$list}). Unlock or move them first."], 409);
+        }
+        $del = $db->prepare("DELETE FROM schedules s USING academic_sections a
+            WHERE a.section_id IN ($marks) AND s.term_id = a.term_id AND UPPER(s.section_name) = UPPER(a.section_code)
+            RETURNING s.term_id");
+        $del->execute($ids);
+        foreach (array_unique(array_map('intval', $del->fetchAll(PDO::FETCH_COLUMN))) as $tid) {
+            bumpScheduleVersion($db, $tid);
+        }
+    }
+    $upd = $db->prepare("UPDATE academic_sections SET is_included = ? WHERE section_id IN ($marks)");
+    $upd->execute(array_merge([$included], $ids));
+    $db->commit();
+    jsonResponse(['success' => true, 'data' => ['section_ids' => $ids, 'is_included' => $included]]);
+}
+
 if ($action === 'delete_section') {
     $section_id = (int)($input['section_id'] ?? 0);
     $db->beginTransaction();

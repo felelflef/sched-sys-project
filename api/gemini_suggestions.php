@@ -101,7 +101,7 @@ try {
     if ($sessionRole !== 'faculty' && $resolvedTermId > 0) {
         $hasTourismLab = (bool)array_filter($rooms, 'scheduleIsTourismLab');
 
-        $secStmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift FROM academic_sections WHERE term_id = ? ORDER BY section_code");
+        $secStmt = $db->prepare("SELECT section_code, program, year_level, student_count, shift FROM academic_sections WHERE term_id = ? AND is_included = 1 ORDER BY section_code");
         $secStmt->execute([$resolvedTermId]);
         $sections = $secStmt->fetchAll();
         $secByCode = [];

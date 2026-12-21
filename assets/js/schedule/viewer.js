@@ -17,8 +17,9 @@ function viewerOptions(activeTerm, termClasses, mode = viewerMode, { includeHist
   const byLabel = (a, b) => a.label.localeCompare(b.label);
 
   if (mode === 'section') {
+    const booked = new Set(termClasses.map(c => c.section));
     return ACADEMIC_SECTIONS
-      .filter(s => s.termId === activeTerm.id)
+      .filter(s => s.termId === activeTerm.id && (isSectionIncluded(s) || booked.has(s.code)))
       .map(s => ({ value: s.code, label: `${s.code} (${s.name})` }))
       .sort(byLabel);
   }

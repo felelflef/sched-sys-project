@@ -27,7 +27,7 @@ const SCHOOL_DAY_START = '06:30:00';
 const SCHOOL_DAY_END = '19:00:00';
 const SHIFT_WINDOWS = [
     'AM' => [SCHOOL_DAY_START, '16:00:00'],
-    'MIDSHIFT' => ['09:00:00', SCHOOL_DAY_END],
+    'MIDSHIFT' => ['08:30:00', SCHOOL_DAY_END],
     'PM' => ['10:00:00', SCHOOL_DAY_END],
 ];
 

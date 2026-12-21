@@ -9,6 +9,10 @@
     </div>
     <div style="padding:22px; font-size:0.929rem; color:var(--text-primary); line-height:1.6;">
       <p style="margin:0 0 12px;">This will replace unlocked classes for the selected term. Locked classes and existing SHS meetings stay in place, and you can revert anytime with <strong>Undo Generate</strong>.</p>
+      <div id="confirmGenerateSectionsNote" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:#F8FAFD; border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px; font-size:0.857rem; margin-bottom:8px;">
+        <span id="confirmGenerateSectionsText"></span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="closeConfirmRegenerateModal(); goToScheduleStep(4);" style="min-height:28px; padding:3px 10px; font-size:0.786rem;">Choose sections</button>
+      </div>
       <div id="confirmGenerateRoomsNote" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:#F8FAFD; border:1px solid var(--border-subtle); border-radius:8px; padding:10px 12px; font-size:0.857rem;">
         <span id="confirmGenerateRoomsText"></span>
         <button type="button" class="btn btn-outline btn-sm" onclick="closeConfirmRegenerateModal(); goToScheduleStep(6);" style="min-height:28px; padding:3px 10px; font-size:0.786rem;">Choose rooms</button>

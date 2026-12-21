@@ -18,7 +18,7 @@ const BACKUP_TABLES = [
     'school_terms'          => ['cols' => ['term_id', 'year_id', 'term_name', 'level', 'start_date', 'end_date', 'status', 'is_active', 'schedule_version', 'excluded_rooms'], 'seq' => 'term_id'],
     'curriculum_assignments'=> ['cols' => ['term_id', 'program', 'year_level', 'version_id', 'semester', 'choices'], 'seq' => null],
     'term_subjects'         => ['cols' => ['subject_id', 'term_id', 'subject_code', 'subject_name', 'units', 'lab_units', 'lecture_hours', 'lab_hours', 'subject_type', 'program', 'year_level', 'curriculum', 'is_included'], 'seq' => 'subject_id'],
-    'academic_sections'     => ['cols' => ['section_id', 'term_id', 'section_code', 'section_name', 'program', 'year_level', 'student_count', 'adviser', 'shift', 'home_room', 'subject_teachers'], 'seq' => 'section_id'],
+    'academic_sections'     => ['cols' => ['section_id', 'term_id', 'section_code', 'section_name', 'program', 'year_level', 'student_count', 'adviser', 'shift', 'home_room', 'subject_teachers', 'is_included'], 'seq' => 'section_id'],
     'schedules'             => ['cols' => ['schedule_id', 'term_id', 'room_id', 'faculty_id', 'subject_code', 'subject_category', 'section_name', 'day_of_week', 'start_time', 'end_time', 'ai_generated', 'is_locked'], 'seq' => 'schedule_id'],
     'schedule_publications' => ['cols' => ['term_id', 'published_version', 'published_at', 'published_by', 'schedule_json'], 'seq' => null],
     'schedule_snapshots'    => ['cols' => ['term_id', 'saved_at', 'schedule_json'], 'seq' => null],

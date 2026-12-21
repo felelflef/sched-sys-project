@@ -982,7 +982,7 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
         FROM academic_sections a LEFT JOIN term_subjects t ON t.term_id = a.term_id
             AND t.program = a.program AND t.year_level = a.year_level AND t.is_included = 1
         LEFT JOIN subject_catalog c ON UPPER(c.subject_code) = UPPER(TRIM(t.subject_code))
-        WHERE a.term_id = ? ORDER BY a.section_code, t.subject_code");
+        WHERE a.term_id = ? AND a.is_included = 1 ORDER BY a.section_code, t.subject_code");
     $find->execute([$termId]);
     $requirements = $find->fetchAll();
     if (!$requirements) return ['Add at least one section before publishing.'];

@@ -285,7 +285,7 @@ function auditTimetable(rows, termId) {
   const errors = new Set(), parts = new Map(), loads = new Map(), courses = new Map();
   const rooms = new Map(ROOMS.map(r=>[r.code,r]));
   const staff = new Map(FACULTY.map(f=>[f.name,f]));
-  const sections = ACADEMIC_SECTIONS.filter(s=>s.termId === termId);
+  const sections = includedSectionsForTerm(termId);
   const key = (sec,code) => JSON.stringify([sec,code.toUpperCase()]);
   for (const sec of sections) {
     const subjects = CURRICULUM_SUBJECTS.filter(s=>s.termId === termId && s.isIncluded !== false &&
@@ -481,7 +481,7 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
   const activeRooms = [...roomTotals.values()].filter(m => m > 0).length;
   const roomsAtTarget = [...roomTotals.entries()].filter(([code, m]) =>
     m >= ROOM_WEEK_TARGET_HOURS[0] * 60 && m <= roomWeekMaxHours(code) * 60).length;
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === termId);
+  const sections = includedSectionsForTerm(termId);
   const weekly = new Map();
   for (const t of (tasks || [])) weekly.set(t.sec.code, (weekly.get(t.sec.code) || 0) + t.partMinutes);
   const balances = level === 'tertiary' ? sections.map(s =>

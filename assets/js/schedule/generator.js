@@ -12,7 +12,7 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
   const level = termSchoolLevel(activeTerm.id);
   const alongside = concurrentClasses(activeTerm.id);
   // Only static inputs are shared between attempts. Each attempt has its own bookings.
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const sections = includedSectionsForTerm(activeTerm.id);
   const prepared = {
     sections, tasks: tasks || buildSchedulingTasks(activeTerm.id, sections),
     availability: new Map(), otherLoad: new Map(), alongside, otherRooms: concurrentRoomMinutes(alongside)
@@ -124,7 +124,7 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     const balances = level === 'tertiary' ? sections.map(s =>
       collegeDayBalance(bySection.get(s.code) || [], prepared.weekly.get(s.code))) : [];
     const secByCode = new Map(sections.map(s => [s.code, s]));
-    let shiftOverflow = 0;
+    let shiftOverflow = 0, splitPairs = 0;
     const [minHours] = ROOM_WEEK_TARGET_HOURS;
     let roomOver = 0, roomUnder = 0, roomsAtTarget = 0;
     // Include active rooms and overlapping bookings in every candidate's baseline.
@@ -138,12 +138,17 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
       roomUnder += Math.max(0, minHours * 60 - total);
     }
     if (level === 'tertiary') {
+      const pairStart = new Map();
       for (const c of classes) {
         shiftOverflow += shiftOverflowMinutes(secByCode.get(c.section), timeToMinutes(c.startTime), timeToMinutes(c.endTime));
+        const pKey = `${c.section}|${c.subjectCode}|${c.room}`;
+        const prev = pairStart.get(pKey);
+        if (prev && prev !== c.startTime) splitPairs++;
+        else if (!prev) pairStart.set(pKey, c.startTime);
       }
     }
     return {
-      incomplete: new Set(UNASSIGNED_CLASSES.map(u => u.section)).size, deficit, squaredShortfall, shiftOverflow,
+      incomplete: new Set(UNASSIGNED_CLASSES.map(u => u.section)).size, deficit, squaredShortfall, shiftOverflow, splitPairs,
       longest: gaps.reduce((max, g) => Math.max(max, g.to - g.from), 0),
       shortSections: balances.filter(b => b.shortCount).length,
       shortfall: balances.reduce((n, b) => n + b.shortfall, 0),
@@ -167,6 +172,7 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     || a.missing - b.missing || a.incomplete - b.incomplete
     || a.shiftOverflow - b.shiftOverflow
     || a.longest - b.longest || a.gapMinutes - b.gapMinutes
+    || a.splitPairs - b.splitPairs
     || a.deficit - b.deficit
     || (level === 'tertiary' ? a.teacherGaps - b.teacherGaps : 0)
     || a.squaredShortfall - b.squaredShortfall || a.ptUnits - b.ptUnits
@@ -215,27 +221,39 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     if ((best.missing || best.gapMinutes) && canRetry()) consider(runOnce({ packRooms: false, shuffle }));
   }
 
-  // Run the normal windows first. Only sections still missing hours can spill into the extended fringe.
-  if (retryMissing && generationWindows === COLLEGE_GENERATOR_WINDOWS && best.missing) {
-    let addedExtended = false;
-    for (const { section } of best.unassigned) {
+  // Run the normal windows first. Only sections still missing hours can spill into the extended fringe
+  // or fall back to differing paired start times when matching times cannot fit.
+  const extendMissingSections = list => {
+    let added = false;
+    if (!retryMissing || generationWindows !== COLLEGE_GENERATOR_WINDOWS) return false;
+    for (const { section } of list) {
       if (!extendedSections.has(section)) {
         extendedSections.add(section);
-        addedExtended = true;
+        added = true;
       }
     }
-    if (addedExtended) {
+    return added;
+  };
+  if (retryMissing && generationWindows === COLLEGE_GENERATOR_WINDOWS && best.missing) {
+    if (extendMissingSections(best.unassigned)) {
       consider(runOnce({ packRooms: true }));
       consider(runOnce({ packRooms: false, shuffle: 1 }));
+    }
+    if (best.missing) {
+      extendMissingSections(best.unassigned);
+      consider(runOnce({ packRooms: true, prepared: { ...prepared, flexiblePairs: true } }));
+      consider(runOnce({ packRooms: false, shuffle: 2, prepared: { ...prepared, flexiblePairs: true } }));
     }
   }
   if (level === 'tertiary' && (best.missing || best.gapMinutes)) {
     const until = performance.now() + (labShortfall ? 6200 : 3200);
     const random = seededRandom(31);
     const scarce = new Set(prepared.tasks.filter(t => t.sole).map(t => t.sec.code));
+    const draftPrepared = () => best.missing ? { ...prepared, flexiblePairs: true } : prepared;
+    if (best.missing) extendMissingSections(best.unassigned);
     if (extendedSections.size || best.unassigned.some(u => u.part === 'lab')) {
       const order = sections.slice().sort((a,b) => (labDemand.get(b) || 0) - (labDemand.get(a) || 0));
-      const draft = compactCollegeDraft({ ...prepared, labsFirst: true }, seed, seededRandom(73),
+      const draft = compactCollegeDraft({ ...draftPrepared(), labsFirst: true }, seed, seededRandom(73),
         Math.min(until, performance.now() + 1600), order);
       if (draft) consider(measure(draft, false));
     }
@@ -248,26 +266,32 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     if (urgent.length) {
       const shuffle = seededRandom(31);
       for (let i = 0; i < 3 && performance.now() < until; i++) {
-        const draft = compactCollegeDraft({ ...prepared, varyFirst: true }, seed, shuffle, until, urgent);
+        const draft = compactCollegeDraft({ ...draftPrepared(), varyFirst: true }, seed, shuffle, until, urgent);
         if (!draft) break;
         const candidate = measure(draft, true);
         if (!prefix || compare(candidate, prefix) < 0) prefix = candidate;
       }
     }
     for (let pass = 0; pass < (labShortfall ? 14 : 8) && performance.now() < until; pass++) {
+      if (best.missing) extendMissingSections(best.unassigned);
+      const missingSecs = new Set(best.unassigned.map(u => u.section));
       const difficult = new Set(shsSectionGaps(best.classes).filter(g => !g.sectionBreak).map(g => g.section));
-      const priority = sections.map(sec => ({ sec, rank: (difficult.has(sec.code) ? -2 : 0)
-        + (sec.shift === 'AM' ? 0 : 1) + random() })).sort((a, b) => a.rank - b.rank).map(x => x.sec);
-      if (pass % 3 === 1) priority.sort((a, b) => Number(scarce.has(b.code)) - Number(scarce.has(a.code)));
+      const priority = sections.map(sec => ({ sec, rank: (missingSecs.has(sec.code) ? -4 : 0)
+        + (difficult.has(sec.code) ? -2 : 0)
+        + (pass % 2 === 1 ? (sec.shift === 'MIDSHIFT' ? -1 : 0) : (sec.shift === 'AM' ? 0 : 1)) + random() }))
+        .sort((a, b) => a.rank - b.rank).map(x => x.sec);
+      if (pass % 3 === 1) priority.sort((a, b) => Number(missingSecs.has(b.code)) - Number(missingSecs.has(a.code))
+        || Number(scarce.has(b.code)) - Number(scarce.has(a.code)));
       const reserve = prefix && pass % 2 === 0;
+      const basePrepared = draftPrepared();
       const draft = reserve
-        ? compactCollegeDraft(prepared, prefix.classes, random, until, priority.filter(sec => !critical.has(sec)))
-        : compactCollegeDraft(prepared, seed, random, until, pass % 3 ? priority : null);
+        ? compactCollegeDraft(basePrepared, prefix.classes, random, until, priority.filter(sec => !critical.has(sec)))
+        : compactCollegeDraft(basePrepared, seed, random, until, pass % 3 ? priority : null);
       if (draft && reserve) UNASSIGNED_CLASSES = prefix.unassigned.concat(UNASSIGNED_CLASSES);
       if (!draft) break;
       const candidate = measure(draft, true);
       if (candidate.missing && candidate.missing <= best.missing + 720) {
-        rebuildBottlenecks(candidate, prepared, seed, measure, compare, seededRandom(31 + pass), Math.min(until, performance.now() + 450));
+        rebuildBottlenecks(candidate, basePrepared, seed, measure, compare, seededRandom(31 + pass), Math.min(until, performance.now() + 450));
       }
       consider(candidate);
       if (best.missing === labShortfall && !best.gapMinutes && !best.shortfall &&
@@ -275,7 +299,8 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     }
   }
   // Repairs reuse the same task definitions and fixed availability as the initial runs.
-  const replan = (rest, first) => runOnce({ seed: rest, packRooms: best.packRooms, first: [first] });
+  const replan = (rest, first) => runOnce({ seed: rest, packRooms: best.packRooms, first: [first],
+    prepared: best.missing ? { ...prepared, flexiblePairs: true } : prepared });
   const repairs = best.missing && best.missing === labShortfall ? [] :
     repairUnplacedClasses(best, seed, activeTerm, replan, compare);
   if (level === 'tertiary' && best.gapMinutes) {
@@ -516,11 +541,46 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
         if (checked.problem || Math.abs(checked.missingHours * 60 - minutes) > 0.001) continue;
         best.classes = trial;
         best.unassigned = unassigned;
+        best.missing = minutes;
         repairs.push('Recovered missing hours for ' + code + '.');
-        if (!UNASSIGNED_CLASSES.length) break;
+        if (!UNASSIGNED_CLASSES.length) return;
+      }
+      // If still missing, release one overlapping neighbor section alongside this section.
+      if (!retryMissing || performance.now() >= until) return;
+      const missingNow = best.unassigned.filter(u => u.section === code);
+      if (!missingNow.length) return;
+      const targetRooms = new Set(missingNow.flatMap(u => {
+        const t = sectionTasks.find(x => x.subj.code === u.subjectCode && x.part === u.part);
+        return t ? t.rooms.map(r => r.code) : [];
+      }));
+      const neighbors = [...new Set(best.classes.filter(c => c.section !== code && !c.locked && !protectedRows.has(c)
+        && targetRooms.has(c.room)).map(c => c.section))].slice(0, 4);
+      for (const peer of neighbors) {
+        if (performance.now() >= until) break;
+        const pairCodes = new Set([code, peer]);
+        const pairTasks = prepared.tasks.filter(t => pairCodes.has(t.sec.code));
+        const pairFixed = best.classes.filter(c => !pairCodes.has(c.section) || c.locked || protectedRows.has(c));
+        const pairOutside = best.unassigned.filter(u => !pairCodes.has(u.section));
+        const trial = generateSmartBaselineSchedules({
+          seed: pairFixed,
+          first: missingNow,
+          prepared: { ...prepared, tasks: pairTasks, flexiblePairs: true },
+          shuffle: 3, packRooms: false
+        });
+        const unassigned = pairOutside.concat(UNASSIGNED_CLASSES);
+        const minutes = unassigned.reduce((n, u) => n + u.minutes, 0);
+        if (minutes >= best.unassigned.reduce((n, u) => n + u.minutes, 0) ||
+            losesScheduledHours({ unassigned }, best)) continue;
+        const checked = verifyGeneratedSchedule(trial, prepared.tasks, activeTerm.id);
+        if (checked.problem || Math.abs(checked.missingHours * 60 - minutes) > 0.001) continue;
+        best.classes = trial;
+        best.unassigned = unassigned;
+        best.missing = minutes;
+        repairs.push('Recovered missing hours for ' + code + ' with ' + peer + '.');
+        if (!UNASSIGNED_CLASSES.some(u => u.section === code)) return;
       }
     }
-    const until = performance.now() + GENERATE_REPAIR_MS;
+    const until = performance.now() + Math.max(GENERATE_REPAIR_MS, 1500);
     for (const code of new Set(best.unassigned.map(u => u.section))) {
       if (retryMissing && generationWindows === COLLEGE_GENERATOR_WINDOWS) {
         extendedSections.add(code);
@@ -822,7 +882,7 @@ function generateSmartBaselineSchedules({ seed = [], packRooms = true, shuffle =
   UNASSIGNED_CLASSES = [];
   const schedules = [...seed];
   const { activeTerm } = getActiveAcademicContext();
-  const sections = prepared?.sections || ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const sections = prepared?.sections || includedSectionsForTerm(activeTerm.id);
   const calendar = createPlacementCalendar(activeTerm.id, seed, prepared);
   const tasks = prepared?.tasks || buildSchedulingTasks(activeTerm.id, sections);
   const random = shuffle ? seededRandom(shuffle) : null;

@@ -353,6 +353,12 @@ function subjectSetItem(s) {
 }
 let SUBJECT_SETS = [];
 let ACADEMIC_SECTIONS = [];
+function isSectionIncluded(sec) {
+  return !!sec && sec.isIncluded !== false;
+}
+function includedSectionsForTerm(termId) {
+  return ACADEMIC_SECTIONS.filter(s => s.termId === termId && isSectionIncluded(s));
+}
 let UNASSIGNED_CLASSES = [];
 
 const CATALOG_LEVEL_NAMES = { tertiary: 'College', shs: 'SHS', both: 'Both' };

@@ -419,15 +419,17 @@ function compactCollegeDraft(prepared, seed, random, until, order = null) {
       // Vary the starting day pair across retries, even for the same section.
       const shuffle = prepared.balanceDays ? Math.floor(random() * 1000) : k;
       const rows = generateSmartBaselineSchedules({ seed: classes, prepared: { ...prepared, tasks: attempt }, shuffle, packRooms: !prioritizeLabs && k % 2 === 0 });
-      const gaps = shsSectionGaps(rows.filter(c => c.section === sec.code))
+      const secRows = rows.filter(c => c.section === sec.code);
+      const gaps = shsSectionGaps(secRows)
         .reduce((n, g) => n + (g.sectionBreak ? 0 : g.to - g.from), 0);
+      const overflow = secRows.reduce((n, c) => n + shiftOverflowMinutes(sec, timeToMinutes(c.startTime), timeToMinutes(c.endTime)), 0);
       const minutes = UNASSIGNED_CLASSES.reduce((n, u) => n + u.minutes, 0);
-      const balance = collegeDayBalance(rows.filter(c => c.section === sec.code), prepared.weekly.get(sec.code));
-      if (!best || (minutes - best.minutes || gaps - best.gaps || balance.shortfall - best.shortfall ||
+      const balance = collegeDayBalance(secRows, prepared.weekly.get(sec.code));
+      if (!best || (minutes - best.minutes || overflow - best.overflow || gaps - best.gaps || balance.shortfall - best.shortfall ||
           balance.concentration - best.concentration) < 0) {
-        best = { rows, minutes, gaps, ...balance, unassigned: UNASSIGNED_CLASSES };
+        best = { rows, minutes, overflow, gaps, ...balance, unassigned: UNASSIGNED_CLASSES };
       }
-      if (!minutes && !gaps && (!prepared.balanceDays || (!balance.shortfall && balance.spread <= 30))) break;
+      if (!minutes && !overflow && !gaps && (!prepared.balanceDays || (!balance.shortfall && balance.spread <= 30))) break;
     }
     classes = best.rows;
     missing.push(...best.unassigned);
@@ -1484,7 +1486,7 @@ function repairSectionGaps(best, seed, activeTerm, replan, compare, repairs) {
   const until = performance.now() + GENERATE_REPAIR_MS;
   const kept = new Set(seed);
   const college = termSchoolLevel(activeTerm.id) !== 'shs';
-  const sections = new Map(ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).map(s => [s.code, s]));
+  const sections = new Map(includedSectionsForTerm(activeTerm.id).map(s => [s.code, s]));
   // Interleave sections so one difficult gap cannot consume all retries.
   while (best.gapMinutes && performance.now() < until) {
     const queues = new Map();

@@ -336,6 +336,8 @@
           </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline" id="includeListedSections" onclick="toggleAllSectionInclusion(true)">Include All</button>
+          <button class="btn btn-outline" id="excludeListedSections" onclick="toggleAllSectionInclusion(false)">Exclude All</button>
           <button class="btn btn-outline" onclick="openAutoGenerateSectionsModal()">Create Several Sections</button>
           <button class="btn btn-primary" onclick="openAddSectionModal()">+ Add Section</button>
         </div>
@@ -353,7 +355,8 @@
           <option value="">All shifts</option><option>AM</option><option>MIDSHIFT</option><option>PM</option>
         </select>
         <select class="form-input compact-filter" id="sectionStatus" aria-label="Schedule status" onchange="renderSectionsTable()">
-          <option value="all">All statuses</option><option value="attention">Needs attention</option>
+          <option value="all">All statuses</option><option>Included</option><option>Excluded</option>
+          <option value="attention">Needs attention</option>
           <option>Complete</option><option>Incomplete</option><option>Unscheduled</option><option>Conflict</option><option>No subjects</option>
         </select>
         <div class="builder-result-count" role="status" id="sectionSearchCount"></div>
@@ -363,6 +366,7 @@
         <table class="lifecycle-table">
           <thead>
             <tr>
+              <th style="width:54px; text-align:center;">Include</th>
               <th>Section Code</th>
               <th>Section Name</th>
               <th>Program</th>

@@ -1,7 +1,21 @@
 // Schedule generation UI: confirm modal, progress, summary banner, and undo.
 
+const LAST_UNASSIGNED_REASONS = new Map();
+
 function openConfirmRegenerateModal() {
   const { activeTerm } = getActiveAcademicContext();
+  const secEl = document.getElementById('confirmGenerateSectionsText');
+  if (secEl && activeTerm) {
+    const allSecs = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+    const activeSecs = allSecs.filter(isSectionIncluded);
+    const excludedSecs = allSecs.filter(s => !isSectionIncluded(s));
+    if (!excludedSecs.length) {
+      secEl.innerHTML = `<strong>Sections:</strong> Scheduling all ${allSecs.length} section${allSecs.length === 1 ? '' : 's'}.`;
+    } else {
+      const preview = excludedSecs.slice(0, 4).map(s => escapeHtml(s.code)).join(', ') + (excludedSecs.length > 4 ? ` +${excludedSecs.length - 4} more` : '');
+      secEl.innerHTML = `<strong>Sections:</strong> Scheduling ${activeSecs.length} of ${allSecs.length} (${excludedSecs.length} excluded: ${preview}).`;
+    }
+  }
   const noteEl = document.getElementById('confirmGenerateRoomsText');
   if (noteEl && activeTerm) {
     const active = includedRoomsForTerm(activeTerm.id);
@@ -59,9 +73,12 @@ async function executeGenerateBaseline() {
     const dateProblem = scheduleDateProblem(activeTerm);
     if (dateProblem) { alert(dateProblem); return; }
     const expectedVersion = activeTerm.scheduleVersion;
-    const sectionsToSchedule = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+    const sectionsToSchedule = includedSectionsForTerm(activeTerm.id);
     if (!sectionsToSchedule.length) {
-      alert(`No academic sections found for ${activeTerm.termName} (${activeSy.yearCode}).\n\nPlease go to Step 4 (Sections) to create sections before generating a schedule.`);
+      const hasAny = ACADEMIC_SECTIONS.some(s => s.termId === activeTerm.id);
+      alert(hasAny
+        ? `All sections are unchecked for ${activeTerm.termName} (${activeSy.yearCode}).\n\nGo to Step 4 (Sections) and check at least one section to schedule.`
+        : `No academic sections found for ${activeTerm.termName} (${activeSy.yearCode}).\n\nPlease go to Step 4 (Sections) to create sections before generating a schedule.`);
       return;
     }
 
@@ -139,6 +156,12 @@ async function executeGenerateBaseline() {
     const saved = await res.json().catch(() => null);
 
     MASTER_SCHEDULE_DATA = MASTER_SCHEDULE_DATA.filter(c => c.termId && c.termId !== activeTerm.id).concat(newSchedules);
+    for (const key of [...LAST_UNASSIGNED_REASONS.keys()]) {
+      if (key.startsWith(`${activeTerm.id}|`)) LAST_UNASSIGNED_REASONS.delete(key);
+    }
+    for (const u of unassigned) {
+      if (u.reason) LAST_UNASSIGNED_REASONS.set(`${activeTerm.id}|${u.section}|${u.subjectCode}|${u.part}`, u.reason);
+    }
     if (getActiveAcademicContext().activeTerm.id === activeTerm.id) {
       UNASSIGNED_CLASSES = unassigned;
       LAST_GENERATE_REPORT = report;
@@ -190,7 +213,7 @@ function renderGenerateSummary(loadWarnings = null) {
   if (!box) return;
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const classes = activeTermClasses();
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const sections = includedSectionsForTerm(activeTerm.id);
   const short = [];
   const loadOf = f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id);
   const teaching = FACULTY.filter(f => classes.some(c => c.instructor === f.name));
@@ -275,6 +298,8 @@ function renderGenerateSummary(loadWarnings = null) {
   group('Unused rooms', includedRoomsForTerm(activeTerm.id).filter(r => !roomHours[r.code]).map(r => chip('room', r.code)));
   const excludedRooms = ROOMS.filter(r => !isRoomIncludedForTerm(r, activeTerm.id));
   group('Excluded rooms (unchecked in Step 6)', excludedRooms.map(r => chip('room', r.code)));
+  const excludedSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && !isSectionIncluded(s));
+  group('Excluded sections (unchecked in Step 4)', excludedSections.map(s => `<span class="gs-chip" style="cursor:default;">${escapeHtml(s.code)}</span>`));
 
   const total = Object.values(dayHours).reduce((sum, hours) => sum + hours, 0);
   const average = sections.length ? formatUnits(total / sections.length / DAYS.length) : 0;
@@ -353,7 +378,7 @@ function refreshUnassignedBanner() {
   if (!banner || !list) return;
   const { activeTerm } = getActiveAcademicContext();
   const termClasses = activeTermClasses();
-  const sections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const sections = includedSectionsForTerm(activeTerm.id);
   const canEdit = canEditSchedule();
   // Report only the current timetable. A trial placement is not a booking.
   const bySection = canEdit ? classesBySection(termClasses) : null;
@@ -370,17 +395,26 @@ function refreshUnassignedBanner() {
     return;
   }
 
-  const college = termSchoolLevel(activeTerm.id) === 'tertiary';
+  const level = termSchoolLevel(activeTerm.id);
   const hours = minutes => +(minutes / 60).toFixed(2);
   UNASSIGNED_CLASSES = missing.map(m => {
     const code = m.label;
     const minutes = m.requiredMinutes - m.scheduledMinutes;
-    const lengths = college ? splitIntoPairMeetings(m.requiredMinutes) : [];
-    const reason = m.scheduledMinutes
-      ? `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Check the remaining time against teacher and room availability.`
-      : lengths.length === 2 && lengths[0] === lengths[1]
-        ? `Check for two ${lengths[0]}-minute meetings on paired days with the same teacher and room. Start times may differ within the ${m.section.shift || 'AM'} shift.`
-        : 'Check teacher and room availability during the section shift.';
+    const savedReason = LAST_UNASSIGNED_REASONS.get(`${activeTerm.id}|${m.section.code}|${m.subject.code}|${m.part}`);
+    let reason = savedReason;
+    if (!reason) {
+      const rooms = typeof suitableGenerationRooms === 'function' ? suitableGenerationRooms(m.section, m.subject, m.part) : [];
+      const qualified = FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, (m.subject.code || '').toUpperCase()) && facultyTeachesLevel(f, level));
+      if (typeof suitableGenerationRooms === 'function' && !rooms.length) {
+        reason = `No included ${m.part === 'lab' ? 'lab' : 'room'} fits ${m.section.code} (${m.section.studentCount} seats). Check Step 6 room checkboxes or Room Information.`;
+      } else if (!qualified.length) {
+        reason = `No qualified ${level === 'shs' ? 'SHS' : 'college'} teacher with a complete profile covers ${m.subject.code}.`;
+      } else if (m.scheduledMinutes) {
+        reason = `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Check remaining teacher and room availability in ${m.section.shift || 'AM'}.`;
+      } else {
+        reason = `Could not fit ${hours(minutes)} hr${hours(minutes) === 1 ? '' : 's'} within ${m.section.shift || 'AM'} rooms and teacher limits. Click Generate Schedule for the exact blocker or place manually.`;
+      }
+    }
     return { section: m.section.code, code, subjectCode: m.subject.code, part: m.part,
       reason, minutes, missingHours: hours(minutes) };
   });
