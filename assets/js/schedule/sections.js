@@ -1,52 +1,80 @@
-function renderSectionsTable() {
-  const tbody = document.getElementById('sectionsTableBody');
-  if (!tbody) return;
-
+function filteredTermSections() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
-  const selection = (id,key,label) => {
+  const selection = (id, key, label) => {
     const input = document.getElementById(id);
     if (!input) return '';
-    const values = [...new Set(termSections.map(sec=>String(sec[key])))].sort(recordCollator.compare);
+    const values = [...new Set(termSections.map(sec => String(sec[key])))].sort(recordCollator.compare);
     const current = input.value;
     if (input.dataset.values !== JSON.stringify(values)) {
       input.dataset.values = JSON.stringify(values);
-      input.replaceChildren(input.options[0], ...values.map(v=>new Option(label(v),v)));
+      input.replaceChildren(input.options[0], ...values.map(v => new Option(label(v), v)));
       if (values.includes(current)) input.value = current;
     }
     return input.value;
   };
-  const program = selection('sectionProgram','program',String);
-  const year = selection('sectionYear','year',yearLevelLabel);
+  const program = selection('sectionProgram', 'program', String);
+  const year = selection('sectionYear', 'year', yearLevelLabel);
   const shift = document.getElementById('sectionShift')?.value;
   const matches = builderSearchMatcher('academicSectionSearch');
-  const status = document.getElementById("sectionStatus")?.value || "all";
-  const candidates = termSections.filter(sec => (!program || sec.program===program) &&
-    (!year || String(sec.year)===year) && (!shift || (sec.shift||'AM')===shift) && (!matches || matches(
+  const status = document.getElementById('sectionStatus')?.value || 'all';
+  const candidates = termSections.filter(sec => (!program || sec.program === program) &&
+    (!year || String(sec.year) === year) && (!shift || (sec.shift || 'AM') === shift) && (!matches || matches(
     sec.code, sec.name, sec.program, sec.shift || 'AM', sec.homeRoom || 'Automatic', sectionAdviserName(sec)
   )));
   const reviews = new Map(candidates.map(sec => [sec, sectionReview(sec)]));
-  const visible = candidates.filter(sec => status === 'all' || (status === 'attention'
-    ? reviews.get(sec).state !== 'Complete' : reviews.get(sec).state === status));
+  const visible = candidates.filter(sec => {
+    if (status === 'all') return true;
+    if (status === 'Included') return isSectionIncluded(sec);
+    if (status === 'Excluded') return !isSectionIncluded(sec);
+    if (status === 'attention') return isSectionIncluded(sec) && reviews.get(sec).state !== 'Complete';
+    return reviews.get(sec).state === status;
+  });
+  return { activeSy, activeTerm, termSections, visible, reviews };
+}
+
+function renderSectionsTable() {
+  const tbody = document.getElementById('sectionsTableBody');
+  if (!tbody) return;
+
+  const { activeSy, activeTerm, termSections, visible, reviews } = filteredTermSections();
+  const canEdit = canManageData();
+  const searching = !!document.getElementById('academicSectionSearch')?.value.trim();
+  for (const action of ['Include', 'Exclude']) {
+    const button = document.getElementById(action.toLowerCase() + 'ListedSections');
+    if (!button) continue;
+    button.disabled = !canEdit || !visible.length;
+    button.textContent = searching || visible.length !== termSections.length
+      ? `${action} ${visible.length} ${visible.length === 1 ? 'Match' : 'Matches'}`
+      : action + ' All';
+  }
+  const includedCount = termSections.filter(isSectionIncluded).length;
   const count = document.getElementById('sectionSearchCount');
-  if (count) count.textContent = `Showing ${visible.length} of ${termSections.length} ${termSections.length === 1 ? 'section' : 'sections'}`;
+  if (count) {
+    const exclNote = includedCount < termSections.length ? ` (${includedCount} included, ${termSections.length - includedCount} excluded)` : '';
+    count.textContent = `Showing ${visible.length} of ${termSections.length} ${termSections.length === 1 ? 'section' : 'sections'}${exclNote}`;
+  }
 
   if (termSections.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:28px 16px; color:var(--text-secondary);"><div style="font-size:1.071rem; font-weight:700; color:var(--text-primary); margin-bottom:6px;">No sections created for ${escapeHtml(activeTerm.termName)} (${escapeHtml(activeSy.yearCode)})</div><div>Click <strong>"+ Add Section"</strong> to create sections for this term.</div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:28px 16px; color:var(--text-secondary);"><div style="font-size:1.071rem; font-weight:700; color:var(--text-primary); margin-bottom:6px;">No sections created for ${escapeHtml(activeTerm.termName)} (${escapeHtml(activeSy.yearCode)})</div><div>Click <strong>"+ Add Section"</strong> to create sections for this term.</div></td></tr>`;
     return;
   }
 
   if (!visible.length) {
-    tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:24px; color:var(--text-secondary);">No matching sections. Clear the filters or try a different code.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding:24px; color:var(--text-secondary);">No matching sections. Clear the filters or try a different code.</td></tr>';
     return;
   }
 
   tbody.innerHTML = visible.map(sec => {
     const review = reviews.get(sec);
+    const included = isSectionIncluded(sec);
     const attachedCount = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.program === sec.program && s.year === sec.year && s.termId === activeTerm.id).length;
 
     return `
-      <tr>
+      <tr style="${!included ? 'opacity:0.55; background:#FAFAFA;' : ''}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${included ? 'checked' : ''} ${canEdit ? '' : 'disabled'} onchange="toggleSectionInclusion(${sec.id}, this.checked)" aria-label="Include section ${escapeHtml(sec.code)} in scheduling" style="width:16px; height:16px; cursor:pointer;" />
+        </td>
         <td style="font-weight:800; color:var(--accent-primary); font-size:0.964rem;">${escapeHtml(sec.code)}</td>
         <td style="font-weight:700; color:var(--text-primary);">${escapeHtml(sec.name)}</td>
         <td><span class="badge" style="background:#F3F4F6; color:#374151; font-size:0.857rem;">${escapeHtml(sec.program)}</span>${isRetiredProgram(sec.program) ? '<span class="badge" style="background:#FEE2E2; color:#B91C1C; font-size:0.857rem; margin-left:4px;" title="STI no longer offers this program. Move or delete this section.">No longer offered</span>' : ''}</td>
@@ -57,9 +85,10 @@ function renderSectionsTable() {
         <td><strong>${sec.studentCount}</strong> students</td>
         <td>${sectionSubjectsHtml(sec, attachedCount)}</td>
         <td data-sort="${review.scheduled}">${formatUnits(review.scheduled/60)}/${formatUnits(review.required/60)}</td>
-        <td data-sort="${review.missing}">${formatUnits(review.missing/60)}</td>
-        <td><button type="button" class="review-link" data-state="${review.state}" onclick="reviewSection(${jsArg(sec.code)})">${review.state} ›</button>
-          ${review.notes.length ? '<details><summary>Details</summary>' + review.notes.map(escapeHtml).join('<br>') + '</details>' : ''}</td>
+        <td data-sort="${review.missing}">${included ? formatUnits(review.missing/60) : '—'}</td>
+        <td>${included
+          ? `<button type="button" class="review-link" data-state="${review.state}" onclick="reviewSection(${jsArg(sec.code)})">${review.state} ›</button>${review.notes.length ? '<details><summary>Details</summary>' + review.notes.map(escapeHtml).join('<br>') + '</details>' : ''}`
+          : '<span class="badge" style="background:#F3F4F6; color:#6B7280; font-size:0.857rem; font-weight:700;">Excluded</span>'}</td>
         <td style="text-align:right;">
           <div style="display:inline-flex; gap:6px;">
             <button class="btn btn-outline btn-sm" onclick="openEditSectionModal(${sec.id})">Edit</button>
@@ -71,9 +100,75 @@ function renderSectionsTable() {
   }).join('');
 }
 
+async function toggleSectionInclusion(id, isIncluded) {
+  if (!canManageData()) return;
+  const sec = ACADEMIC_SECTIONS.find(s => s.id === id);
+  if (!sec) return;
+  const term = SCHOOL_TERMS.find(t => t.id === sec.termId);
+  if (!term) return;
+  const scheduled = isIncluded ? [] : MASTER_SCHEDULE_DATA.filter(c => c.termId === sec.termId && (c.section || '').toUpperCase() === sec.code.toUpperCase());
+  const locked = scheduled.filter(c => c.locked);
+  if (locked.length > 0) {
+    alert(`${sec.code} has ${locked.length} locked class${locked.length === 1 ? '' : 'es'}. Unlock or move them before excluding this section.`, 'warning');
+    renderSectionsTable();
+    return;
+  }
+  if (scheduled.length > 0 && !(await askConfirm(`${sec.code} has ${scheduled.length} scheduled class${scheduled.length === 1 ? '' : 'es'}. Excluding it also takes ${scheduled.length === 1 ? 'that class' : 'those classes'} off the schedule.`, { title: `Exclude ${sec.code}?`, confirmLabel: 'Exclude and Unschedule', danger: true }))) {
+    renderSectionsTable();
+    return;
+  }
+  if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+  const res = await postScheduleAction({
+    action: 'toggle_section_included',
+    section_id: id,
+    is_included: isIncluded,
+    expected_version: term.scheduleVersion
+  });
+  if (res && res.ok) {
+    if (typeof loadServerState === 'function') await loadServerState();
+    return;
+  }
+  renderSectionsTable();
+}
+
+async function toggleAllSectionInclusion(status) {
+  if (!canManageData()) return;
+  const { visible } = filteredTermSections();
+  const targets = visible.filter(s => isSectionIncluded(s) !== status);
+  if (!targets.length) return;
+  const targetKeys = new Set(targets.map(s => `${s.termId}|${s.code.toUpperCase()}`));
+  const scheduled = status ? [] : MASTER_SCHEDULE_DATA.filter(c => targetKeys.has(`${c.termId}|${(c.section || '').toUpperCase()}`));
+  const locked = scheduled.filter(c => c.locked);
+  if (locked.length > 0) {
+    const codes = [...new Set(locked.map(c => c.section))].slice(0, 5).join(', ');
+    alert(`Cannot exclude sections with locked classes (${codes}). Unlock or move them first.`, 'warning');
+    return;
+  }
+  if (scheduled.length > 0 && !(await askConfirm(`The listed sections have ${scheduled.length} scheduled class${scheduled.length === 1 ? '' : 'es'}. Excluding them also takes those classes off the schedule.`, { title: `Exclude ${targets.length} section${targets.length === 1 ? '' : 's'}?`, confirmLabel: 'Exclude and Unschedule', danger: true }))) {
+    return;
+  }
+  if (typeof flushScheduleSave === 'function') await flushScheduleSave();
+  const expected_versions = {};
+  for (const s of targets) {
+    const term = SCHOOL_TERMS.find(t => t.id === s.termId);
+    if (term) expected_versions[term.id] = term.scheduleVersion;
+  }
+  const res = await postScheduleAction({
+    action: 'set_all_sections_included',
+    is_included: status,
+    section_ids: targets.map(s => s.id),
+    expected_versions
+  });
+  if (res && res.ok) {
+    if (typeof loadServerState === 'function') await loadServerState();
+    return;
+  }
+  renderSectionsTable();
+}
+
 function addLocalSection(section) {
   const id = ACADEMIC_SECTIONS.length ? Math.max(...ACADEMIC_SECTIONS.map(s => s.id)) + 1 : 1;
-  ACADEMIC_SECTIONS.push({ id, ...section });
+  ACADEMIC_SECTIONS.push({ id, isIncluded: true, ...section });
 }
 
 function sectionCodeFor(prog, yr, index, shift = 'AM') {

@@ -642,7 +642,7 @@ function chooseTimetableBatch(mode, context) {
   if (pdfExportBusy) return;
   ensurePdfTools();
   const {activeSy,activeTerm} = context;
-  const sections = ACADEMIC_SECTIONS.filter(s=>s.termId===activeTerm.id);
+  const sections = includedSectionsForTerm(activeTerm.id);
   const rows = viewerRows(activeTerm);
   const options = viewerOptions(activeTerm,rows,mode);
   const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;

@@ -57,7 +57,7 @@ function roomPlanPickerHtml(sections, current) {
 
 function activeTermSections() {
   const { activeTerm } = getActiveAcademicContext();
-  return ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id).sort((a, b) => a.code.localeCompare(b.code));
+  return includedSectionsForTerm(activeTerm.id).sort((a, b) => a.code.localeCompare(b.code));
 }
 
 window.selectRoomPlanSection = function(code) {
@@ -247,7 +247,7 @@ function evaluateResourceReadiness() {
 
   const eligibleFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
   const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) => sum + Math.max(0, facultyMaxUnits(f) - concurrentLoadUnits(f.name, activeTerm.id)), 0) * 10) / 10;
-  const totalRequiredUnits = ACADEMIC_SECTIONS.filter(sec => sec.termId === activeTerm.id)
+  const totalRequiredUnits = includedSectionsForTerm(activeTerm.id)
     .reduce((sum, sec) => sum + includedSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year))
       .reduce((units, s) => units + subjectLoadUnits(s, activeTerm.id), 0), 0);
 

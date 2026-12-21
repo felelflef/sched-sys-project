@@ -181,6 +181,14 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             $programs = implode(', ', array_map('strval', (array)($in['programs'] ?? [])));
             $years = implode(', ', array_map('activityYearLevel', (array)($in['years'] ?? [])));
             return ['Setup', 'Created ' . activityCount((int)($in['sections_per_group'] ?? 0), 'section') . " each for {$programs} {$years} in " . activityTerm($db, $in['term_id'] ?? 0)];
+        case 'schedules:toggle_section_included':
+            $row = activityRow($db, "SELECT section_code, term_id FROM academic_sections WHERE section_id = ?", [(int)($in['section_id'] ?? 0)]);
+            $section = ($row['section_code'] ?? '') !== '' ? $row['section_code'] : 'a section';
+            $verb = !isset($in['is_included']) ? 'Changed whether' : (!empty($in['is_included']) ? 'Included' : 'Excluded');
+            $term = activityTerm($db, $row['term_id'] ?? 0);
+            return ['Setup', $verb === 'Changed whether' ? "Changed whether section {$section} is included in {$term}" : "{$verb} section {$section} in {$term}"];
+        case 'schedules:set_all_sections_included':
+            return ['Setup', (!empty($in['is_included']) ? 'Included ' : 'Excluded ') . activityCount(count((array)($in['section_ids'] ?? [])), 'section') . ' at once'];
         case 'schedules:delete_section':
             $row = activityRow($db, "SELECT section_code, term_id FROM academic_sections WHERE section_id = ?", [(int)($in['section_id'] ?? 0)]);
             $section = ($row['section_code'] ?? '') !== '' ? $row['section_code'] : 'a section';

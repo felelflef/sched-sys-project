@@ -150,7 +150,8 @@ function applyServerState(data) {
     shift: s.shift || 'AM',
     homeRoom: s.home_room || '',
     subjectTeachers: (() => { try { const plan = JSON.parse(s.subject_teachers || '{}'); return plan && typeof plan === 'object' ? plan : {}; } catch (e) { return {}; } })(),
-    adviser: s.adviser || ''
+    adviser: s.adviser || '',
+    isIncluded: s.is_included === undefined || s.is_included === null ? true : Number(s.is_included) === 1
   }));
 
   const previousRooms = ROOMS;

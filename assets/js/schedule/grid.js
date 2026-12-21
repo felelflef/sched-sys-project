@@ -16,7 +16,8 @@ function updateSectionDropdown() {
   if (!secSelect) return;
 
   const { activeTerm } = getActiveAcademicContext();
-  let list = ACADEMIC_SECTIONS.filter(s => !activeTerm || s.termId === activeTerm.id);
+  const bookedCodes = new Set(activeTermClasses().map(c => c.section));
+  let list = ACADEMIC_SECTIONS.filter(s => (!activeTerm || s.termId === activeTerm.id) && (isSectionIncluded(s) || bookedCodes.has(s.code)));
   if (prog !== 'all') list = list.filter(s => s.program === prog);
   if (yr !== 'all') list = list.filter(s => String(s.year) === yr);
 
@@ -444,11 +445,12 @@ function updateScheduleStats() {
   if (summary && !summary.hidden && summary.dataset.termId !== String(getActiveAcademicContext().activeTerm.id)) summary.hidden = true;
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const schoolTerm = getSchoolCurrentContext().currentTerms.find(t => schoolLevelOfTerm(t) === schoolLevelOfTerm(activeTerm));
-  const termSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const allTermSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
+  const termSections = allTermSections.filter(isSectionIncluded);
   const totalSections = termSections.length;
   const bySection = classesBySection(activeTermClasses());
   const fullyScheduledSections = termSections.filter(s => isSectionFullyScheduled(s, bySection.get(s.code) || [])).length;
-  const totalRooms = ROOMS.length;
+  const totalRooms = includedRoomsForTerm(activeTerm.id).length;
 
   const statTotal = document.getElementById('statTotalSections');
   if (statTotal) statTotal.textContent = String(totalSections);
@@ -480,10 +482,10 @@ function updateScheduleStats() {
   }
 
   const sub4 = document.getElementById('stepSub-4');
-  if (sub4) sub4.textContent = `${totalSections} Sections`;
+  if (sub4) sub4.textContent = allTermSections.length > totalSections ? `${totalSections}/${allTermSections.length} Sections` : `${totalSections} Sections`;
   const sub5 = document.getElementById('stepSub-5');
   if (sub5) {
-    const withRoom = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && s.homeRoom).length;
+    const withRoom = termSections.filter(s => s.homeRoom).length;
     sub5.textContent = `Optional · ${withRoom} of ${totalSections} set`;
   }
 }

@@ -198,6 +198,8 @@ ALTER TABLE fcc_certificates ADD COLUMN IF NOT EXISTS subjects_json TEXT NOT NUL
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
 -- Rooms unchecked for scheduling in a specific term (JSON array of classroom room_ids)
 ALTER TABLE school_terms ADD COLUMN IF NOT EXISTS excluded_rooms TEXT NOT NULL DEFAULT '[]';
+-- Whether an academic section is included in scheduling for its term
+ALTER TABLE academic_sections ADD COLUMN IF NOT EXISTS is_included SMALLINT NOT NULL DEFAULT 1;
 
 -- Each term's published timetable: what faculty see. Editors change the live timetable (schedules) and publish it
 -- here; published_version is the term's schedule_version when it was published.
