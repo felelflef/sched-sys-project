@@ -45,8 +45,8 @@ function generateBestSchedules({ seed = [], tasks = null, retryMissing = false }
     const loads = new Map();
     for (const c of classes) loads.set(c.instructor, (loads.get(c.instructor) || 0) + classUnits(c));
     let ptUnits = 0, squaredShortfall = 0, idleFaculty = 0, loadPressure = 0;
-    const deficit = FACULTY.reduce((sum, f) => {
-      if (facultySetupIssues(f).length || !facultyTeachesLevel(f, level)) return sum;
+    const deficit = includedFacultyForTerm(activeTerm.id, level).reduce((sum, f) => {
+      if (facultySetupIssues(f).length) return sum;
       if (!prepared.otherLoad.has(f.name)) prepared.otherLoad.set(f.name, concurrentLoadUnits(f.name, activeTerm.id));
       const totalLoad = (loads.get(f.name) || 0) + prepared.otherLoad.get(f.name);
       if (totalLoad < 0.001) idleFaculty++;
@@ -834,8 +834,8 @@ function reserveScarceFaculty(prepared, seed, termId) {
   const level = termSchoolLevel(termId);
   let needed = 0;
   const needs = new Map();
-  for (const f of FACULTY) {
-    if (facultySetupIssues(f).length || f.status !== 'Full-time' || !facultyTeachesLevel(f, level)) continue;
+  for (const f of includedFacultyForTerm(termId, level)) {
+    if (facultySetupIssues(f).length || f.status !== 'Full-time') continue;
     const need = Math.max(0, facultyMinUnits(f, level) - (initial.loadUnits.get(f.name) || 0) - initial.otherUnits(f.name));
     needs.set(f.name, need);
     needed += need;
@@ -1134,7 +1134,7 @@ function buildSchedulingTasks(termId, sections) {
     subjects.forEach((subj, subjIdx) => {
       const code = (subj.code || '').toUpperCase();
       if (!byCode.has(code)) {
-        const qualified = FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, code));
+        const qualified = includedFacultyForTerm(termId).filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, code));
         const partTimers = qualified.filter(f => f.status === 'Part-time');
         const rank = partTimers.some(hasLimitedTeachingHours) ? 0 : partTimers.length ? 1 : 2;
         byCode.set(code, { qualified, rank });
@@ -1587,6 +1587,8 @@ function explainUnplacedTask(task, teachers, weeklyMinutes, partLabel) {
   const hours = weeklyMinutes / 60;
 
   if (!qualified.length) {
+    if (FACULTY.some(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, sectionLevel) && !isFacultyIncludedForTerm(f, sec.termId)))
+      return 'Qualified teachers for ' + subj.code + ' are currently unchecked in Step 6. Re-check a teacher to schedule this class.';
     if (FACULTY.some(f => isFacultyQualified(f, subj.code) && facultySetupIssues(f).length))
       return 'Complete faculty setup for teachers qualified to teach ' + subj.code + '.';
     const area = subjectArea(subj.code);

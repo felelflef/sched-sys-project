@@ -92,6 +92,22 @@ function includedRoomsForTerm(termId) {
   return ROOMS.filter(r => !excluded.has(Number(r.dbId)));
 }
 
+function termExcludedFacultyIds(termId) {
+  const id = termId ?? (typeof getActiveAcademicContext === 'function' ? getActiveAcademicContext().activeTerm?.id : null);
+  const term = SCHOOL_TERMS.find(t => t.id === id);
+  return new Set((term?.excludedFaculty || []).map(Number).filter(n => n > 0));
+}
+function isFacultyIncludedForTerm(fac, termId) {
+  if (!fac) return false;
+  const facObj = typeof fac === 'string' ? FACULTY.find(f => f.name === fac) : fac;
+  if (!facObj) return false;
+  return !termExcludedFacultyIds(termId).has(Number(facObj.dbId));
+}
+function includedFacultyForTerm(termId, level = null) {
+  const excluded = termExcludedFacultyIds(termId);
+  return FACULTY.filter(f => !excluded.has(Number(f.dbId)) && (!level || facultyTeachesLevel(f, level)));
+}
+
 function facultyCertificates(fac, certs = FCC_CERTIFICATES) {
   const held = fac?.certificates || [];
   return certs.filter(c => held.includes(c.id));

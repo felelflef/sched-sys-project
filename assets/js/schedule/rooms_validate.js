@@ -103,11 +103,13 @@ function renderRoomPlan() {
     const subjects = sectionSubjects(sec);
     const rows = subjects.map(subj => {
       const code = subj.code.toUpperCase();
-      const teachers = FACULTY.filter(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level)).sort((a, b) => a.name.localeCompare(b.name));
+      const teachers = FACULTY.filter(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level) && (isFacultyIncludedForTerm(f, activeTerm.id) || (sec.subjectTeachers?.[code] || '').toLowerCase() === (f.email || '').toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
       const chosen = sectionChosenTeacher(sec, code);
       const stale = chosen && !teachers.includes(chosen);
-      const options = '<option value="">Automatic</option>' + teachers.map(f =>
-        `<option value="${escapeHtml(f.email)}" ${chosen === f ? 'selected' : ''}>${escapeHtml(f.name)} · ${loadText(f)}</option>`).join('')
+      const options = '<option value="">Automatic</option>' + teachers.map(f => {
+        const excludedTag = isFacultyIncludedForTerm(f, activeTerm.id) ? '' : ' · excluded this term';
+        return `<option value="${escapeHtml(f.email)}" ${chosen === f ? 'selected' : ''}>${escapeHtml(f.name)} · ${loadText(f)}${excludedTag}</option>`;
+      }).join('')
         + (stale ? `<option value="${escapeHtml(chosen.email)}" selected>${escapeHtml(chosen.name)} (no longer qualified)</option>` : '');
       return `<tr>
         <td><strong>${escapeHtml(subj.code)}</strong> ${escapeHtml(subj.name)}</td>
@@ -227,6 +229,80 @@ window.excludeUnusedTermRooms = async function() {
   }
 };
 
+async function saveTermExcludedFaculty(term, nextExcludedIds) {
+  const prev = [...(term.excludedFaculty || [])];
+  const clean = [...new Set(nextExcludedIds.map(Number).filter(n => n > 0))].sort((a, b) => a - b);
+  term.excludedFaculty = clean;
+  renderResourceValidation();
+  if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
+  if (ACTIVE_SCHEDULE_STEP === 3 && typeof renderSubjectOfferingTable === 'function') renderSubjectOfferingTable();
+  const res = await postScheduleAction({ action: 'save_term_excluded_faculty', term_id: term.id, excluded_faculty_ids: clean });
+  if (!res || !res.ok) {
+    term.excludedFaculty = prev;
+    renderResourceValidation();
+    if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
+    return false;
+  }
+  return true;
+}
+
+window.toggleTermFacultyIncluded = async function(userId, included) {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  const fac = FACULTY.find(f => Number(f.dbId) === Number(userId));
+  if (!fac) return;
+  const termClasses = activeTermClasses().filter(c => c.instructor === fac.name);
+  if (!included) {
+    const lockedCount = termClasses.filter(c => c.locked).length;
+    if (lockedCount > 0) {
+      alert(`${fac.name} has ${lockedCount} locked class${lockedCount === 1 ? '' : 'es'} in ${activeTerm.termName}. Unlock or reassign them before unchecking this teacher.`, 'warning');
+      renderResourceValidation();
+      return;
+    }
+  }
+  const excluded = termExcludedFacultyIds(activeTerm.id);
+  if (included) excluded.delete(Number(fac.dbId));
+  else excluded.add(Number(fac.dbId));
+  const ok = await saveTermExcludedFaculty(activeTerm, [...excluded]);
+  if (ok && !included && termClasses.length > 0) {
+    alert(`${fac.name} unchecked for ${activeTerm.termName}. Click Generate Schedule to reassign their ${termClasses.length} unlocked class${termClasses.length === 1 ? '' : 'es'}.`, 'info');
+  }
+};
+
+window.setAllTermFacultyIncluded = async function(includeAll) {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  if (includeAll) {
+    if (await saveTermExcludedFaculty(activeTerm, [])) {
+      const level = termSchoolLevel(activeTerm.id);
+      const count = FACULTY.filter(f => facultyTeachesLevel(f, level)).length;
+      alert(`All ${count} teachers for this level are now included for ${activeTerm.termName}.`, 'success');
+    }
+  }
+};
+
+window.excludeUnusedTermFaculty = async function() {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  const usedNames = new Set(activeTermClasses().map(c => c.instructor));
+  if (!usedNames.size) {
+    alert('No classes are scheduled yet for this term, so every teacher is currently unused.', 'warning');
+    return;
+  }
+  const level = termSchoolLevel(activeTerm.id);
+  const levelFaculty = FACULTY.filter(f => facultyTeachesLevel(f, level));
+  const toExclude = levelFaculty.filter(f => !usedNames.has(f.name) && Number(f.dbId) > 0).map(f => Number(f.dbId));
+  const ok = await saveTermExcludedFaculty(activeTerm, toExclude);
+  if (ok) {
+    alert(toExclude.length
+      ? `Unchecked ${toExclude.length} unused teacher${toExclude.length === 1 ? '' : 's'} for ${activeTerm.termName} (${levelFaculty.length - toExclude.length} kept active).`
+      : `Every teacher for this level currently has classes in ${activeTerm.termName}.`, 'success');
+  }
+};
+
 function evaluateResourceReadiness() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const termLevel = termSchoolLevel(activeTerm.id);
@@ -245,18 +321,19 @@ function evaluateResourceReadiness() {
   }
   const { Kitchen: culinarySubjects, Tourism: tourismSubjects, CompLab: compLabSubjects } = labs;
 
-  const eligibleFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
+  const levelFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
+  const eligibleFaculty = includedFacultyForTerm(activeTerm.id, termLevel);
   const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) => sum + Math.max(0, facultyMaxUnits(f) - concurrentLoadUnits(f.name, activeTerm.id)), 0) * 10) / 10;
   const totalRequiredUnits = includedSectionsForTerm(activeTerm.id)
     .reduce((sum, sec) => sum + includedSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year))
       .reduce((units, s) => units + subjectLoadUnits(s, activeTerm.id), 0), 0);
 
   function checkSubjectHasQualifiedFaculty(subj) {
-    return FACULTY.some(f => isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, termSchoolLevel(subj.termId)));
+    return includedFacultyForTerm(activeTerm.id, termSchoolLevel(subj.termId)).some(f => isFacultyQualified(f, subj.code));
   }
 
   const unqualifiedSubjects = includedSubjects.filter(s => !checkSubjectHasQualifiedFaculty(s));
-  const overloadedTeachers = FACULTY.filter(f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id) > facultyMaxUnits(f) + 0.001);
+  const overloadedTeachers = levelFaculty.filter(f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id) > facultyMaxUnits(f) + 0.001);
 
   const checks = [];
   const criticalReasons = [];
@@ -325,13 +402,13 @@ function evaluateResourceReadiness() {
     });
   }
 
-  if ((typeof FACULTY === 'undefined' ? 0 : FACULTY.length) === 0) {
+  if (eligibleFaculty.length === 0) {
     checks.push({
       status: 'critical',
-      title: 'No Teaching Faculty Configured',
-      desc: 'No teachers found. Add them in Faculty Profiles.'
+      title: 'No Teaching Faculty Included',
+      desc: levelFaculty.length ? 'All teachers for this level are unchecked for this term. Check at least one teacher to proceed.' : 'No teachers found for this level. Add them in Faculty Profiles.'
     });
-    criticalReasons.push('No teachers in Faculty Profiles.');
+    criticalReasons.push(levelFaculty.length ? 'All teachers are unchecked for this term.' : 'No teachers in Faculty Profiles.');
   } else if (unqualifiedSubjects.length > 0) {
     const uniqueUnqualifiedCodes = [...new Set(unqualifiedSubjects.map(s => s.code))];
     checks.push({
@@ -354,10 +431,11 @@ function evaluateResourceReadiness() {
       desc: `${overloadedTeachers.length} teacher(s) over their maximum load: ${overloadedTeachers.map(f => f.name).join(', ')}.`
     });
   } else {
+    const excludedFacCount = levelFaculty.length - eligibleFaculty.length;
     checks.push({
       status: 'pass',
       title: 'Faculty Qualifications & Workload Readiness',
-      desc: `All ${FACULTY.length} active faculty have certified profiles matching offered subject specializations with balanced loads.`
+      desc: `${eligibleFaculty.length} of ${levelFaculty.length} teachers included${excludedFacCount ? ` (${excludedFacCount} excluded)` : ''}, covering all offered subjects with balanced loads.`
     });
   }
 
@@ -413,11 +491,15 @@ function renderResourceValidation() {
   const elLab = document.getElementById('valLabRoomsCount');
   if (elLab) elLab.textContent = `${readiness.labRoomsCount} Labs`;
 
-  const totalCurrentLoad = FACULTY.reduce((sum, f) => sum + facultyLoadUnits(f.name), 0);
+  const { activeTerm } = getActiveAcademicContext();
+  const termLevel = termSchoolLevel(activeTerm.id);
+  const levelFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
+  const activeFaculty = includedFacultyForTerm(activeTerm.id, termLevel);
+  const excludedFacIds = termExcludedFacultyIds(activeTerm.id);
+  const totalCurrentLoad = levelFaculty.reduce((sum, f) => sum + facultyLoadUnits(f.name), 0);
   const elFac = document.getElementById('valFacultyCapacity');
   if (elFac) elFac.textContent = `${readiness.totalMaxLoad} Units Max (${formatUnits(totalCurrentLoad)} Assigned)`;
 
-  const { activeTerm } = getActiveAcademicContext();
   const activeRooms = includedRoomsForTerm(activeTerm.id);
   const excludedIds = termExcludedRoomIds(activeTerm.id);
   const canEdit = canManageData();
@@ -426,6 +508,11 @@ function renderResourceValidation() {
   if (countLabel) countLabel.textContent = `(${activeRooms.length}/${ROOMS.length} used)`;
   const bulkActions = document.getElementById('valRoomsBulkActions');
   if (bulkActions) bulkActions.style.display = canEdit ? 'inline-flex' : 'none';
+
+  const facCountLabel = document.getElementById('valFacultySelectedCount');
+  if (facCountLabel) facCountLabel.textContent = `(${activeFaculty.length}/${levelFaculty.length} used)`;
+  const facBulkActions = document.getElementById('valFacultyBulkActions');
+  if (facBulkActions) facBulkActions.style.display = canEdit ? 'inline-flex' : 'none';
 
   const lectureCaps = activeRooms.filter(r => r.type === 'Lecture').map(r => r.cap);
   const elLecDetail = document.getElementById('valLecRoomsDetail');
@@ -444,7 +531,10 @@ function renderResourceValidation() {
     elLabDetail.textContent = parts.length ? parts.join(' • ') : 'No labs included';
   }
   const elFacDetail = document.getElementById('valFacultyDetail');
-  if (elFacDetail) elFacDetail.textContent = `${FACULTY.length} Active Teaching Faculty`;
+  if (elFacDetail) {
+    const excludedCount = levelFaculty.length - activeFaculty.length;
+    elFacDetail.textContent = `${activeFaculty.length} of ${levelFaculty.length} Teaching Faculty Included${excludedCount ? ` · ${excludedCount} excluded` : ''}`;
+  }
 
   if (roomTbody && typeof ROOMS !== 'undefined') {
     const termClasses = activeTermClasses();
@@ -474,15 +564,29 @@ function renderResourceValidation() {
   }
 
   if (facTbody && typeof FACULTY !== 'undefined') {
-    facTbody.innerHTML = FACULTY.map(f => {
-      const units = facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, getActiveAcademicContext().activeTerm.id);
+    const termClasses = activeTermClasses();
+    const facClassCount = new Map();
+    termClasses.forEach(c => facClassCount.set(c.instructor, (facClassCount.get(c.instructor) || 0) + 1));
+    facTbody.innerHTML = levelFaculty.map(f => {
+      const included = !excludedFacIds.has(Number(f.dbId));
+      const booked = facClassCount.get(f.name) || 0;
+      const units = facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id);
       const isOverloaded = units > facultyMaxUnits(f) + 0.001;
-      const isUnder = units < facultyMinUnits(f);
+      const isUnder = included && units < facultyMinUnits(f);
+      const loadCell = !included
+        ? `<span style="color:#94A3B8; font-weight:700;">Excluded${booked ? ` (${formatUnits(units)}u)` : ''}</span>`
+        : `${formatUnits(units)} units`;
       return `
-        <tr>
+        <tr style="${included ? '' : 'opacity:0.58;'}">
+          <td style="text-align:center;">
+            <input type="checkbox" ${included ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+              aria-label="Use ${escapeHtml(f.name)} in ${escapeHtml(activeTerm.termName)}"
+              onchange="toggleTermFacultyIncluded(${Number(f.dbId)}, this.checked)"
+              style="width:16px; height:16px; cursor:${canEdit ? 'pointer' : 'default'};" />
+          </td>
           <td style="font-weight:700; color:var(--text-primary);">${escapeHtml(f.name)}</td>
           <td><span class="badge" style="font-size:0.857rem;">${escapeHtml(f.dept || '—')}</span></td>
-          <td style="${isOverloaded ? 'color:#DC2626; font-weight:800;' : isUnder ? 'color:#B45309; font-weight:700;' : ''}">${formatUnits(units)} units</td>
+          <td style="${isOverloaded ? 'color:#DC2626; font-weight:800;' : isUnder ? 'color:#B45309; font-weight:700;' : ''}">${loadCell}</td>
           <td>${facultyMinUnits(f)}–${facultyMaxUnits(f)} units</td>
         </tr>
       `;

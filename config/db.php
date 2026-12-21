@@ -19,7 +19,7 @@ define('DB_NAME', getenv('DB_NAME') ?: 'sti_classroom_system');
 define('DB_USER', getenv('DB_USER') ?: 'root');
 define('DB_PASS', getenv('DB_PASS') ?: '');
 
-define('SCHEMA_VERSION', '2026-12-21.secinc1');
+define('SCHEMA_VERSION', '2026-12-21.facinc1');
 define('DB_SSL', filter_var(getenv('DB_SSL') ?: 'false', FILTER_VALIDATE_BOOLEAN));
 
 define('GEMINI_API_KEY', getenv('GEMINI_API_KEY') ?: 'your_gemini_api_key_here');

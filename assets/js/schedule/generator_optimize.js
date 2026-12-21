@@ -794,7 +794,7 @@ function allocateFirstClasses(classes, fixed, prepared, termId) {
       if (own.length) { offers.set(f,own); match.set(own[0],f); }
       continue;
     }
-    if (!facultyTeachesLevel(f,level)) continue;
+    if (!facultyTeachesLevel(f,level) || !isFacultyIncludedForTerm(f, termId)) continue;
     const used = loads.get(f);
     const other = prepared.alongside.filter(c => c.instructor === f.name);
     offers.set(f,groups.filter(g => {

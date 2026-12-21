@@ -462,8 +462,7 @@ function verifyGeneratedSchedule(classes, tasks, termId) {
   const loads = audit.loads;
   let ptflBelowMin = 0, ptZeroLoad = 0, ptflDeficit = 0, ptUnits = 0;
   const ptLoads = [];
-  for (const f of FACULTY) {
-    if (!facultyTeachesLevel(f, level)) continue;
+  for (const f of includedFacultyForTerm(termId, level)) {
     const total = (loads.get(f.name) || 0) + concurrentLoadUnits(f.name, termId);
     if (f.status === 'Full-time') {
       const deficit = facultyMinUnits(f, level) - total;
