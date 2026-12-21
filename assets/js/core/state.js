@@ -27,6 +27,71 @@ function subjectArea(subjectCode) {
   return subj ? subj.dept : '';
 }
 
+let _prepKeyRefS = null, _prepKeyLenS = -1, _prepKeyRefC = null, _prepKeyLenC = -1;
+let _prepKeyByCode = new Map(), _prepLabelByKey = new Map();
+function ensurePrepKeyIndex() {
+  if (_prepKeyRefS === SUBJECTS && _prepKeyLenS === SUBJECTS.length &&
+      _prepKeyRefC === CURRICULUM_SUBJECTS && _prepKeyLenC === CURRICULUM_SUBJECTS.length) return;
+  _prepKeyByCode = new Map();
+  _prepLabelByKey = new Map();
+  for (const s of SUBJECTS) {
+    const k = String(s.code || '').trim().toUpperCase();
+    const raw = String(s.title || '').trim().replace(/\s+/g, ' ');
+    const norm = raw.toLowerCase();
+    if (k && norm) {
+      _prepKeyByCode.set(k, norm);
+      if (!_prepLabelByKey.has(norm)) _prepLabelByKey.set(norm, raw);
+    }
+  }
+  for (const s of CURRICULUM_SUBJECTS) {
+    const k = String(s.code || '').trim().toUpperCase();
+    const raw = String(s.name || '').trim().replace(/\s+/g, ' ');
+    const norm = raw.toLowerCase();
+    if (k && norm && !_prepKeyByCode.has(k)) {
+      _prepKeyByCode.set(k, norm);
+      if (!_prepLabelByKey.has(norm)) _prepLabelByKey.set(norm, raw);
+    }
+  }
+  _prepKeyRefS = SUBJECTS;
+  _prepKeyLenS = SUBJECTS.length;
+  _prepKeyRefC = CURRICULUM_SUBJECTS;
+  _prepKeyLenC = CURRICULUM_SUBJECTS.length;
+}
+function subjectPrepKey(code, fallbackTitle = '') {
+  const normCode = String(code || '').trim().toUpperCase();
+  if (!normCode) return '';
+  ensurePrepKeyIndex();
+  const lookedUp = _prepKeyByCode.get(normCode);
+  if (lookedUp) return lookedUp;
+  const raw = String(fallbackTitle || '').trim().replace(/\s+/g, ' ');
+  if (raw) {
+    const norm = raw.toLowerCase();
+    if (!_prepLabelByKey.has(norm)) _prepLabelByKey.set(norm, raw);
+    return norm;
+  }
+  return normCode;
+}
+function subjectPrepLabel(prepKey) {
+  ensurePrepKeyIndex();
+  return _prepLabelByKey.get(prepKey) || prepKey;
+}
+
+function termExcludedRoomIds(termId) {
+  const id = termId ?? (typeof getActiveAcademicContext === 'function' ? getActiveAcademicContext().activeTerm?.id : null);
+  const term = SCHOOL_TERMS.find(t => t.id === id);
+  return new Set((term?.excludedRooms || []).map(Number).filter(n => n > 0));
+}
+function isRoomIncludedForTerm(room, termId) {
+  if (!room) return false;
+  const roomObj = typeof room === 'string' ? ROOMS.find(r => r.code === room) : room;
+  if (!roomObj) return false;
+  return !termExcludedRoomIds(termId).has(Number(roomObj.dbId));
+}
+function includedRoomsForTerm(termId) {
+  const excluded = termExcludedRoomIds(termId);
+  return ROOMS.filter(r => !excluded.has(Number(r.dbId)));
+}
+
 function facultyCertificates(fac, certs = FCC_CERTIFICATES) {
   const held = fac?.certificates || [];
   return certs.filter(c => held.includes(c.id));

@@ -108,7 +108,13 @@ function applyServerState(data) {
     endDate: t.end_date,
     status: t.status,
     isActive: Number(t.is_active) === 1,
-    scheduleVersion: Number(t.schedule_version || 0)
+    scheduleVersion: Number(t.schedule_version || 0),
+    excludedRooms: (() => {
+      try {
+        const arr = JSON.parse(t.excluded_rooms || '[]');
+        return Array.isArray(arr) ? arr.map(Number).filter(n => n > 0) : [];
+      } catch (e) { return []; }
+    })()
   }));
   SCHEDULE_SNAPSHOTS = data.snapshots || [];
   SCHEDULE_PUBLICATIONS = data.publications || [];

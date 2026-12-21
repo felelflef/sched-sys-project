@@ -93,11 +93,12 @@ function renderRoomPlan() {
     return teacherLoads.get(f.name);
   };
   box.innerHTML = roomPlanPickerHtml(sections, current) + [current].map(sec => {
-    const rooms = ROOMS.filter(r => r.cap >= sec.studentCount).sort((a, b) => a.code.localeCompare(b.code));
+    const rooms = ROOMS.filter(r => r.cap >= sec.studentCount && (isRoomIncludedForTerm(r, activeTerm.id) || r.code === sec.homeRoom)).sort((a, b) => a.code.localeCompare(b.code));
     const sharing = code => sections.filter(o => o !== sec && o.homeRoom === code).map(o => o.code);
     const roomOptions = '<option value="">Automatic (the generator picks one room and reuses it)</option>' + rooms.map(r => {
       const others = sharing(r.code);
-      return `<option value="${escapeHtml(r.code)}" ${r.code === sec.homeRoom ? 'selected' : ''}>${escapeHtml(r.code)} · ${escapeHtml(r.type)}, ${r.cap} seats${others.length ? ` · also ${others.join(', ')}` : ''}</option>`;
+      const excludedTag = isRoomIncludedForTerm(r, activeTerm.id) ? '' : ' · excluded this term';
+      return `<option value="${escapeHtml(r.code)}" ${r.code === sec.homeRoom ? 'selected' : ''}>${escapeHtml(r.code)} · ${escapeHtml(r.type)}, ${r.cap} seats${others.length ? ` · also ${others.join(', ')}` : ''}${excludedTag}</option>`;
     }).join('');
     const subjects = sectionSubjects(sec);
     const rows = subjects.map(subj => {
@@ -157,16 +158,85 @@ window.setSectionTeacher = function(id, subjectCode, email) {
   saveSectionPlan(sec);
 };
 
-function evaluateResourceReadiness() {
-  const lecRooms = ROOMS.filter(r => r.type === 'Lecture');
-  const labRooms = ROOMS.filter(r => r.type === 'CompLab');
-  const specialRooms = ROOMS.filter(r => ['Special','Kitchen','Bar'].includes(r.type));
-  const barRooms = ROOMS.filter(isBarLab);
-  const kitchenRooms = ROOMS.filter(r => isLabRoomFor(r, KITCHEN_PROGRAMS[0]));
-  const tourismRooms = ROOMS.filter(r => isTourismLab(r));
+async function saveTermExcludedRooms(term, nextExcludedIds) {
+  const prev = [...(term.excludedRooms || [])];
+  const clean = [...new Set(nextExcludedIds.map(Number).filter(n => n > 0))].sort((a, b) => a - b);
+  term.excludedRooms = clean;
+  renderResourceValidation();
+  if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
+  const res = await postScheduleAction({ action: 'save_term_excluded_rooms', term_id: term.id, excluded_room_ids: clean });
+  if (!res || !res.ok) {
+    term.excludedRooms = prev;
+    renderResourceValidation();
+    if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
+    return false;
+  }
+  return true;
+}
 
+window.toggleTermRoomIncluded = async function(roomId, included) {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  const room = ROOMS.find(r => Number(r.dbId) === Number(roomId));
+  if (!room) return;
+  const termClasses = activeTermClasses().filter(c => c.room === room.code);
+  if (!included) {
+    const lockedCount = termClasses.filter(c => c.locked).length;
+    if (lockedCount > 0) {
+      alert(`${room.code} has ${lockedCount} locked class${lockedCount === 1 ? '' : 'es'} in ${activeTerm.termName}. Unlock or move them before unchecking this room.`, 'warning');
+      renderResourceValidation();
+      return;
+    }
+  }
+  const excluded = termExcludedRoomIds(activeTerm.id);
+  if (included) excluded.delete(Number(room.dbId));
+  else excluded.add(Number(room.dbId));
+  const ok = await saveTermExcludedRooms(activeTerm, [...excluded]);
+  if (ok && !included && termClasses.length > 0) {
+    alert(`${room.code} unchecked for ${activeTerm.termName}. Click Generate Schedule to move its ${termClasses.length} unlocked class${termClasses.length === 1 ? '' : 'es'} into included rooms.`, 'info');
+  }
+};
+
+window.setAllTermRoomsIncluded = async function(includeAll) {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  if (includeAll) {
+    if (await saveTermExcludedRooms(activeTerm, [])) {
+      alert(`All ${ROOMS.length} campus rooms are now included for ${activeTerm.termName}.`, 'success');
+    }
+  }
+};
+
+window.excludeUnusedTermRooms = async function() {
+  if (!canManageData()) return;
+  const { activeTerm } = getActiveAcademicContext();
+  if (!activeTerm) return;
+  const usedCodes = new Set(activeTermClasses().map(c => c.room));
+  if (!usedCodes.size) {
+    alert('No classes are scheduled yet for this term, so every room is currently unused.', 'warning');
+    return;
+  }
+  const toExclude = ROOMS.filter(r => !usedCodes.has(r.code)).map(r => Number(r.dbId));
+  const ok = await saveTermExcludedRooms(activeTerm, toExclude);
+  if (ok) {
+    alert(toExclude.length
+      ? `Unchecked ${toExclude.length} unused room${toExclude.length === 1 ? '' : 's'} for ${activeTerm.termName} (${ROOMS.length - toExclude.length} kept active).`
+      : `Every room is currently in use for ${activeTerm.termName}.`, 'success');
+  }
+};
+
+function evaluateResourceReadiness() {
   const { activeSy, activeTerm } = getActiveAcademicContext();
   const termLevel = termSchoolLevel(activeTerm.id);
+  const activeRooms = includedRoomsForTerm(activeTerm.id);
+  const lecRooms = activeRooms.filter(r => r.type === 'Lecture');
+  const labRooms = activeRooms.filter(r => r.type === 'CompLab');
+  const specialRooms = activeRooms.filter(r => ['Special','Kitchen','Bar'].includes(r.type));
+  const barRooms = activeRooms.filter(isBarLab);
+  const kitchenRooms = activeRooms.filter(r => isLabRoomFor(r, KITCHEN_PROGRAMS[0], null, activeRooms));
+  const tourismRooms = activeRooms.filter(r => isTourismLab(r));
 
   const includedSubjects = CURRICULUM_SUBJECTS.filter(s => s.isIncluded && s.termId === activeTerm.id);
   const labs = { Bar: [], Kitchen: [], Tourism: [], CompLab: [] };
@@ -191,24 +261,25 @@ function evaluateResourceReadiness() {
   const checks = [];
   const criticalReasons = [];
 
-  if ((typeof ROOMS === 'undefined' ? 0 : ROOMS.length) === 0) {
+  if (activeRooms.length === 0) {
     checks.push({
       status: 'critical',
-      title: 'No Classrooms Available',
-      desc: 'Zero active rooms configured in the campus directory. Add classrooms before proceeding.'
+      title: 'No Classrooms Included',
+      desc: ROOMS.length ? 'All campus classrooms are unchecked for this term. Check at least one room to proceed.' : 'Zero active rooms configured in the campus directory. Add classrooms before proceeding.'
     });
-    criticalReasons.push('No classrooms configured in the campus inventory.');
+    criticalReasons.push(ROOMS.length ? 'All rooms are unchecked for this term.' : 'No classrooms configured in the campus inventory.');
   } else if (lecRooms.length < 5) {
     checks.push({
       status: 'warning',
       title: 'Low Lecture Room Availability',
-      desc: `Only ${lecRooms.length} lecture room(s) available. May constrain simultaneous class scheduling.`
+      desc: `Only ${lecRooms.length} lecture room(s) included for this term. May constrain simultaneous class scheduling.`
     });
   } else {
+    const excludedCount = ROOMS.length - activeRooms.length;
     checks.push({
       status: 'pass',
       title: 'Classroom Physical Capacity Check Passed',
-      desc: `${ROOMS.length} active classrooms available on campus (${lecRooms.length} lecture halls, ${labRooms.length} computer labs, ${specialRooms.length} specialized facilities).`
+      desc: `${activeRooms.length} of ${ROOMS.length} classrooms included (${lecRooms.length} lecture halls, ${labRooms.length} computer labs, ${specialRooms.length} specialized facilities${excludedCount ? ` · ${excludedCount} excluded` : ''}).`
     });
   }
 
@@ -346,34 +417,60 @@ function renderResourceValidation() {
   const elFac = document.getElementById('valFacultyCapacity');
   if (elFac) elFac.textContent = `${readiness.totalMaxLoad} Units Max (${formatUnits(totalCurrentLoad)} Assigned)`;
 
-  const lectureCaps = ROOMS.filter(r => r.type === 'Lecture').map(r => r.cap);
+  const { activeTerm } = getActiveAcademicContext();
+  const activeRooms = includedRoomsForTerm(activeTerm.id);
+  const excludedIds = termExcludedRoomIds(activeTerm.id);
+  const canEdit = canManageData();
+
+  const countLabel = document.getElementById('valRoomsSelectedCount');
+  if (countLabel) countLabel.textContent = `(${activeRooms.length}/${ROOMS.length} used)`;
+  const bulkActions = document.getElementById('valRoomsBulkActions');
+  if (bulkActions) bulkActions.style.display = canEdit ? 'inline-flex' : 'none';
+
+  const lectureCaps = activeRooms.filter(r => r.type === 'Lecture').map(r => r.cap);
   const elLecDetail = document.getElementById('valLecRoomsDetail');
   if (elLecDetail) {
     const low = Math.min(...lectureCaps), high = Math.max(...lectureCaps);
-    elLecDetail.textContent = lectureCaps.length ? `Capacity: ${low === high ? low : `${low}-${high}`} students/room` : 'No lecture rooms yet';
+    elLecDetail.textContent = lectureCaps.length ? `Capacity: ${low === high ? low : `${low}-${high}`} students/room` : 'No lecture rooms included';
   }
   const elLabDetail = document.getElementById('valLabRoomsDetail');
   if (elLabDetail) {
-    const kitchen = ROOMS.filter(r => isLabRoomFor(r, 'HRS')).length;
-    const bar = ROOMS.filter(isBarLab).length;
-    const tourism = ROOMS.filter(r => r.type !== 'Lecture' && /tourism/i.test(r.code)).length;
-    const otherSpecial = ROOMS.filter(r => r.type === 'Special' && !isBarLab(r) && !/kitchen|tourism/i.test(r.code)).length;
-    const parts = [[ROOMS.filter(r => r.type === 'CompLab').length, 'CompLab', 'CompLabs'], [kitchen, 'Kitchen', 'Kitchens'], [bar, 'Bar & Dining Lab', 'Bar & Dining Labs'], [tourism, 'Tourism', 'Tourism'], [otherSpecial, 'Other Lab', 'Other Labs']]
+    const kitchen = activeRooms.filter(r => isLabRoomFor(r, 'HRS', null, activeRooms)).length;
+    const bar = activeRooms.filter(isBarLab).length;
+    const tourism = activeRooms.filter(r => r.type !== 'Lecture' && /tourism/i.test(r.code)).length;
+    const otherSpecial = activeRooms.filter(r => r.type === 'Special' && !isBarLab(r) && !/kitchen|tourism/i.test(r.code)).length;
+    const parts = [[activeRooms.filter(r => r.type === 'CompLab').length, 'CompLab', 'CompLabs'], [kitchen, 'Kitchen', 'Kitchens'], [bar, 'Bar & Dining Lab', 'Bar & Dining Labs'], [tourism, 'Tourism', 'Tourism'], [otherSpecial, 'Other Lab', 'Other Labs']]
       .filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
-    elLabDetail.textContent = parts.length ? parts.join(' • ') : 'No labs yet';
+    elLabDetail.textContent = parts.length ? parts.join(' • ') : 'No labs included';
   }
   const elFacDetail = document.getElementById('valFacultyDetail');
   if (elFacDetail) elFacDetail.textContent = `${FACULTY.length} Active Teaching Faculty`;
 
   if (roomTbody && typeof ROOMS !== 'undefined') {
-    roomTbody.innerHTML = ROOMS.map(r => `
-      <tr>
+    const termClasses = activeTermClasses();
+    const roomClassCount = new Map();
+    termClasses.forEach(c => roomClassCount.set(c.room, (roomClassCount.get(c.room) || 0) + 1));
+    roomTbody.innerHTML = ROOMS.map(r => {
+      const included = !excludedIds.has(Number(r.dbId));
+      const booked = roomClassCount.get(r.code) || 0;
+      const statusHtml = included
+        ? `<span style="color:#10B981; font-weight:700;">Ready (${escapeHtml(r.floor || '1F')})</span>`
+        : `<span style="color:#94A3B8; font-weight:700;">Excluded${booked ? ` (${booked} booked)` : ''}</span>`;
+      return `
+      <tr style="${included ? '' : 'opacity:0.58;'}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${included ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+            aria-label="Use ${escapeHtml(r.code)} in ${escapeHtml(activeTerm.termName)}"
+            onchange="toggleTermRoomIncluded(${Number(r.dbId)}, this.checked)"
+            style="width:16px; height:16px; cursor:${canEdit ? 'pointer' : 'default'};" />
+        </td>
         <td style="font-weight:700; color:var(--accent-primary);">${escapeHtml(r.code)}</td>
         <td><span class="badge" style="font-size:0.857rem;">${escapeHtml(r.type)}</span></td>
         <td>${r.cap} seats</td>
-        <td><span style="color:#10B981; font-weight:700;">Ready (${r.floor || '1F'})</span></td>
+        <td>${statusHtml}</td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
   }
 
   if (facTbody && typeof FACULTY !== 'undefined') {

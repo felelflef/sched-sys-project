@@ -146,6 +146,13 @@ try {
         $secSubjGot = [];
         $facUnits = [];
         $facPreps = [];
+        $prepMap = subjectPrepKeyMap($db);
+        $prepLabels = [];
+        foreach ($db->query("SELECT subject_title FROM subject_catalog")->fetchAll(PDO::FETCH_COLUMN) as $rawTitle) {
+            $clean = preg_replace('/\s+/u', ' ', trim((string)$rawTitle));
+            $norm = mb_strtolower($clean);
+            if ($norm !== '' && !isset($prepLabels[$norm])) $prepLabels[$norm] = $clean;
+        }
         foreach ($schedules as $s) {
             $stMin = (int)substr((string)$s['start_time'], 0, 2) * 60 + (int)substr((string)$s['start_time'], 3, 2);
             $enMin = (int)substr((string)$s['end_time'], 0, 2) * 60 + (int)substr((string)$s['end_time'], 3, 2);
@@ -159,7 +166,8 @@ try {
             $secSubjGot[$secKey][$codeKey] = ($secSubjGot[$secKey][$codeKey] ?? 0) + $dur;
 
             $fid = (int)$s['faculty_id'];
-            $facPreps[$fid][$codeKey] = true;
+            $prepK = subjectPrepKey($codeKey, $prepMap);
+            $facPreps[$fid][$prepK] = $prepLabels[$prepK] ?? $codeKey;
             $share = $dur / 60;
             $secMeta = $secByCode[$secKey] ?? null;
             if ($termLevel !== 'shs' && $secMeta) {
@@ -235,7 +243,7 @@ try {
             $minL = $isPtfl ? max($termLevel === 'shs' ? 30 : 24, (int)($f['min_load'] ?? 24)) : (int)($f['min_load'] ?? 0);
             $maxL = $isPtfl ? min(39, (int)($f['max_load'] ?? 39)) : (int)($f['max_load'] ?? 24);
             $preps = count($facPreps[$fid] ?? []);
-            $prepCodes = $preps ? implode(',', array_keys($facPreps[$fid])) : 'none';
+            $prepCodes = $preps ? implode(', ', array_values($facPreps[$fid])) : 'none';
             $certs = implode(', ', $certsByUser[$fid] ?? []) ?: 'No cert';
             $flag = $u <= 0 ? 'IDLE' : ($isPtfl && $u < $minL - 0.01 ? 'UNDER MIN' : ($u > $maxL + 0.01 ? 'OVER MAX' : 'OK'));
             $tag = $isPtfl ? "PTFL|{$preps}/4 preps" : "PT|{$preps} preps";

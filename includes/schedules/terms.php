@@ -473,3 +473,20 @@ if ($action === 'delete_term_subject') {
     $db->commit();
     jsonResponse(['success' => true, 'message' => 'Subject removed']);
 }
+
+if ($action === 'save_term_excluded_rooms') {
+    $termId = (int)($input['term_id'] ?? 0);
+    requireTermExists($db, $termId);
+    $rawIds = is_array($input['excluded_room_ids'] ?? null) ? $input['excluded_room_ids'] : [];
+    $requested = array_values(array_unique(array_filter(array_map('intval', $rawIds), fn($id) => $id > 0)));
+    $validRoomIds = array_map('intval', $db->query("SELECT room_id FROM classrooms")->fetchAll(PDO::FETCH_COLUMN));
+    $clean = array_values(array_intersect($requested, $validRoomIds));
+    sort($clean);
+    $encoded = json_encode($clean, JSON_THROW_ON_ERROR);
+    $db->prepare("UPDATE school_terms SET excluded_rooms = ? WHERE term_id = ?")->execute([$encoded, $termId]);
+    $count = count($clean);
+    setActivitySummary($count > 0
+        ? 'Excluded ' . activityCount($count, 'room') . ' from scheduling in ' . activityTerm($db, $termId)
+        : 'Included all campus rooms for scheduling in ' . activityTerm($db, $termId));
+    jsonResponse(['success' => true, 'data' => ['term_id' => $termId, 'excluded_rooms' => $clean]]);
+}

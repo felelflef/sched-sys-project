@@ -1,6 +1,18 @@
 // Schedule generation UI: confirm modal, progress, summary banner, and undo.
 
 function openConfirmRegenerateModal() {
+  const { activeTerm } = getActiveAcademicContext();
+  const noteEl = document.getElementById('confirmGenerateRoomsText');
+  if (noteEl && activeTerm) {
+    const active = includedRoomsForTerm(activeTerm.id);
+    const excluded = ROOMS.filter(r => !isRoomIncludedForTerm(r, activeTerm.id));
+    if (!excluded.length) {
+      noteEl.innerHTML = `<strong>Rooms:</strong> Using all ${ROOMS.length} campus rooms.`;
+    } else {
+      const preview = excluded.slice(0, 4).map(r => escapeHtml(r.code)).join(', ') + (excluded.length > 4 ? ` +${excluded.length - 4} more` : '');
+      noteEl.innerHTML = `<strong>Rooms:</strong> Using ${active.length} of ${ROOMS.length} (${excluded.length} excluded: ${preview}).`;
+    }
+  }
   const modal = document.getElementById('confirmRegenerateModal');
   if (modal) modal.style.display = 'flex';
 }
@@ -246,10 +258,13 @@ function renderGenerateSummary(loadWarnings = null) {
   if (level === 'tertiary') {
     const all = classes.concat(concurrentClasses(activeTerm.id));
     const preps = FACULTY.filter(f => f.status === 'Full-time').flatMap(f => {
-      const codes = new Set(all.filter(c => c.instructor === f.name && c.subjectCode).map(c => c.subjectCode.trim().toUpperCase()));
+      const codes = new Set(all.filter(c => c.instructor === f.name && c.subjectCode).map(c => subjectPrepKey(c.subjectCode, c.subjectTitle)));
       return codes.size > 4 && teaching.includes(f) ? [chip('teacher', f.name, f.name + ' · ' + codes.size + ' courses')] : [];
     });
     group('Teachers over four preparations', preps);
+    const extended = classes.filter(c => shiftOverflowMinutes(sectionByTermCode(activeTerm.id, c.section), timeToMinutes(c.startTime), timeToMinutes(c.endTime)) > 0);
+    group('Classes using extended shift hours', extended.map(c =>
+      chip('section', c.section, [c.section, c.subjectTitle || c.subjectCode, c.day, `${formatTime12(c.startTime)}–${formatTime12(c.endTime)}`].join(' · '))));
   }
   group('Teachers below minimum load', under.map(f => chip('teacher', f.name,
     `${f.name} · ${formatUnits(loadOf(f))} / ${facultyMinUnits(f)}`)));
@@ -257,7 +272,9 @@ function renderGenerateSummary(loadWarnings = null) {
   const roomChip = r => chip('room', r, `${r} · ${formatUnits(roomHours[r])} h`);
   group(`Rooms over ${maxRoomHours} hours per week`, roomsOver.map(roomChip));
   group(`Rooms below ${minRoomHours} hours per week`, roomsUnder.map(roomChip));
-  group('Unused rooms', ROOMS.filter(r => !roomHours[r.code]).map(r => chip('room', r.code)));
+  group('Unused rooms', includedRoomsForTerm(activeTerm.id).filter(r => !roomHours[r.code]).map(r => chip('room', r.code)));
+  const excludedRooms = ROOMS.filter(r => !isRoomIncludedForTerm(r, activeTerm.id));
+  group('Excluded rooms (unchecked in Step 6)', excludedRooms.map(r => chip('room', r.code)));
 
   const total = Object.values(dayHours).reduce((sum, hours) => sum + hours, 0);
   const average = sections.length ? formatUnits(total / sections.length / DAYS.length) : 0;
@@ -282,7 +299,7 @@ function renderGenerateSummary(loadWarnings = null) {
       <div class="gs-stats-body">
         <div>${DAYS.map(d => `<span>${d} <b>${formatUnits(dayHours[d])} h</b></span>`).join('')}</div>
         <div><span>${average} h per section per day</span><span>${completed}/${subjects} subject assignments complete</span>
-          <span>${teaching.length} teachers assigned</span><span>${usedRooms.length}/${ROOMS.length} rooms used</span>
+          <span>${teaching.length} teachers assigned</span><span>${usedRooms.length}/${excludedRooms.length ? includedRoomsForTerm(activeTerm.id).length + ' active' : ROOMS.length} rooms used</span>
           <span>${roomsInTarget.length} rooms at ${targetHoursLabel} h/week</span></div>
       </div>
     </details>

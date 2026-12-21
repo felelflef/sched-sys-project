@@ -264,14 +264,18 @@
 
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px;">
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
-          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
-            <span>Classroom Inventory & Capacity</span>
-            <span class="text-hint">Campus Rooms</span>
+          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>Classroom Inventory &amp; Capacity <span class="text-hint" id="valRoomsSelectedCount" style="font-weight:600; margin-left:4px;"></span></span>
+            <span id="valRoomsBulkActions" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="setAllTermRoomsIncluded(true)" style="min-height:28px; padding:2px 8px; font-size:0.786rem;">Include All</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="excludeUnusedTermRooms()" style="min-height:28px; padding:2px 8px; font-size:0.786rem;">Uncheck Unused</button>
+            </span>
           </div>
           <div style="max-height:260px; overflow-y:auto;">
             <table class="lifecycle-table" style="font-size:0.857rem;">
               <thead>
                 <tr>
+                  <th style="width:44px; text-align:center;">Use</th>
                   <th>Room</th>
                   <th>Type</th>
                   <th>Cap</th>
