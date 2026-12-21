@@ -60,5 +60,5 @@ function stepTimetable(viewer, delta) {
 }
 
 function qualifiedForOffering(s) {
-  return FACULTY.filter(f => facultyTeachesLevel(f,termSchoolLevel(s.termId)) && isFacultyQualified(f,s.code));
+  return includedFacultyForTerm(s.termId, termSchoolLevel(s.termId)).filter(f => isFacultyQualified(f, s.code));
 }

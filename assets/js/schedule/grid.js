@@ -183,6 +183,7 @@ function renderRoomOrTeacherGrid(tbody) {
   }
   tbody.innerHTML = timetableRowsHtml(classes, !canEditSchedule());
   renderTimetableHours(classes, 'hrs-', 'weeklyTotalHours', gridMode === 'room');
+  if (typeof updateQuickLockButton === 'function') updateQuickLockButton();
 }
 function setSheetStat(index, label, value) {
   const labels = ['sheetStatLabel1', 'sheetStatLabel2', 'sheetStatLabel3'];
@@ -221,9 +222,11 @@ function renderGrid() {
       if (ACADEMIC_SECTIONS.some(s => s.termId === activeTerm.id)) {
         tbody.innerHTML = '<tr><td colspan="7">No matching sections. Clear filters to see the full list.</td></tr>';
         renderTimetableHours([], 'hrs-', 'weeklyTotalHours');
+        if (typeof updateQuickLockButton === 'function') updateQuickLockButton();
         return;
       }
       tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:48px 16px; color:var(--text-secondary);"><div style="font-size:1.143rem; font-weight:700; color:var(--text-primary); margin-bottom:8px;">No Sections Configured for ${escapeHtml(activeTerm.termName)} ${escapeHtml(activeSy.yearCode)}</div><div>Please go to <strong>Step 4 (Sections)</strong> to add or generate sections for this academic period.</div></td></tr>`;
+      if (typeof updateQuickLockButton === 'function') updateQuickLockButton();
       return;
     }
     if (canEditSchedule() && isScheduleInitialized) {
@@ -254,6 +257,7 @@ function renderGrid() {
   }
   tbody.innerHTML = timetableRowsHtml(filteredClasses, !canEditSchedule());
   renderTimetableHours(filteredClasses, 'hrs-', 'weeklyTotalHours');
+  if (typeof updateQuickLockButton === 'function') updateQuickLockButton();
 }
 
 function classPartTag(item) {

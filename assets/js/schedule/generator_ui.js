@@ -27,6 +27,19 @@ function openConfirmRegenerateModal() {
       noteEl.innerHTML = `<strong>Rooms:</strong> Using ${active.length} of ${ROOMS.length} (${excluded.length} excluded: ${preview}).`;
     }
   }
+  const facEl = document.getElementById('confirmGenerateFacultyText');
+  if (facEl && activeTerm) {
+    const level = termSchoolLevel(activeTerm.id);
+    const levelFac = FACULTY.filter(f => facultyTeachesLevel(f, level));
+    const activeFac = includedFacultyForTerm(activeTerm.id, level);
+    const excludedFac = levelFac.filter(f => !isFacultyIncludedForTerm(f, activeTerm.id));
+    if (!excludedFac.length) {
+      facEl.innerHTML = `<strong>Teachers:</strong> Using all ${levelFac.length} teacher${levelFac.length === 1 ? '' : 's'}.`;
+    } else {
+      const preview = excludedFac.slice(0, 3).map(f => escapeHtml(f.name)).join(', ') + (excludedFac.length > 3 ? ` +${excludedFac.length - 3} more` : '');
+      facEl.innerHTML = `<strong>Teachers:</strong> Using ${activeFac.length} of ${levelFac.length} (${excludedFac.length} excluded: ${preview}).`;
+    }
+  }
   const modal = document.getElementById('confirmRegenerateModal');
   if (modal) modal.style.display = 'flex';
 }
@@ -218,12 +231,13 @@ function renderGenerateSummary(loadWarnings = null) {
   const loadOf = f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id);
   const teaching = FACULTY.filter(f => classes.some(c => c.instructor === f.name));
   const over = loadWarnings ?? generatedLoadWarnings(classes, activeTerm.id);
-  const under = FACULTY.filter(f => teaching.includes(f) || (f.status === 'Full-time' && facultyTeachesLevel(f, termSchoolLevel(activeTerm.id))))
+  const level = termSchoolLevel(activeTerm.id);
+  const includedFac = includedFacultyForTerm(activeTerm.id, level);
+  const under = FACULTY.filter(f => teaching.includes(f) || (f.status === 'Full-time' && includedFac.includes(f)))
     .filter(f => loadOf(f) < facultyMinUnits(f) - 0.001)
     .sort((a, b) => loadOf(a) - loadOf(b) || a.name.localeCompare(b.name));
-  const level = termSchoolLevel(activeTerm.id);
-  const idleTeachers = FACULTY
-    .filter(f => facultyTeachesLevel(f, level) && !teaching.includes(f))
+  const idleTeachers = includedFac
+    .filter(f => !teaching.includes(f))
     .sort((a, b) => (a.dept || '').localeCompare(b.dept || '') || a.name.localeCompare(b.name));
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
   const targetHoursLabel = minRoomHours === maxRoomHours ? `${minRoomHours}` : `${minRoomHours}–${maxRoomHours}`;
@@ -300,6 +314,8 @@ function renderGenerateSummary(loadWarnings = null) {
   group('Excluded rooms (unchecked in Step 6)', excludedRooms.map(r => chip('room', r.code)));
   const excludedSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id && !isSectionIncluded(s));
   group('Excluded sections (unchecked in Step 4)', excludedSections.map(s => `<span class="gs-chip" style="cursor:default;">${escapeHtml(s.code)}</span>`));
+  const excludedTeachers = FACULTY.filter(f => facultyTeachesLevel(f, level) && !isFacultyIncludedForTerm(f, activeTerm.id));
+  group('Excluded teachers (unchecked in Step 6)', excludedTeachers.map(f => chip('teacher', f.name)));
 
   const total = Object.values(dayHours).reduce((sum, hours) => sum + hours, 0);
   const average = sections.length ? formatUnits(total / sections.length / DAYS.length) : 0;
@@ -404,11 +420,14 @@ function refreshUnassignedBanner() {
     let reason = savedReason;
     if (!reason) {
       const rooms = typeof suitableGenerationRooms === 'function' ? suitableGenerationRooms(m.section, m.subject, m.part) : [];
-      const qualified = FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, (m.subject.code || '').toUpperCase()) && facultyTeachesLevel(f, level));
+      const qualified = includedFacultyForTerm(activeTerm.id, level).filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, (m.subject.code || '').toUpperCase()));
       if (typeof suitableGenerationRooms === 'function' && !rooms.length) {
         reason = `No included ${m.part === 'lab' ? 'lab' : 'room'} fits ${m.section.code} (${m.section.studentCount} seats). Check Step 6 room checkboxes or Room Information.`;
       } else if (!qualified.length) {
-        reason = `No qualified ${level === 'shs' ? 'SHS' : 'college'} teacher with a complete profile covers ${m.subject.code}.`;
+        const hasExcluded = FACULTY.some(f => isFacultyQualified(f, (m.subject.code || '').toUpperCase()) && facultyTeachesLevel(f, level) && !isFacultyIncludedForTerm(f, activeTerm.id));
+        reason = hasExcluded
+          ? `Qualified teachers for ${m.subject.code} are unchecked in Step 6. Re-check a teacher to schedule this class.`
+          : `No qualified ${level === 'shs' ? 'SHS' : 'college'} teacher with a complete profile covers ${m.subject.code}.`;
       } else if (m.scheduledMinutes) {
         reason = `${hours(m.scheduledMinutes)} of ${hours(m.requiredMinutes)} weekly hours scheduled. Check remaining teacher and room availability in ${m.section.shift || 'AM'}.`;
       } else {

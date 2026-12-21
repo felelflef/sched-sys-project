@@ -151,6 +151,7 @@ function describeActivity(?PDO $db, string $key, array $in): ?array {
             return ['Setup', ((int)($in['term_id'] ?? 0) > 0 ? 'Updated' : 'Added') . " the term {$text('term_name')}" . ($year !== '' ? " for {$year}" : '')];
         case 'schedules:set_active_term': return ['Setup', 'Made ' . activityTerm($db, $in['term_id'] ?? 0) . ' the active term'];
         case 'schedules:save_term_excluded_rooms': return ['Setup', 'Updated included rooms for ' . activityTerm($db, $in['term_id'] ?? 0)];
+        case 'schedules:save_term_excluded_faculty': return ['Setup', 'Updated included teachers for ' . activityTerm($db, $in['term_id'] ?? 0)];
         case 'schedules:delete_term': return ['Setup', 'Deleted the term ' . activityTerm($db, $in['term_id'] ?? 0)];
         case 'schedules:save_term_subject':
             $where = "{$text('program')} " . activityYearLevel($in['year_level'] ?? 1);

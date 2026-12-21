@@ -10,26 +10,101 @@ window.toggleClassLock = function(classId) {
 
 const classCount = n => `${n} class${n === 1 ? '' : 'es'}`;
 
+function currentViewLockInfo() {
+  const termClasses = activeTermClasses();
+  if (gridMode === 'teacher') {
+    const name = gridSelection.teacher || '';
+    const classes = name ? termClasses.filter(c => c.instructor === name) : [];
+    return { label: name || 'this teacher', shortLabel: 'Teacher', classes };
+  }
+  if (gridMode === 'room') {
+    const code = gridSelection.room || '';
+    const classes = code ? termClasses.filter(c => c.room === code) : [];
+    return { label: code || 'this room', shortLabel: code || 'Room', classes };
+  }
+  const code = currentSelectedSection || '';
+  const classes = code ? termClasses.filter(c => c.section === code) : [];
+  return { label: code || 'this section', shortLabel: code || 'Section', classes };
+}
+
+function updateQuickLockButton() {
+  const btn = document.getElementById('btnQuickLockView');
+  if (!btn) return;
+  if (!canEditSchedule()) {
+    btn.style.display = 'none';
+    return;
+  }
+  btn.style.display = '';
+  const { label, shortLabel, classes } = currentViewLockInfo();
+  const lockedCount = classes.filter(c => c.locked).length;
+  const allLocked = classes.length > 0 && lockedCount === classes.length;
+  btn.disabled = classes.length === 0;
+  const lockIcon = allLocked
+    ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>'
+    : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const tag = shortLabel.length > 14 ? shortLabel.slice(0, 13) + '…' : shortLabel;
+  btn.innerHTML = `${lockIcon} ${allLocked ? 'Unlock' : 'Lock'} ${escapeHtml(tag)}`;
+  btn.title = !classes.length
+    ? `No scheduled classes in ${label} to lock`
+    : allLocked
+      ? `Unlock all ${classCount(classes.length)} of ${label} so Generate can move them`
+      : `Lock all ${classCount(classes.length - lockedCount)} unlocked class${classes.length - lockedCount === 1 ? '' : 'es'} of ${label} (${lockedCount}/${classes.length} locked)`;
+}
+
+window.toggleCurrentViewLock = function() {
+  if (!canEditSchedule()) return;
+  const { label, classes } = currentViewLockInfo();
+  if (!classes.length) return;
+  const allLocked = classes.every(c => c.locked);
+  const nextLocked = !allLocked;
+  const changing = classes.filter(c => !c.locked === nextLocked);
+  if (!changing.length) return;
+  changing.forEach(c => { c.locked = nextLocked; });
+  renderGrid();
+  queueScheduleSave();
+  const what = `${classCount(changing.length)} of ${label}`;
+  alert(nextLocked
+    ? `Locked ${what}. Generate will keep them where they are and place the rest around them.`
+    : `Unlocked ${what}. Generate can move them again.`);
+};
+
 function chosenLockClasses() {
   const value = document.getElementById('lockScope').value;
   const termClasses = activeTermClasses();
   if (value === 'term') return { label: 'the whole term', classes: termClasses };
-  const name = value.slice(value.indexOf(':') + 1);
-  const program = value.startsWith('program:');
-  const codes = program ? activeTermSections().filter(s => s.program === name).map(s => s.code) : [name];
-  return { label: program ? `all ${name} sections` : name, classes: termClasses.filter(c => codes.includes(c.section)) };
+  const sep = value.indexOf(':');
+  const kind = value.slice(0, sep);
+  const name = value.slice(sep + 1);
+  if (kind === 'program') {
+    const codes = activeTermSections().filter(s => s.program === name).map(s => s.code);
+    return { label: `all ${name} sections`, classes: termClasses.filter(c => codes.includes(c.section)) };
+  }
+  if (kind === 'teacher') {
+    return { label: name, classes: termClasses.filter(c => c.instructor === name) };
+  }
+  if (kind === 'room') {
+    return { label: `room ${name}`, classes: termClasses.filter(c => c.room === name) };
+  }
+  return { label: name, classes: termClasses.filter(c => c.section === name) };
 }
 
 window.openLockClassesModal = function() {
   if (!canEditSchedule()) return;
+  const termClasses = activeTermClasses();
   const sections = activeTermSections();
   const programs = [...new Set(sections.map(s => s.program))].sort((a, b) => a.localeCompare(b));
+  const teachers = [...new Set(termClasses.map(c => c.instructor).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const rooms = [...new Set(termClasses.map(c => c.room).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const option = (value, label) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
   const pick = document.getElementById('lockScope');
   pick.innerHTML = option('term', 'The whole term (every section)')
     + `<optgroup label="Programs">${programs.map(p => option(`program:${p}`, `All ${p} sections`)).join('')}</optgroup>`
-    + `<optgroup label="Sections">${sections.map(s => option(`section:${s.code}`, `${s.code} (${s.program} ${yearLevelLabel(s.year)})`)).join('')}</optgroup>`;
-  pick.value = sections.some(s => s.code === currentSelectedSection) ? `section:${currentSelectedSection}` : 'term';
+    + `<optgroup label="Sections">${sections.map(s => option(`section:${s.code}`, `${s.code} (${s.program} ${yearLevelLabel(s.year)})`)).join('')}</optgroup>`
+    + (teachers.length ? `<optgroup label="Teachers">${teachers.map(t => option(`teacher:${t}`, t)).join('')}</optgroup>` : '')
+    + (rooms.length ? `<optgroup label="Rooms">${rooms.map(r => option(`room:${r}`, r)).join('')}</optgroup>` : '');
+  if (gridMode === 'teacher' && teachers.includes(gridSelection.teacher)) pick.value = `teacher:${gridSelection.teacher}`;
+  else if (gridMode === 'room' && rooms.includes(gridSelection.room)) pick.value = `room:${gridSelection.room}`;
+  else pick.value = sections.some(s => s.code === currentSelectedSection) ? `section:${currentSelectedSection}` : 'term';
   updateLockScopeSummary();
   document.getElementById('lockClassesModal').style.display = 'flex';
 };
@@ -236,7 +311,7 @@ function openEditClassScheduleModal(classId) {
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Teacher</label>
         <select id="editScheduleInstructor" class="form-input" style="width:100%;">
           ${FACULTY.map(f => {
-            const qualTag = !facultyTeachesLevel(f, sectionSchoolLevel(item.section)) ? ' (Wrong Level)' : isFacultyQualified(f, item.subjectCode) ? ' (Certified)' : ' (Not Qualified)';
+            const qualTag = !facultyTeachesLevel(f, sectionSchoolLevel(item.section)) ? ' (Wrong Level)' : !isFacultyIncludedForTerm(f, item.termId) ? ' (Excluded this term)' : isFacultyQualified(f, item.subjectCode) ? ' (Certified)' : ' (Not Qualified)';
             return `<option value="${escapeHtml(f.name)}" ${f.name === item.instructor ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.dept || 'Faculty')})${qualTag}</option>`;
           }).join('')}
         </select>
@@ -616,6 +691,7 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
       const load = facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id);
       const maxLoad = facultyMaxUnits(f);
       const levelBad = !facultyTeachesLevel(f, level);
+      const excludedBad = !isFacultyIncludedForTerm(f, activeTerm.id);
       const qualBad = subj && !isFacultyQualified(f, subj.code);
       const busyDay = targetDays.find(d => isBusy('instructor', d, f.name));
       const availBad = targetDays.some(d => facultyAvailabilityProblem(f.name, d, startTime, endTime));
@@ -623,6 +699,7 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
       const prepBad = subj && f.status === 'Full-time' && !preps.has(targetPrep) && preps.size >= 4;
       const loadBad = addedUnits > 0 && load + addedUnits > maxLoad + 0.001;
       const reason = levelBad ? 'Wrong level'
+        : excludedBad ? 'Excluded this term'
         : qualBad ? 'Not qualified'
         : busyDay ? `Busy ${busyDay}`
         : availBad ? 'Unavailable'

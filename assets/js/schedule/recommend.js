@@ -34,7 +34,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   const rooms = includedRoomsForTerm(activeTerm.id).filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
   const addedUnits = meetings.reduce((sum, m) => sum + componentLoadUnits(subj, activeTerm.id, part, m), 0);
-  const teachers = FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level))
+  const teachers = includedFacultyForTerm(activeTerm.id, level).filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, subj.code))
     .filter(f => (!onlyTeacher || f.name === onlyTeacher) && !excludeTeachers.includes(f.name))
     .filter(f => facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id) + addedUnits <= facultyMaxUnits(f) + 0.001)
     .sort((a, b) => (b.name === preferTeacher) - (a.name === preferTeacher) || facultyLoadUnits(a.name, termClasses) - facultyLoadUnits(b.name, termClasses));

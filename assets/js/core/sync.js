@@ -114,6 +114,12 @@ function applyServerState(data) {
         const arr = JSON.parse(t.excluded_rooms || '[]');
         return Array.isArray(arr) ? arr.map(Number).filter(n => n > 0) : [];
       } catch (e) { return []; }
+    })(),
+    excludedFaculty: (() => {
+      try {
+        const arr = JSON.parse(t.excluded_faculty || '[]');
+        return Array.isArray(arr) ? arr.map(Number).filter(n => n > 0) : [];
+      } catch (e) { return []; }
     })()
   }));
   SCHEDULE_SNAPSHOTS = data.snapshots || [];
@@ -250,6 +256,7 @@ function applyServerFaculty(data) {
       FACULTY.push(fac);
       facByEmail.set(email, fac);
     }
+    fac.dbId = Number(row.user_id) || 0;
     fac.name = `${row.first_name} ${row.last_name}`.trim();
     fac.dept = row.subject_role || '';
     fac.status = row.employment_status || 'Full-time';

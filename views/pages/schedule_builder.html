@@ -289,14 +289,18 @@
         </div>
 
         <div style="border:1px solid var(--border-subtle); border-radius:8px; padding:14px; background:#FFFFFF;">
-          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between;">
-            <span>Faculty Availability & Qualifications</span>
-            <span class="text-hint">Load & Certifications</span>
+          <div style="font-size:0.929rem; font-weight:800; color:#1C3664; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span>Faculty Availability &amp; Qualifications <span class="text-hint" id="valFacultySelectedCount" style="font-weight:600; margin-left:4px;"></span></span>
+            <span id="valFacultyBulkActions" style="display:inline-flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="setAllTermFacultyIncluded(true)" style="min-height:28px; padding:2px 8px; font-size:0.786rem;">Include All</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="excludeUnusedTermFaculty()" style="min-height:28px; padding:2px 8px; font-size:0.786rem;">Uncheck Unused</button>
+            </span>
           </div>
           <div style="max-height:260px; overflow-y:auto;">
             <table class="lifecycle-table" style="font-size:0.857rem;">
               <thead>
                 <tr>
+                  <th style="width:44px; text-align:center;">Use</th>
                   <th>Faculty Name</th>
                   <th>Specialization</th>
                   <th>Current Load</th>
@@ -474,9 +478,12 @@
         <button class="btn btn-outline" id="btnUndoGenerate" onclick="undoLastGenerate()" style="display:none;">Undo generation</button>
         </div>
         <div class="schedule-action-group" role="group" aria-label="Schedule tools">
-        <button class="btn btn-outline" id="btnLockClasses" onclick="openLockClassesModal()" title="Lock or unlock a whole section, program or term to keep its classes in place during generation">
+        <button class="btn btn-outline" id="btnQuickLockView" onclick="toggleCurrentViewLock()" title="Lock or unlock all classes in the current timetable view">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          Lock
+          Lock View
+        </button>
+        <button class="btn btn-outline" id="btnLockClasses" onclick="openLockClassesModal()" title="Lock or unlock by section, teacher, room, program, or whole term">
+          Lock More…
         </button>
         <div style="position:relative; display:inline-block;">
           <button class="btn btn-outline" id="btnExport" onclick="toggleExportMenu(event)" aria-haspopup="true" aria-expanded="false" aria-controls="exportDropdownMenu">

@@ -15,7 +15,7 @@ const BACKUP_TABLES = [
     'faculty_certificates'  => ['cols' => ['user_id', 'cert_id'], 'seq' => null],
     'faculty_qualifications'=> ['cols' => ['user_id', 'subject_code'], 'seq' => null],
     'school_years'          => ['cols' => ['year_id', 'year_code', 'is_active', 'created_at'], 'seq' => 'year_id'],
-    'school_terms'          => ['cols' => ['term_id', 'year_id', 'term_name', 'level', 'start_date', 'end_date', 'status', 'is_active', 'schedule_version', 'excluded_rooms'], 'seq' => 'term_id'],
+    'school_terms'          => ['cols' => ['term_id', 'year_id', 'term_name', 'level', 'start_date', 'end_date', 'status', 'is_active', 'schedule_version', 'excluded_rooms', 'excluded_faculty'], 'seq' => 'term_id'],
     'curriculum_assignments'=> ['cols' => ['term_id', 'program', 'year_level', 'version_id', 'semester', 'choices'], 'seq' => null],
     'term_subjects'         => ['cols' => ['subject_id', 'term_id', 'subject_code', 'subject_name', 'units', 'lab_units', 'lecture_hours', 'lab_hours', 'subject_type', 'program', 'year_level', 'curriculum', 'is_included'], 'seq' => 'subject_id'],
     'academic_sections'     => ['cols' => ['section_id', 'term_id', 'section_code', 'section_name', 'program', 'year_level', 'student_count', 'adviser', 'shift', 'home_room', 'subject_teachers', 'is_included'], 'seq' => 'section_id'],
