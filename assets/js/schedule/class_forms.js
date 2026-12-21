@@ -229,7 +229,7 @@ function openEditClassScheduleModal(classId) {
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Classroom / Room</label>
         <select id="editScheduleRoom" class="form-input" style="width:100%;">
-          ${ROOMS.map(r => `<option value="${escapeHtml(r.code)}" ${r.code === item.room ? 'selected' : ''}>${escapeHtml(r.code)} (${r.type} · ${r.cap} seats)</option>`).join('')}
+          ${ROOMS.map(r => `<option value="${escapeHtml(r.code)}" ${r.code === item.room ? 'selected' : ''}>${escapeHtml(r.code)} (${r.type} · ${r.cap} seats${isRoomIncludedForTerm(r, item.termId) ? '' : ' · Excluded this term'})</option>`).join('')}
         </select>
       </div>
       <div class="form-group" style="margin-bottom:0;">
@@ -551,13 +551,15 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
     const readyRooms = [];
     const otherRooms = [];
     ROOMS.forEach(r => {
+      const excluded = !isRoomIncludedForTerm(r, activeTerm.id);
       const busyDay = targetDays.find(d => isBusy('room', d, r.code));
       const tooSmall = sec && r.cap < sec.studentCount;
       const fitIssue = sec && subj ? roomFitProblem(r, subj, sec) : null;
       const partMismatch = sec && subj && part
         ? (part === 'lab' ? !isLabRoomFor(r, sec.program, subj) : (r.type !== 'Lecture' || /kitchen|tourism/i.test(r.code)))
         : false;
-      const reason = busyDay ? `Busy ${busyDay}`
+      const reason = excluded ? 'Excluded this term'
+        : busyDay ? `Busy ${busyDay}`
         : tooSmall ? `Too small (${r.cap}/${sec.studentCount})`
         : partMismatch ? (part === 'lab' ? 'Needs lab' : 'Lecture room needed')
         : fitIssue ? 'Wrong room type'
@@ -604,11 +606,12 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
     allBusy.forEach(c => {
       if (!c.instructor || !c.subjectCode) return;
       if (!prepMap.has(c.instructor)) prepMap.set(c.instructor, new Set());
-      prepMap.get(c.instructor).add(c.subjectCode.trim().toUpperCase());
+      prepMap.get(c.instructor).add(subjectPrepKey(c.subjectCode, c.subjectTitle));
     });
 
     const readyFac = [];
     const otherFac = [];
+    const targetPrep = subj ? subjectPrepKey(subj.code, subj.name) : '';
     FACULTY.forEach(f => {
       const load = facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id);
       const maxLoad = facultyMaxUnits(f);
@@ -617,7 +620,7 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
       const busyDay = targetDays.find(d => isBusy('instructor', d, f.name));
       const availBad = targetDays.some(d => facultyAvailabilityProblem(f.name, d, startTime, endTime));
       const preps = prepMap.get(f.name) || new Set();
-      const prepBad = subj && f.status === 'Full-time' && !preps.has(subj.code.trim().toUpperCase()) && preps.size >= 4;
+      const prepBad = subj && f.status === 'Full-time' && !preps.has(targetPrep) && preps.size >= 4;
       const loadBad = addedUnits > 0 && load + addedUnits > maxLoad + 0.001;
       const reason = levelBad ? 'Wrong level'
         : qualBad ? 'Not qualified'

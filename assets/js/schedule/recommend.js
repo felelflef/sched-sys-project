@@ -31,7 +31,7 @@ function recommendPlacements({ sec, subj, part, meetings, ignoreIds = [], prefer
   const { activeTerm, termClasses, isFree, roomMinutes, hasBreak } = recommendContext(ignoreIds, classes);
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
   const [minRoomHours, maxRoomHours] = ROOM_WEEK_TARGET_HOURS;
-  const rooms = ROOMS.filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
+  const rooms = includedRoomsForTerm(activeTerm.id).filter(r => !roomFitProblem(r, subj, sec) && (part === 'lab' ? isLabRoomFor(r, sec.program, subj) : r.type === 'Lecture'));
   const level = termSchoolLevel(sec.termId);
   const addedUnits = meetings.reduce((sum, m) => sum + componentLoadUnits(subj, activeTerm.id, part, m), 0);
   const teachers = FACULTY.filter(f => !facultySetupIssues(f).length && isFacultyQualified(f, subj.code) && facultyTeachesLevel(f, level))

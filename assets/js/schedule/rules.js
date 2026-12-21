@@ -55,13 +55,20 @@ function generationWindow(shift, sectionCode) {
 }
 
 // Retained meetings may already occupy a valid extended slot from a previous run.
-function allowedSectionWindow(sec, windows, start, end) {
+function allowedSectionWindow(sec, windows, start, end, allowExtended = false) {
   const shift = sec.shift || 'AM';
   const normal = windows[shift] || windows.AM;
-  if (windows === COLLEGE_GENERATOR_WINDOWS && (start < normal[0] || end > normal[1]) && needsShiftExtension(sec)) {
+  if (windows === COLLEGE_GENERATOR_WINDOWS && (start < normal[0] || end > normal[1])
+      && (allowExtended || extendedSections.has(sec.code) || needsShiftExtension(sec))) {
     return COLLEGE_EXTENDED_WINDOWS[shift] || normal;
   }
   return normal;
+}
+
+function shiftOverflowMinutes(sec, startMin, endMin) {
+  if (!sec || termSchoolLevel(sec.termId) !== 'tertiary') return 0;
+  const [from, to] = COLLEGE_GENERATOR_WINDOWS[sec.shift || 'AM'] || COLLEGE_GENERATOR_WINDOWS.AM;
+  return Math.max(0, from - startMin) + Math.max(0, endMin - to);
 }
 
 const LAST_GENERATED_MINUTE = CLASS_DAY_END;
@@ -453,9 +460,9 @@ function totalSubjectUnits(classes) {
   return +[...seen.values()].reduce((sum, units) => sum + (Number(units) || 0), 0).toFixed(1);
 }
 
-function sectionShiftProblem(cls, sec, windows = SHIFT_WINDOWS) {
+function sectionShiftProblem(cls, sec, windows = SHIFT_WINDOWS, allowExtended = false) {
   const shift = sec.shift || 'AM';
-  const [from, to] = allowedSectionWindow(sec, windows, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime));
+  const [from, to] = allowedSectionWindow(sec, windows, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime), allowExtended);
   if (timeToMinutes(cls.startTime) >= from && timeToMinutes(cls.endTime) <= to) return null;
   const clock = minutes => formatTime12(minutesToTime(minutes));
   return `${sec.code} ${cls.subjectCode} on ${cls.day} must fit the ${shift} shift (${clock(from)} to ${clock(to)}).`;
@@ -465,7 +472,7 @@ function retainedClassProblem(classes, sections, windows = SHIFT_WINDOWS) {
   for (const cls of classes) {
     const sec = sections.find(s => s.code === cls.section);
     if (!sec) continue;
-    const issue = sectionShiftProblem(cls, sec, windows);
+    const issue = sectionShiftProblem(cls, sec, windows, true);
     if (issue) return issue + ' Unlock and move the affected class first.';
     const room = ROOMS.find(r => r.code === cls.room);
     const subj = curriculumSubjectFor(sec, cls.subjectCode, sec.termId);
@@ -543,9 +550,9 @@ function placementProblem(cls, ignoreId = null) {
     if (fac.status === 'Full-time') {
       const all = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId && c.id !== ignoreId)
         .concat(concurrentClasses(termId)).filter(c => c.instructor === fac.name);
-      const codes = new Set(all.map(c => c.subjectCode.trim().toUpperCase()));
-      codes.add(cls.subjectCode.trim().toUpperCase());
-      if (codes.size > 4) return 'PTFL teachers may handle at most four different courses.';
+      const preps = new Set(all.map(c => subjectPrepKey(c.subjectCode, c.subjectTitle)));
+      preps.add(subjectPrepKey(cls.subjectCode, cls.subjectTitle));
+      if (preps.size > 4) return 'PTFL teachers may handle at most four different courses.';
     }
     const otherUnits = concurrentLoadUnits(fac.name, termId);
     const termClasses = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId);

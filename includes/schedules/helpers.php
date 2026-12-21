@@ -465,11 +465,29 @@ function collegePairIssue(array $rows, array $subjects, array $rooms, bool $tour
     return null;
 }
 
-function collegeFacultyIssue(array $rows, array $otherRows, array $units, array $teachers): ?string {
+function subjectPrepKeyMap(PDO $db): array {
+    $map = [];
+    foreach ($db->query("SELECT UPPER(TRIM(subject_code)) AS code, subject_title FROM subject_catalog")->fetchAll() as $row) {
+        $norm = mb_strtolower(preg_replace('/\s+/u', ' ', trim((string)$row['subject_title'])));
+        if ($row['code'] !== '' && $norm !== '') $map[$row['code']] = $norm;
+    }
+    foreach ($db->query("SELECT UPPER(TRIM(subject_code)) AS code, subject_name FROM term_subjects")->fetchAll() as $row) {
+        $norm = mb_strtolower(preg_replace('/\s+/u', ' ', trim((string)$row['subject_name'])));
+        if ($row['code'] !== '' && $norm !== '' && !isset($map[$row['code']])) $map[$row['code']] = $norm;
+    }
+    return $map;
+}
+
+function subjectPrepKey(string $code, array $prepMap): string {
+    $norm = strtoupper(trim($code));
+    return $prepMap[$norm] ?? $norm;
+}
+
+function collegeFacultyIssue(array $rows, array $otherRows, array $units, array $teachers, array $prepMap = []): ?string {
     $codes = $added = [];
-    foreach ($otherRows as $r) $codes[$r[2]][strtoupper(trim($r[3]))] = true;
+    foreach ($otherRows as $r) $codes[$r[2]][subjectPrepKey((string)$r[3], $prepMap)] = true;
     foreach ($rows as $r) {
-        $codes[$r[2]][strtoupper(trim($r[3]))] = true;
+        $codes[$r[2]][subjectPrepKey((string)$r[3], $prepMap)] = true;
         if (empty($r[10])) $added[$r[2]] = true;
     }
     foreach ($teachers as $t) {
@@ -651,6 +669,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
         FROM users u");
     $teacherQuery->execute();
     $teachers = $teacherQuery->fetchAll();
+    $prepMap = subjectPrepKeyMap($db);
     if ($generated) {
         $previous = array_fill_keys(array_map($sig, $oldRows), true);
         $added = [];
@@ -673,7 +692,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             }
         }
         $issue = ($collegeGeneration ? collegePairIssue($rows, $collegeSubjects, $roomMap, $tourism) : null)
-            ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers);
+            ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers, $prepMap);
         if ($issue) {
             $db->rollBack();
             jsonResponse(['success' => false, 'error' => $issue], 409);
@@ -681,12 +700,12 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     } elseif (!$allowOverload) {
         $oldPreps = $newPreps = [];
         foreach ($otherRows as $r) {
-            $code = strtoupper(trim((string)$r[3]));
-            $oldPreps[(int)$r[2]][$code] = true;
-            $newPreps[(int)$r[2]][$code] = true;
+            $prep = subjectPrepKey((string)$r[3], $prepMap);
+            $oldPreps[(int)$r[2]][$prep] = true;
+            $newPreps[(int)$r[2]][$prep] = true;
         }
-        foreach ($oldRows as $r) $oldPreps[(int)$r[2]][strtoupper(trim((string)$r[3]))] = true;
-        foreach ($rows as $r) $newPreps[(int)$r[2]][strtoupper(trim((string)$r[3]))] = true;
+        foreach ($oldRows as $r) $oldPreps[(int)$r[2]][subjectPrepKey((string)$r[3], $prepMap)] = true;
+        foreach ($rows as $r) $newPreps[(int)$r[2]][subjectPrepKey((string)$r[3], $prepMap)] = true;
         foreach ($teachers as $t) {
             if (($t['employment_status'] ?? '') !== 'Full-time') continue;
             $id = (int)$t['user_id'];

@@ -237,8 +237,8 @@ function exchangeResourceGroups(classes, fixed, prepared, polish = false) {
         if (!f || !group.task.qualified.includes(f) || !facultyTeachesLevel(f, group.task.sectionLevel)) return false;
         if (!instructorGroupFits(rest, group.rows, group.task.sec.termId)) return false;
         if (f.status === 'Full-time') {
-          const courses = new Set(rest.map(c => c.subjectCode.trim().toUpperCase()));
-          courses.add(group.task.subj.code.trim().toUpperCase());
+          const courses = new Set(rest.map(c => subjectPrepKey(c.subjectCode, c.subjectTitle)));
+          courses.add(subjectPrepKey(group.task.subj.code, group.task.subj.name));
           if (courses.size > 4) return false;
         }
       } else if (!group.task.rooms.some(r => r.code === dest)) return false;
@@ -800,8 +800,10 @@ function allocateFirstClasses(classes, fixed, prepared, termId) {
       if (g.owner.status === 'Full-time' && loads.get(g.owner)-g.units < facultyMinUnits(g.owner,level)-0.001) return false;
       if (!g.task.qualified.includes(f) || used + g.units > facultyMaxUnits(f) + 0.001) return false;
       if (!instructorGroupFits(other, g.rows, termId)) return false;
-      if (f.status === 'Full-time' && new Set([...other.map(c=>c.subjectCode),g.task.subj.code]
-        .map(code=>code.trim().toUpperCase())).size > 4) return false;
+      if (f.status === 'Full-time' && new Set([
+        ...other.map(c => subjectPrepKey(c.subjectCode, c.subjectTitle)),
+        subjectPrepKey(g.task.subj.code, g.task.subj.name)
+      ]).size > 4) return false;
       return g.rows.every(c => !facultyAvailabilityProblem(f.name,c.day,c.startTime,c.endTime) &&
         !other.some(r => r.day === c.day && timeToMinutes(r.startTime) < timeToMinutes(c.endTime)
           && timeToMinutes(c.startTime) < timeToMinutes(r.endTime)));
@@ -1024,8 +1026,8 @@ function shortenPeakWait(classes,fixed,prepared,termId,threshold=120,prioritizeL
   const withinPreps = (fac, existing, incoming) => {
     if (fac.status !== 'Full-time') return true;
     const codes = new Set();
-    for (const c of existing) if (c.subjectCode) codes.add(c.subjectCode.trim().toUpperCase());
-    for (const c of incoming) if (c.subjectCode) codes.add(c.subjectCode.trim().toUpperCase());
+    for (const c of existing) if (c.subjectCode) codes.add(subjectPrepKey(c.subjectCode, c.subjectTitle));
+    for (const c of incoming) if (c.subjectCode) codes.add(subjectPrepKey(c.subjectCode, c.subjectTitle));
     return codes.size <= 4;
   };
   const gaps=list=>collectResourceGaps(list,'instructor');

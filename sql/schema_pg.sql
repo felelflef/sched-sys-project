@@ -196,6 +196,8 @@ CREATE TABLE IF NOT EXISTS fcc_certificates (
 ALTER TABLE fcc_certificates ADD COLUMN IF NOT EXISTS subjects_json TEXT NOT NULL DEFAULT '[]';
 -- An account given a temporary password (emailed or from a file) must choose its own at its next sign-in
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+-- Rooms unchecked for scheduling in a specific term (JSON array of classroom room_ids)
+ALTER TABLE school_terms ADD COLUMN IF NOT EXISTS excluded_rooms TEXT NOT NULL DEFAULT '[]';
 
 -- Each term's published timetable: what faculty see. Editors change the live timetable (schedules) and publish it
 -- here; published_version is the term's schedule_version when it was published.
