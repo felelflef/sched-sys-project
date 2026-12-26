@@ -344,7 +344,6 @@ window.submitAddUser = async function() {
     email,
     role,
     roleLabel: roleLabels[role] || role,
-    lastActive: 'Just now',
     status: 'Online',
     employmentType: status
   });

@@ -11,7 +11,7 @@ function moveTargetContext(item) {
   const termId = item.termId || getActiveAcademicContext().activeTerm.id;
   const sec = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code === item.section);
   const current = ROOMS.find(r => r.code === item.room);
-  const altRooms = ROOMS.filter(r => r.code !== item.room && (!current || r.type === current.type))
+  const altRooms = includedRoomsForTerm(termId).filter(r => r.code !== item.room && (!current || r.type === current.type))
     .sort((a, b) => a.cap - b.cap);
   return { duration, termId, sec, altRooms };
 }
@@ -25,7 +25,7 @@ function moveTarget(item, day, startMin, ctx = null) {
   if (shiftProblem) return { problem: shiftProblem };
   const availability = facultyAvailabilityProblem(item.instructor, day, moved.startTime, moved.endTime);
   if (availability) return { problem: availability };
-  const restProblem = sectionBreakProblem(moved, item.id);
+  const restProblem = sectionBreakProblem(moved, item.id) || teacherBreakProblem(moved, item.id);
   if (restProblem) return { problem: restProblem };
   const conflict = checkGlobalClassConflict(moved);
   if (!conflict) return { day, start: moved.startTime, end: moved.endTime, room: item.room };

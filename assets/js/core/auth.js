@@ -375,7 +375,6 @@ function applyServerUsers(rows, render = false) {
         email: email,
         role: u.role,
         roleLabel: roleLabels[u.role] || u.role,
-        lastActive: 'Active',
         status: 'Online'
       });
     } else {

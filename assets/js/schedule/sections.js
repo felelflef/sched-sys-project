@@ -314,7 +314,7 @@ async function saveSectionChanges(term, changes, affected) {
 }
 
 async function submitAutoGenerateSections() {
-  const { activeSy, activeTerm } = getActiveAcademicContext();
+  const { activeTerm } = getActiveAcademicContext();
   const progVal = document.getElementById('autoGenProgram')?.value || 'all';
   const yrVal = document.getElementById('autoGenYear')?.value || 'all';
   const isProj = document.getElementById('autoGenModeProj')?.checked;
@@ -521,7 +521,7 @@ function openEditSectionModal(id) {
 function closeSectionModal() { closeModal('sectionModal'); }
 
 async function submitSectionModal() {
-  const { activeSy, activeTerm } = getActiveAcademicContext();
+  const { activeTerm } = getActiveAcademicContext();
   const idVal = document.getElementById('secEditId').value;
   const code = document.getElementById('secCodeInput').value.trim();
   const name = document.getElementById('secNameInput').value.trim();

@@ -46,7 +46,7 @@ function viewerOptions(activeTerm, termClasses, mode = viewerMode, { includeHist
   }).sort((a, b) => b.units - a.units || a.value.localeCompare(b.value));
 }
 
-function viewerSheetDetails(selected, classes, activeTerm, termLabel, mode = viewerMode) {
+function viewerSheetDetails(selected, classes, activeTerm, termLabel, mode = viewerMode, roomPeaks = null) {
   const totalUnits = totalSubjectUnits(classes);
   const weeklyHours = classes.reduce((sum, c) => sum + (timeToMinutes(c.endTime) - timeToMinutes(c.startTime)), 0) / 60;
 
@@ -59,9 +59,12 @@ function viewerSheetDetails(selected, classes, activeTerm, termLabel, mode = vie
   }
   if (mode === 'room') {
     const room = ROOMS.find(r => r.code === selected);
+    const peaks = roomPeaks || concurrentRoomMinutes(concurrentClasses(activeTerm.id));
+    const minutes = Math.round(weeklyHours * 60) + (peaks.get(selected) || 0);
     return {
-      subtitle: `Room Timetable • ${termLabel}`,
-      stats: [['Room Type', room ? room.type : '—'], ['Capacity', room ? `${room.cap} Seats` : '—'], ['Weekly Hours', `${weeklyHours.toFixed(1)} hrs`]]
+      subtitle: `Room timetable · selected term${termLabel ? ' • ' + termLabel : ''}`,
+      stats: [['Room Type', room ? room.type : '—'], ['Capacity', room ? `${room.cap} Seats` : '—'],
+        ['Peak incl. overlap', `${formatUnits(minutes / 60)} hrs${roomUsageSuffix(minutes, true)}`]]
     };
   }
   const fac = FACULTY.find(f => f.name === selected);

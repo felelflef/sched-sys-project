@@ -316,56 +316,95 @@ function crossBookingMessage(PDO $db, array $a, array $b, array $term): string {
     return "{$resource} is already booked on {$a[6]} from {$from} to {$to} for {$b[5]} {$b[3]} ({$level}, {$term['term_name']}). This overlaps {$a[5]} {$a[3]}.";
 }
 
-// Section codes are term-specific. Other terms still count for room and faculty clashes.
-function sectionDayStretches(array $rows, int $break): array {
+// Sections belong to one term. For instructors include bookings from simultaneous terms.
+function dayStretches(array $rows, int $break, bool $byInstructor = false, array $external = []): array {
     $groups = [];
-    foreach ($rows as $r) {
-        $groups[strtoupper($r[5])][$r[6]][] = [strtotime($r[7]), strtotime($r[8])];
+    foreach ([$rows, $external] as $source => $list) {
+        foreach ($list as $r) {
+            $key = $byInstructor ? (int)$r[2] : strtoupper($r[5]);
+            $groups[$key][$r[6]][] = [strtotime($r[7]), strtotime($r[8]), $source === 0];
+        }
     }
     $grouped = [];
-    foreach ($groups as $section => $days) {
+    foreach ($groups as $key => $days) {
         foreach ($days as $day => $blocks) {
             sort($blocks);
             $stretches = [];
             $i = -1;
-            foreach ($blocks as [$from, $to]) {
+            foreach ($blocks as [$from, $to, $own]) {
                 if ($i < 0 || $from - $stretches[$i]['end'] >= $break) {
                     $stretches[++$i] = ['start' => $from, 'end' => $to, 'firstTo' => $to, 'ownBlocks' => []];
                 }
                 $stretches[$i]['end'] = max($stretches[$i]['end'], $to);
-                $stretches[$i]['ownBlocks'][] = "{$from}-{$to}";
+                if ($own) $stretches[$i]['ownBlocks'][] = [$from, $to];
             }
-            $grouped[$section][$day] = $stretches;
+            $grouped[$key][$day] = $stretches;
         }
     }
     return $grouped;
 }
 
-// Collects current-term blocks that belong to a section stretch exceeding $limit without a full $break.
-function sectionStretchViolations(array $rows, int $limit, int $break): array {
-    $violations = [];
-    foreach (sectionDayStretches($rows, $break) as $section => $days) {
-        foreach ($days as $day => $stretches) {
-            foreach ($stretches as $s) {
-                if ($s['end'] - $s['start'] <= $limit) continue;
-                foreach ($s['ownBlocks'] as $sig) {
-                    $violations[$section][$day][$sig] = ($violations[$section][$day][$sig] ?? 0) + 1;
+// Manual edits can remove or shorten meetings in an existing violation. Never allow
+// a new block to join it, even if its start and end times would be unchanged.
+function existingStretch(array $stretch, array $previous, int $limit): bool {
+    foreach ($previous as $old) {
+        if ($old['end'] - $old['start'] <= $limit || $old['start'] > $stretch['start'] || $old['end'] < $stretch['end']) continue;
+        $remaining = $old['ownBlocks'];
+        foreach ($stretch['ownBlocks'] as [$from, $to]) {
+            foreach ($remaining as $i => [$a, $b]) {
+                if ($from >= $a && $to <= $b) {
+                    unset($remaining[$i]);
+                    continue 2;
+                }
+            }
+            continue 2;
+        }
+        return true;
+    }
+    return false;
+}
+
+function instructorTimingIssue(PDO $db, array $rows, array $otherRows, array $concurrent, ?array $previous): ?string {
+    if (!$rows) return null;
+    $limit = 360 * 60;
+    $break = 60 * 60;
+    // Every external term intersects the selected term. Test the sets active
+    // at each start date, including both terms on a shared boundary date.
+    $byTerm = [];
+    foreach ($otherRows as $r) $byTerm[$r[0]][] = $r;
+    $dates = [];
+    foreach ($byTerm as $id => $_) $dates[$concurrent[$id]['start_date']] = true;
+    foreach (array_keys($dates) ?: [null] as $date) {
+        $external = [];
+        foreach ($byTerm as $id => $meetings) {
+            $term = $concurrent[$id];
+            if ($term['start_date'] <= $date && $term['end_date'] >= $date) array_push($external, ...$meetings);
+        }
+        $old = $previous === null ? [] : dayStretches($previous, $break, true, $external);
+        foreach (dayStretches($rows, $break, true, $external) as $id => $days) {
+            foreach ($days as $day => $stretches) {
+                foreach ($stretches as $s) {
+                    if (!$s['ownBlocks'] || $s['end'] - $s['start'] <= $limit) continue;
+                    if (existingStretch($s, $old[$id][$day] ?? [], $limit)) continue;
+                    $teacher = bookingResource($db, true, $id);
+                    $range = date('g:i A', $s['start']) . ' to ' . date('g:i A', $s['end']);
+                    return "{$teacher} on {$day} ({$range}) would exceed 6 hours without a 1-hour break. Move a class or assign another teacher.";
                 }
             }
         }
     }
-    return $violations;
+    return null;
 }
 
 // A required section break may separate classes with different instructors.
 // When $oldRows is provided (manual edits), unchanged or shrinking pre-existing stretches are allowed
 // so users can unlock, remove, or edit unrelated classes without being deadlocked.
-function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionGaps, ?array $oldRows = null, ?PDO $db = null): ?string {
+function timetableTimingIssue(array $rows, bool $checkSectionGaps, ?array $oldRows = null): ?string {
     $limit = 360 * 60;
     $break = 60 * 60;
-    $oldViolations = $oldRows !== null ? sectionStretchViolations($oldRows, $limit, $break) : null;
+    $old = $oldRows === null ? [] : dayStretches($oldRows, $break);
     $required = [];
-    foreach (sectionDayStretches($rows, $break) as $section => $days) {
+    foreach (dayStretches($rows, $break) as $section => $days) {
         foreach ($days as $day => $stretches) {
             $prev = null;
             foreach ($stretches as $s) {
@@ -373,23 +412,9 @@ function timetableTimingIssue(array $rows, array $otherRows, bool $checkSectionG
                     && $prev['end'] - $prev['start'] + $s['firstTo'] - $s['start'] > $limit) {
                     $required[$section][$day][$s['start']] = true;
                 }
-                if ($s['end'] - $s['start'] > $limit) {
-                    $preExisting = $oldViolations !== null;
-                    if ($preExisting) {
-                        $remaining = $oldViolations[$section][$day] ?? [];
-                        foreach ($s['ownBlocks'] as $sig) {
-                            if (($remaining[$sig] ?? 0) <= 0) {
-                                $preExisting = false;
-                                break;
-                            }
-                            $remaining[$sig]--;
-                        }
-                    }
-                    if (!$preExisting) {
-                        $who = "Section {$section}";
-                        $range = date('g:i A', $s['start']) . ' to ' . date('g:i A', $s['end']);
-                        return "{$who} on {$day} ({$range}) would exceed 6 hours without a 1-hour break.";
-                    }
+                if ($s['end'] - $s['start'] > $limit && !existingStretch($s, $old[$section][$day] ?? [], $limit)) {
+                    $range = date('g:i A', $s['start']) . ' to ' . date('g:i A', $s['end']);
+                    return "Section {$section} on {$day} ({$range}) would exceed 6 hours without a 1-hour break.";
                 }
                 $prev = $s;
             }
@@ -483,7 +508,7 @@ function subjectPrepKey(string $code, array $prepMap): string {
     return $prepMap[$norm] ?? $norm;
 }
 
-function collegeFacultyIssue(array $rows, array $otherRows, array $units, array $teachers, array $prepMap = []): ?string {
+function collegeFacultyIssue(array $rows, array $otherRows, array $units, array $teachers, array $prepMap = [], array $otherLoad = []): ?string {
     $codes = $added = [];
     foreach ($otherRows as $r) $codes[$r[2]][subjectPrepKey((string)$r[3], $prepMap)] = true;
     foreach ($rows as $r) {
@@ -493,30 +518,51 @@ function collegeFacultyIssue(array $rows, array $otherRows, array $units, array 
     foreach ($teachers as $t) {
         $id = $t['user_id'];
         if (!isset($added[$id]) || ($t['employment_status'] ?? '') !== 'Full-time') continue;
-        if (($units[$id] ?? 0) > 39.001 || count($codes[$id]) > 4) {
+        if ((($units[$id] ?? 0) + ($otherLoad[$id] ?? 0)) > 39.001 || count($codes[$id]) > 4) {
             return "{$t['name']} exceeds the PTFL limit of 39 units or four different courses across overlapping terms.";
         }
     }
     return null;
 }
 
-function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool $allowOverload = false, bool $generated = false): array {
+function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool $allowOverload = false, bool $generated = false, ?array &$additions = null): array {
     $old = $db->prepare("SELECT term_id, room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, is_locked FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $old->execute([$termId]);
     $existing = $old->fetchAll();
     $oldRows = array_map('timetableCheckRow', $existing);
     $sig = fn($r) => json_encode([$r[2], $r[1], strtoupper($r[5]), $r[6], $r[7], $r[8], strtoupper($r[3])], JSON_THROW_ON_ERROR);
     if ($generated) {
-        if ($oldRows && termSchoolLevel($db, $termId) === 'shs') {
-            $available = array_count_values(array_map($sig, $rows));
-            foreach ($oldRows as $row) {
-                $key = $sig($row);
-                if (empty($available[$key])) {
-                    $db->rollBack();
-                    jsonResponse(['success' => false, 'error' => "Generation must retain existing SHS meetings. Review {$row[5]} {$row[3]} on {$row[6]}."], 409);
-                }
-                $available[$key]--;
+        $preserveAll = $additions !== null || ($oldRows && termSchoolLevel($db, $termId) === 'shs');
+        $fixed = [];
+        foreach ($oldRows as $i => $row) {
+            if (!$preserveAll && empty($existing[$i]['is_locked'])) continue;
+            $key = $sig($row);
+            $fixed[$key] = ($fixed[$key] ?? 0) + 1;
+        }
+        $selection = $db->prepare("SELECT excluded_rooms, excluded_faculty FROM school_terms WHERE term_id = ?");
+        $selection->execute([$termId]);
+        $term = $selection->fetch();
+        $rooms = array_flip(json_decode($term['excluded_rooms'] ?? '[]', true) ?: []);
+        $faculty = array_flip(json_decode($term['excluded_faculty'] ?? '[]', true) ?: []);
+        $sections = $db->prepare("SELECT UPPER(section_code) FROM academic_sections WHERE term_id = ? AND is_included = 1 FOR SHARE");
+        $sections->execute([$termId]);
+        $included = array_flip($sections->fetchAll(PDO::FETCH_COLUMN));
+        foreach ($rows as $row) {
+            $key = $sig($row);
+            if (!empty($fixed[$key])) {
+                $fixed[$key]--;
+                continue;
             }
+            if ($additions !== null) $additions[] = $row;
+            if (isset($rooms[$row[1]]) || isset($faculty[$row[2]]) || !isset($included[strtoupper($row[5])])) {
+                $db->rollBack();
+                jsonResponse(['success' => false, 'error' => "{$row[5]} {$row[3]} uses an excluded section, room or teacher. Review Steps 4 and 6 and generate again."], 409);
+            }
+        }
+        if ($preserveAll && array_sum($fixed)) {
+            $db->rollBack();
+            $message = $additions !== null ? 'Completing missing classes must keep every existing meeting.' : 'Generation must retain existing SHS meetings.';
+            jsonResponse(['success' => false, 'error' => $message . ' No changes were made.'], 409);
         }
         $retained = [];
         $locked = [];
@@ -579,7 +625,9 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
     }
 
     // Allow intermediate manual edits while a section is still being assembled.
-    $problem = timetableTimingIssue($rows, $otherRows, $generated && termSchoolLevel($db, $termId) === 'shs', $generated ? null : $oldRows, $db);
+    $previous = $generated ? null : $oldRows;
+    $problem = timetableTimingIssue($rows, $generated && termSchoolLevel($db, $termId) === 'shs', $previous)
+        ?? instructorTimingIssue($db, $rows, $otherRows, $concurrent, $previous);
     if ($problem) {
         $db->rollBack();
         jsonResponse(['success' => false, 'error' => $problem], 409);
@@ -692,7 +740,7 @@ function requireNoNewClashesOrOverloads(PDO $db, array $rows, int $termId, bool 
             }
         }
         $issue = ($collegeGeneration ? collegePairIssue($rows, $collegeSubjects, $roomMap, $tourism) : null)
-            ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers, $prepMap);
+            ?? collegeFacultyIssue($rows, $otherRows, $newLoad, $teachers, $prepMap, $otherLoad);
         if ($issue) {
             $db->rollBack();
             jsonResponse(['success' => false, 'error' => $issue], 409);
@@ -887,10 +935,8 @@ function saveScheduleSnapshot(PDO $db, int $termId): void {
     $find = $db->prepare("SELECT room_id, faculty_id, subject_code, subject_category, section_name, day_of_week, start_time, end_time, ai_generated, is_locked FROM schedules WHERE term_id = ? OR term_id IS NULL");
     $find->execute([$termId]);
     $rows = $find->fetchAll();
-    if ($rows) {
-        $db->prepare("INSERT INTO schedule_snapshots (term_id, saved_at, schedule_json) VALUES (?, NOW(), ?)
-            ON CONFLICT (term_id) DO UPDATE SET saved_at = EXCLUDED.saved_at, schedule_json = EXCLUDED.schedule_json")->execute([$termId, json_encode($rows)]);
-    }
+    $db->prepare("INSERT INTO schedule_snapshots (term_id, saved_at, schedule_json) VALUES (?, NOW(), ?)
+        ON CONFLICT (term_id) DO UPDATE SET saved_at = EXCLUDED.saved_at, schedule_json = EXCLUDED.schedule_json")->execute([$termId, json_encode($rows, JSON_THROW_ON_ERROR)]);
 }
 
 // optimistic lock: a save based on an older schedule_version is refused (409)
@@ -905,7 +951,7 @@ function lockScheduleVersion(PDO $db, int $termId, $expected): int {
     $current = (int)$version;
     if ($expected !== null && (int)$expected !== $current) {
         $db->rollBack();
-        jsonResponse(['success' => false, 'message' => 'The saved timetable changed since you opened it. Review the latest saved timetable before trying again.'], 409);
+        jsonResponse(['success' => false, 'code' => 'SCHEDULE_VERSION_CONFLICT', 'message' => 'The saved timetable changed since you opened it. Review the latest saved timetable before trying again.'], 409);
     }
     return $current + 1;
 }
@@ -1003,7 +1049,7 @@ function timetablePublicationIssues(PDO $db, int $termId, array $rows): array {
             break;
         }
     }
-    $timing = timetableTimingIssue($timingRows, $otherRows, termSchoolLevel($db, $termId) === 'shs', db: $db);
+    $timing = timetableTimingIssue($timingRows, termSchoolLevel($db, $termId) === 'shs');
     if ($timing) $issues[] = $timing;
     foreach ($rows as $row) {
         $section = strtoupper($row['section_name']);

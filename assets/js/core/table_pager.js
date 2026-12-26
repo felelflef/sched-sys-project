@@ -1,6 +1,6 @@
 const PAGER_AREAS = ['#page-users', '#page-faculty', '#page-subjects', '#page-rooms', '#page-reports',
   '#stepPanel-3', '#stepPanel-4', '#stepPanel-5', '#stepPanel-6'];
-const PAGER_LISTS = 'table.data-table > tbody, table.lifecycle-table > tbody, .util-rows';
+const PAGER_LISTS = 'table.data-table > tbody, table.lifecycle-table > tbody';
 const PAGER_SIZES = [10, 25, 50, 0];
 let pagerSize = PAGER_SIZES[0];
 try {

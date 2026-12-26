@@ -110,12 +110,11 @@ function getSchoolCurrentContext() {
   return { activeSy, activeTerm, currentTerms };
 }
 
-function firstIncompleteStep() {
+function firstIncompleteStep(readiness = evaluateResourceReadiness()) {
   if (!SCHOOL_YEARS.length) return { step: 1, reason: 'Add a school year.' };
-  const { activeSy } = getActiveAcademicContext();
+  const { activeSy, activeTerm } = getActiveAcademicContext();
   if (!SCHOOL_TERMS.some(t => t.yearId === activeSy.id)) return { step: 2, reason: `Add a semester for ${activeSy.yearCode}.` };
 
-  const { activeTerm } = getActiveAcademicContext();
   if (!CURRICULUM_SUBJECTS.some(s => s.termId === activeTerm.id && s.isIncluded)) {
     return { step: 3, reason: `Load and include subjects for ${activeTerm.termName} (${activeSy.yearCode}).` };
   }
@@ -124,25 +123,23 @@ function firstIncompleteStep() {
     return { step: 4, reason: `Create the sections for ${activeTerm.termName} (${activeSy.yearCode}).` };
   }
 
-  const readiness = evaluateResourceReadiness();
-  if (readiness.hasCritical) return { step: 6, reason: readiness.criticalReasons.join('\n• ') };
+  if (readiness?.hasCritical) return { step: 6, reason: readiness.criticalReasons.join('\n• ') };
   return null;
 }
 
-function stepLockReason(step) {
+function stepLockReason(step, readiness, incomplete) {
   if (step === 4 || step === 5) {
-    const incomplete = firstIncompleteStep();
     return incomplete && incomplete.step < step ? `Locked: finish Step ${incomplete.step} first` : '';
   }
-  if (step === 7) return evaluateResourceReadiness().hasCritical ? 'Locked: resolve the critical teacher and room shortages in Step 6 first' : '';
+  if (step === 7) return readiness.hasCritical ? 'Locked: resolve the critical teacher and room shortages in Step 6 first' : '';
   return '';
 }
 
-function updateStepLocks() {
+function updateStepLocks(readiness = evaluateResourceReadiness(), incomplete = firstIncompleteStep(readiness)) {
   [4, 5, 7].forEach(step => {
     const btn = document.getElementById(`stepBtn-${step}`);
     if (!btn) return;
-    const reason = stepLockReason(step);
+    const reason = stepLockReason(step, readiness, incomplete);
     btn.classList.toggle('locked', !!reason);
     btn.setAttribute('aria-disabled', String(!!reason));
     if (reason) {
@@ -154,9 +151,11 @@ function updateStepLocks() {
 }
 
 window.clickScheduleStep = function(stepNumber) {
-  const reason = canEditSchedule() ? stepLockReason(stepNumber) : '';
+  // Only the timetable step depends on room and faculty readiness.
+  const readiness = stepNumber === 7 && canEditSchedule() ? evaluateResourceReadiness() : null;
+  const incomplete = firstIncompleteStep(readiness);
+  const reason = canEditSchedule() ? stepLockReason(stepNumber, readiness, incomplete) : '';
   if (reason) {
-    const incomplete = firstIncompleteStep();
     const detail = incomplete && (stepNumber !== 7 || incomplete.step === 6) ? incomplete.reason : '';
     alert([reason.replace(/^Locked: (.)/, (_, c) => c.toUpperCase()) + '.', detail].filter(Boolean).join('\n\n'));
     return;
@@ -170,8 +169,10 @@ function goToScheduleStep(stepNumber) {
   applyScheduleRole();
   if (!canEditSchedule()) stepNumber = 7;
 
+  const readiness = evaluateResourceReadiness();
+  const incompleteStep = firstIncompleteStep(readiness);
   if (isScheduleInitialized && (stepNumber === 4 || stepNumber === 5)) {
-    const incomplete = firstIncompleteStep();
+    const incomplete = incompleteStep;
     if (incomplete && incomplete.step < stepNumber) {
       const names = { 4: 'Sections', 5: 'Assignments (Optional)' };
       alert(`Step ${stepNumber} (${names[stepNumber]}) isn't ready yet.\n\nFinish Step ${incomplete.step} first:\n\u2022 ${incomplete.reason}`);
@@ -190,7 +191,6 @@ function goToScheduleStep(stepNumber) {
     try { localStorage.setItem(schedulePreference('step'),String(stepNumber)); } catch {}
   }
 
-  const incompleteStep = firstIncompleteStep();
   const isStepDone = i => i < stepNumber && !(incompleteStep && incompleteStep.step <= i);
 
   for (let i = 1; i <= 7; i++) {
@@ -211,7 +211,7 @@ function goToScheduleStep(stepNumber) {
     }
   }
 
-  updateStepLocks();
+  if (stepNumber !== 6) updateStepLocks(readiness, incompleteStep);
 
   const activeBtn = document.getElementById(`stepBtn-${stepNumber}`);
   const bar = activeBtn && activeBtn.parentElement;
@@ -238,7 +238,7 @@ function goToScheduleStep(stepNumber) {
   renderStepHelp(stepNumber);
   if (stepNumber === 4) renderSectionsTable();
   if (stepNumber === 5) renderRoomPlan();
-  if (stepNumber === 6) renderResourceValidation();
+  if (stepNumber === 6) renderResourceValidation(readiness);
   if (stepNumber === 7) {
     updateSectionDropdown();
     renderGrid();

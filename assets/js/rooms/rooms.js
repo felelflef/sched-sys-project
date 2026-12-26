@@ -186,7 +186,7 @@ window.submitRoomForm = async function() {
     renderRoomTable();
     renderScheduleViewer();
     renderGrid();
-    if (typeof renderSectionTable === 'function') renderSectionTable();
+    if (typeof renderSectionsTable === 'function') renderSectionsTable();
     if (typeof renderScheduleReports === 'function') renderScheduleReports();
   } finally {
     roomSubmitBusy = false;

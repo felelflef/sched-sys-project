@@ -108,7 +108,7 @@ function drawSideSubjectList(pdf, head, classes, mode, x, y, width, weekMinutes)
   const totals = [0, 0, 0, 0];
   for (const row of rows) values(row).forEach((n, i) => totals[i] += n);
   const right = x + width;
-  const heading = mode === 'room' ? 'Room utilization'
+  const heading = mode === 'room' ? 'Selected term usage'
     : mode === 'teacher' ? 'Teaching load' : 'Section summary';
   const summary = mode === 'room'
     ? `${number(weekMinutes / 60)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weekMinutes, true)}`
@@ -466,7 +466,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     const roomKind = roomKindOf(c.room);
     const yearIdx = yearColors ? timetableYear(c) : 0;
     const yearPalette = yearIdx ? (roomKind !== 'lecture' ? PDF_YEAR_LAB_COLORS[yearIdx] : PDF_YEAR_COLORS[yearIdx]) : null;
-    const [fill, edge] = yearPalette || PDF_ROOM_COLORS[roomKind] || PDF_ROOM_COLORS.lecture;
+    const [fill] = yearPalette || PDF_ROOM_COLORS[roomKind] || PDF_ROOM_COLORS.lecture;
     const boxX = x1 + 0.6;
     const boxY = y1 + 0.5;
     const boxW = colW - 1.2;
@@ -556,7 +556,7 @@ function drawTimetablePage(pdf, card, classes, mode, isFirstPage, details = null
     pdf.line(margin, weekY, margin + gridW, weekY);
     pdf.setFont('helvetica', 'bold');
     pdf.setTextColor(...PDF_NAVY);
-    const weekText = `Weekly Room Utilization: ${(weekMinutes / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weekMinutes, true)}`;
+    const weekText = `Selected term • weekly room utilization ${(weekMinutes / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weekMinutes, true)}`;
     pdf.text(fitText(weekText, gridW - 6, 8, 6.5), margin + gridW / 2, weekY + 4.4, { align: 'center' });
   }
   pdf.setDrawColor(0, 0, 0);
@@ -638,22 +638,45 @@ function exportAllSectionsBatchPDF(mode = 'section') {
   chooseTimetableBatch(mode, getActiveAcademicContext());
 }
 
+function chooseAllTimetables() {
+  closeExportMenu();
+  chooseTimetableBatch('all', getActiveAcademicContext());
+}
+
 function chooseTimetableBatch(mode, context) {
   if (pdfExportBusy) return;
   ensurePdfTools();
   const {activeSy,activeTerm} = context;
   const sections = includedSectionsForTerm(activeTerm.id);
   const rows = viewerRows(activeTerm);
-  const options = viewerOptions(activeTerm,rows,mode);
+  const combined = mode === 'all';
+  const modes = combined ? ['section','teacher','room'] : [mode];
+  const names = {section: 'Section schedules', teacher: 'Instructor schedules', room: 'Room utilization'};
+  const title = combined ? 'Download All' : VIEWER_LABELS[mode] + ' timetables';
+  const pages = modes.flatMap(kind => {
+    const groups = new Map();
+    for (const row of rows) {
+      const value = row[kind === 'teacher' ? 'instructor' : kind];
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value).push(row);
+    }
+    return viewerOptions(activeTerm, rows, kind).map(({value}) =>
+      ({kind, value, classes: groups.get(value) || []}));
+  });
   const publication = !canEditSchedule() ? termPublication(activeTerm.id) : null;
   const label = activeTerm.termName + ' ' + activeSy.yearCode + (publication ? ' · Published ' + publishedAtLabel(publication) : '');
   const dialog = document.createElement('dialog');
   dialog.className = 'batch-choice';
   dialog.setAttribute('aria-labelledby','batchTitle');
-  dialog.innerHTML = '<h3 id="batchTitle">' + VIEWER_LABELS[mode] + ' timetables</h3><p>' + escapeHtml(label) +
+  dialog.innerHTML = '<h3 id="batchTitle">' + title + '</h3><p>' + escapeHtml(label) +
     '</p><div class="batch-fields"></div>' +
     '<p role="status"></p><button class="btn btn-outline">Cancel</button> <button class="btn btn-primary">Download PDF</button>';
   const fields = dialog.querySelector('.batch-fields');
+  if (combined) {
+    fields.innerHTML = '<div>Choose what to include in one printable PDF.</div>' +
+      modes.map(kind => `<label><input type="checkbox" name="${kind}" checked> ${names[kind]}</label>`).join('') +
+      '<label><input type="checkbox" name="booked" checked> Skip empty timetables</label>';
+  }
   function field(key, name) {
     const select = document.createElement('select');
     select.className = 'form-input';
@@ -668,18 +691,16 @@ function chooseTimetableBatch(mode, context) {
   const program = field('program','programs'), year = field('year','year levels');
   const [cancel,download] = dialog.querySelectorAll('button');
   const info = dialog.querySelector('[role=status]');
-  const groups = new Map();
-  for (const row of rows) {
-    const value = row[mode==='teacher'?'instructor':mode];
-    if (!groups.has(value)) groups.set(value,[]);
-    groups.get(value).push(row);
-  }
+  const checked = name => fields.querySelector('input[name="' + name + '"]')?.checked;
   let selected;
   function refresh() {
     const allowed = new Set(sections.filter(s=>(!program.value || program.value===s.program) &&
       (!year.value || year.value===String(s.year))).map(s=>s.code));
-    selected = options.filter(o => mode !== 'section' || allowed.has(o.value));
-    info.textContent = selected.length + ' selected';
+    selected = pages.filter(page => combined
+      ? checked(page.kind) && (!checked('booked') || page.classes.length)
+      : mode !== 'section' || allowed.has(page.value));
+    info.textContent = selected.length ? selected.length + (selected.length === 1 ? ' timetable' : ' timetables') + ' selected'
+      : 'No timetables match your selection.';
     download.disabled = !selected.length;
   }
   dialog.addEventListener('change',refresh);
@@ -688,22 +709,22 @@ function chooseTimetableBatch(mode, context) {
   download.onclick = async () => {
     if (pdfExportBusy) return;
     pdfExportBusy = true;
-    dialog.querySelectorAll('select,button:last-child').forEach(el=>el.disabled=true);
+    dialog.querySelectorAll('select,input,button:last-child').forEach(el=>el.disabled=true);
     try {
       if (!await ensurePdfTools()) {
         alert(PDF_TOOLS_MISSING);
         return;
       }
       const pdf = newTimetablePdf();
-      for (const [index,{value}] of selected.entries()) {
+      const peaks = concurrentRoomMinutes(concurrentClasses(activeTerm.id));
+      for (const [index,{kind,value,classes}] of selected.entries()) {
         if (!dialog.open) return;
-        const classes = groups.get(value)||[];
-        const head = viewerSheetDetails(value,classes,activeTerm,label,mode);
-        drawTimetablePage(pdf,null,classes,mode,index===0,{...head,title:value});
+        const head = viewerSheetDetails(value,classes,activeTerm,label,kind,peaks);
+        drawTimetablePage(pdf,null,classes,kind,index===0,{...head,title:value});
         info.textContent = (index+1) + ' of ' + selected.length + ' prepared';
         if (index%3===0) await new Promise(resolve=>setTimeout(resolve,0));
       }
-      if (dialog.open) pdf.save(exportFileName(VIEWER_LABELS[mode]+' Timetables','pdf',context));
+      if (dialog.open) pdf.save(exportFileName(combined ? 'All Schedules' : VIEWER_LABELS[mode]+' Timetables','pdf',context));
     } catch (error) {
       alert('Could not create the PDF. Please try again.');
     } finally {

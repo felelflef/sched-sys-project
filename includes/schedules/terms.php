@@ -474,36 +474,49 @@ if ($action === 'delete_term_subject') {
     jsonResponse(['success' => true, 'message' => 'Subject removed']);
 }
 
-if ($action === 'save_term_excluded_rooms') {
+if ($action === 'save_term_excluded_rooms' || $action === 'save_term_excluded_faculty') {
     $termId = (int)($input['term_id'] ?? 0);
-    requireTermExists($db, $termId);
-    $rawIds = is_array($input['excluded_room_ids'] ?? null) ? $input['excluded_room_ids'] : [];
-    $requested = array_values(array_unique(array_filter(array_map('intval', $rawIds), fn($id) => $id > 0)));
-    $validRoomIds = array_map('intval', $db->query("SELECT room_id FROM classrooms")->fetchAll(PDO::FETCH_COLUMN));
-    $clean = array_values(array_intersect($requested, $validRoomIds));
+    $room = $action === 'save_term_excluded_rooms';
+    $column = $room ? 'excluded_rooms' : 'excluded_faculty';
+    $rawIds = $input[$room ? 'excluded_room_ids' : 'excluded_faculty_ids'] ?? null;
+    if (!is_array($rawIds) || !array_is_list($rawIds)) {
+        jsonResponse(['success' => false, 'error' => 'Select a valid list of rooms or teachers.'], 400);
+    }
+    foreach ($rawIds as $id) {
+        if ((!is_int($id) && !(is_string($id) && ctype_digit($id))) || (int)$id < 1) {
+            jsonResponse(['success' => false, 'error' => 'Invalid resource selection.'], 400);
+        }
+    }
+    $clean = array_values(array_unique(array_map('intval', $rawIds)));
     sort($clean);
-    $encoded = json_encode($clean, JSON_THROW_ON_ERROR);
-    $db->prepare("UPDATE school_terms SET excluded_rooms = ? WHERE term_id = ?")->execute([$encoded, $termId]);
+    try {
+        $db->beginTransaction();
+        $lock = $db->prepare("SELECT $column FROM school_terms WHERE term_id = ? FOR UPDATE");
+        $lock->execute([$termId]);
+        $value = $lock->fetchColumn();
+        if ($value === false) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'The selected term no longer exists.'], 404);
+        }
+        $valid = $db->prepare($room ? "SELECT room_id FROM classrooms" : "SELECT user_id FROM users WHERE role IN ('faculty', 'program-head')");
+        $valid->execute();
+        $available = array_map('intval', $valid->fetchAll(PDO::FETCH_COLUMN));
+        $current = array_map('intval', json_decode($value, true, 512, JSON_THROW_ON_ERROR));
+        sort($current);
+        if (array_diff($clean, $available, $current) || (isset($input['expected_ids']) && $current !== $input['expected_ids'] && $current !== $clean)) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'Room or teacher selections changed. Reload Step 6 and review them before generating.'], 409);
+        }
+        $db->prepare("UPDATE school_terms SET $column = ? WHERE term_id = ?")->execute([json_encode($clean, JSON_THROW_ON_ERROR), $termId]);
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Term selection save failed: ' . $error->getMessage());
+        jsonResponse(['success' => false, 'error' => 'Could not save the room or teacher selection. Please try again.'], 500);
+    }
     $count = count($clean);
     setActivitySummary($count > 0
-        ? 'Excluded ' . activityCount($count, 'room') . ' from scheduling in ' . activityTerm($db, $termId)
-        : 'Included all campus rooms for scheduling in ' . activityTerm($db, $termId));
-    jsonResponse(['success' => true, 'data' => ['term_id' => $termId, 'excluded_rooms' => $clean]]);
-}
-
-if ($action === 'save_term_excluded_faculty') {
-    $termId = (int)($input['term_id'] ?? 0);
-    requireTermExists($db, $termId);
-    $rawIds = is_array($input['excluded_faculty_ids'] ?? null) ? $input['excluded_faculty_ids'] : [];
-    $requested = array_values(array_unique(array_filter(array_map('intval', $rawIds), fn($id) => $id > 0)));
-    $validFacultyIds = array_map('intval', $db->query("SELECT user_id FROM users WHERE role IN ('faculty', 'program-head')")->fetchAll(PDO::FETCH_COLUMN));
-    $clean = array_values(array_intersect($requested, $validFacultyIds));
-    sort($clean);
-    $encoded = json_encode($clean, JSON_THROW_ON_ERROR);
-    $db->prepare("UPDATE school_terms SET excluded_faculty = ? WHERE term_id = ?")->execute([$encoded, $termId]);
-    $count = count($clean);
-    setActivitySummary($count > 0
-        ? 'Excluded ' . activityCount($count, 'teacher') . ' from scheduling in ' . activityTerm($db, $termId)
-        : 'Included all teachers for scheduling in ' . activityTerm($db, $termId));
-    jsonResponse(['success' => true, 'data' => ['term_id' => $termId, 'excluded_faculty' => $clean]]);
+        ? 'Excluded ' . activityCount($count, $room ? 'room' : 'teacher') . ' from scheduling in ' . activityTerm($db, $termId)
+        : 'Included all ' . ($room ? 'campus rooms' : 'teachers') . ' for scheduling in ' . activityTerm($db, $termId));
+    jsonResponse(['success' => true, 'data' => ['term_id' => $termId, $column => $clean]]);
 }
