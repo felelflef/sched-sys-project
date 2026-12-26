@@ -112,10 +112,11 @@ window.openUnscheduledSubjectSlot = function(code, part) {
 
   const remaining = prog.requiredMinutes - prog.scheduledMinutes;
   const isCollege = termSchoolLevel(activeTerm.id) !== 'shs';
-  const meetings = isCollege ? splitIntoPairMeetings(remaining) : splitIntoMeetings(remaining);
-  const preferTeacher = sectionChosenTeacher(sec, prog.subject.code)?.name || '';
+  const plan = missingMeetingPlan(sec, prog);
+  if (plan.problem) return alert(plan.problem, 'warning');
+  const { meetings } = plan;
   const best = typeof recommendPlacements === 'function'
-    ? recommendPlacements({ sec, subj: prog.subject, part: prog.part, meetings, preferTeacher, limit: 1 })[0]
+    ? recommendPlacements({ sec, subj: prog.subject, part: prog.part, ...plan, limit: 1 })[0]
     : null;
 
   if (best) {
@@ -126,7 +127,7 @@ window.openUnscheduledSubjectSlot = function(code, part) {
       durationMin: best.meetings[0],
       room: best.room,
       instructor: best.teacher,
-      paired: isCollege && best.days.length === 2
+      paired: isCollege && best.days.length === 2 && !best.split
     });
     return;
   }
@@ -134,9 +135,9 @@ window.openUnscheduledSubjectSlot = function(code, part) {
   const duration = Math.max(30, meetings[0] || remaining);
   const [shiftFrom, shiftTo] = SHIFT_WINDOWS[sec.shift || 'AM'] || SHIFT_WINDOWS.AM;
   const secClasses = activeTermClasses().filter(c => c.section === sec.code);
-  let fallbackDay = 'Mon';
+  let fallbackDay = plan.onlyDays?.[0] || 'Mon';
   let fallbackStart = shiftFrom;
-  outer: for (const d of DAYS) {
+  outer: for (const d of plan.onlyDays || DAYS) {
     for (let s = shiftFrom; s + duration <= shiftTo; s += 30) {
       const clash = secClasses.some(c => c.day === d && s < timeToMinutes(c.endTime) && (s + duration) > timeToMinutes(c.startTime));
       if (!clash) {
@@ -150,7 +151,7 @@ window.openUnscheduledSubjectSlot = function(code, part) {
     section: sec.code,
     subjectCode: prog.subject.code,
     part: prog.part,
-    durationMin: duration
+    durationMin: duration, instructor: plan.onlyTeacher, room: plan.onlyRoom
   });
 };
 
@@ -170,9 +171,9 @@ function renderRoomOrTeacherGrid(tbody) {
   const weeklyHours = classes.reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0) / 60;
   document.getElementById('sheetSectionTitle').textContent = selected || `No ${GRID_MODE_LABELS[gridMode]}`;
   if (gridMode === 'room') {
-    const room = ROOMS.find(r => r.code === selected);
-    setSheetSubtitle('Room timetable', activeTerm, activeSy);
-    [['Room Type', room ? room.type : '—'], ['Capacity', room ? `${room.cap} seats` : '—'], ['Weekly Hours', `${weeklyHours.toFixed(1)} hrs`]]
+    const details = viewerSheetDetails(selected, classes, activeTerm, '', 'room');
+    setSheetSubtitle('Room timetable · selected term', activeTerm, activeSy);
+    details.stats
       .forEach(([label, value], i) => setSheetStat(i, label, value));
   } else {
     const fac = FACULTY.find(f => f.name === selected);
@@ -414,7 +415,7 @@ function timetableRowsHtml(filteredClasses, readOnly = false, mode = gridMode) {
 }
 
 function roomUsageSuffix(minutes, weekly = false) {
-  // Daily rates use the entire booking window. Weekly rates use the policy cap.
+  // The operating window defines utilization. The weekly load cap is a separate constraint.
   const hours = weekly ? ROOM_WEEKLY_HOURS : ROOM_WINDOW_HOURS;
   return ' (' + Math.round(minutes / (60 * hours) * 100) + '%)';
 }
@@ -434,7 +435,7 @@ function renderTimetableHours(filteredClasses, dayIdPrefix, totalId, room = fals
   const totalEl = document.getElementById(totalId);
   if (totalEl) {
     totalEl.textContent = room
-      ? `${(weeklyTotalMins / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weeklyTotalMins, true)}`
+      ? `This term · ${(weeklyTotalMins / 60).toFixed(1)} / ${ROOM_WEEKLY_HOURS} hrs${roomUsageSuffix(weeklyTotalMins, true)}`
       : `${(weeklyTotalMins / 60).toFixed(1)} hrs / week`;
   }
 }
@@ -444,16 +445,21 @@ function handleSectionSearch() {
   renderGrid();
 }
 
-function updateScheduleStats() {
+function updateScheduleStats(fullyScheduledSections = null) {
   const summary = document.getElementById('generateSummary');
-  if (summary && !summary.hidden && summary.dataset.termId !== String(getActiveAcademicContext().activeTerm.id)) summary.hidden = true;
   const { activeSy, activeTerm } = getActiveAcademicContext();
+  if (summary && !summary.hidden) {
+    if (summary.dataset.termId !== String(activeTerm.id)) summary.hidden = true;
+    else if (fullyScheduledSections === null && !LAST_GENERATE_REPORT) fullyScheduledSections = renderGenerateSummary();
+  }
   const schoolTerm = getSchoolCurrentContext().currentTerms.find(t => schoolLevelOfTerm(t) === schoolLevelOfTerm(activeTerm));
   const allTermSections = ACADEMIC_SECTIONS.filter(s => s.termId === activeTerm.id);
   const termSections = allTermSections.filter(isSectionIncluded);
   const totalSections = termSections.length;
-  const bySection = classesBySection(activeTermClasses());
-  const fullyScheduledSections = termSections.filter(s => isSectionFullyScheduled(s, bySection.get(s.code) || [])).length;
+  if (fullyScheduledSections == null) {
+    const bySection = classesBySection(activeTermClasses());
+    fullyScheduledSections = termSections.filter(s => isSectionFullyScheduled(s, bySection.get(s.code) || [])).length;
+  }
   const totalRooms = includedRoomsForTerm(activeTerm.id).length;
 
   const statTotal = document.getElementById('statTotalSections');

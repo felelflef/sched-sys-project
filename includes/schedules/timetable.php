@@ -36,15 +36,23 @@ if ($action === 'generate_baseline' || $action === 'bulk_save_schedules') {
             }
         }
         $generated = $action === 'generate_baseline';
-        $warnings = requireNoNewClashesOrOverloads($db, $rows, $term_id, generated: $generated);
+        // In completion mode validate the entire draft, then insert just its new meetings.
+        $additions = $generated && !empty($input['completion_only']) ? [] : null;
+        $warnings = requireNoNewClashesOrOverloads($db, $rows, $term_id, generated: $generated, additions: $additions);
+        if ($additions === []) {
+            $db->rollBack();
+            jsonResponse(['success' => false, 'error' => 'No meetings were added. The current timetable was kept.'], 409);
+        }
         if ($generated) {
             saveScheduleSnapshot($db, $term_id);
         } else {
             setActivitySummary(describeScheduleChanges($db, $term_id, $rows));
         }
-        $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL");
-        $del->execute([$term_id]);
-        insertScheduleRows($db, $rows);
+        if ($additions === null) {
+            $del = $db->prepare("DELETE FROM schedules WHERE term_id = ? OR term_id IS NULL");
+            $del->execute([$term_id]);
+        }
+        insertScheduleRows($db, $additions ?? $rows);
         bumpScheduleVersion($db, $term_id);
         $db->commit();
         jsonResponse(['success' => true, 'message' => 'Baseline schedules successfully persisted to database', 'count' => count($schedules),
@@ -60,8 +68,8 @@ if ($action === 'restore_schedule') {
     $term_id = (int)($input['term_id'] ?? 0);
     $findSnapshot = $db->prepare("SELECT schedule_json FROM schedule_snapshots WHERE term_id = ?");
     $findSnapshot->execute([$term_id]);
-    $saved = json_decode((string)$findSnapshot->fetchColumn(), true);
-    if (!$saved) {
+    $saved = json_decode((string)$findSnapshot->fetchColumn());
+    if (!is_array($saved)) {
         jsonResponse(['success' => false, 'message' => 'There is no earlier schedule to restore for this term.'], 404);
     }
 
@@ -71,6 +79,7 @@ if ($action === 'restore_schedule') {
     $availability = loadAvailability($db);
     $rows = [];
     foreach ($saved as $r) {
+        $r = (array)$r;
         $facultyId = (int)$r['faculty_id'];
         $valid = isset($roomIds[$r['room_id']]) && isset($userIds[$r['faculty_id']])
             && ($qualifications === null || !empty($qualifications[$facultyId][strtoupper($r['subject_code'])]))

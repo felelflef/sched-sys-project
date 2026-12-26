@@ -257,25 +257,21 @@ function renderVacancies() {
 }
 
 function reportStretchMinutes(stretches) {
-  let total = 0;
-  let extended = 0;
-  for (const [s, e] of stretches) {
-    total += e - s;
-    extended += Math.max(0, Math.min(e, NORMAL_DAY_START_MINUTE) - s)
-      + Math.max(0, e - Math.max(s, NORMAL_DAY_END_MINUTE));
-  }
-  return { total, extended };
+  return stretches.reduce((total, [start, end]) => total + (end - start), 0);
 }
 
 function computeRoomUtilization(activeTerm, roomList) {
-  const termClasses = activeTermClasses();
+  const termClasses = viewerRows(activeTerm);
   const otherClasses = concurrentClasses(activeTerm.id);
-  const allClasses = [...termClasses, ...otherClasses];
+  // Preserve every booking for vacancy checks, but use one concurrent week per room for totals.
+  const dates = new Map();
+  peakConcurrentUsage(otherClasses, 'room', classMinutes, dates);
+  const terms = new Map(SCHOOL_TERMS.map(t => [t.id, t]));
+  const peakByRoomDay = new Map();
   const codes = new Set(roomList.map(r => r.code));
 
   const termByRoomDay = new Map();
   const allByRoomDay = new Map();
-  const classCountByRoom = new Map();
   const addTo = (map, c) => {
     if (!codes.has(c.room)) return;
     const k = `${c.room}|${c.day}`;
@@ -283,52 +279,46 @@ function computeRoomUtilization(activeTerm, roomList) {
     if (!list) { list = []; map.set(k, list); }
     list.push(c);
   };
-  termClasses.forEach(c => {
+  for (const c of termClasses) {
     addTo(termByRoomDay, c);
-    if (codes.has(c.room)) classCountByRoom.set(c.room, (classCountByRoom.get(c.room) || 0) + 1);
-  });
-  allClasses.forEach(c => addTo(allByRoomDay, c));
+    addTo(allByRoomDay, c);
+    addTo(peakByRoomDay, c);
+  }
+  for (const c of otherClasses) {
+    addTo(allByRoomDay, c);
+    const date = dates.get(c.room);
+    const term = terms.get(c.termId);
+    if (term && term.startDate <= date && date <= term.endDate) addTo(peakByRoomDay, c);
+  }
 
-  const dayTotals = DAYS.map(day => ({ day, minutes: 0, extendedMinutes: 0 }));
+  const dayTotals = DAYS.map(day => ({ day, minutes: 0 }));
   const rooms = [];
   for (const room of roomList) {
-    const daily = [];
     let totalMin = 0;
     let termMin = 0;
-    let extendedMin = 0;
     let totalClasses = 0;
     DAYS.forEach((day, di) => {
       const k = `${room.code}|${day}`;
-      const allList = allByRoomDay.get(k) || [];
+      const allList = peakByRoomDay.get(k) || [];
       const termList = termByRoomDay.get(k) || [];
       totalClasses += allList.length;
-      if (allList.length) {
-        const st = reportStretchMinutes(occupiedStretches(allList));
-        totalMin += st.total;
-        extendedMin += st.extended;
-        daily[di] = st;
-      }
-      if (termList.length) {
-        termMin += reportStretchMinutes(occupiedStretches(termList)).total;
-      }
+      if (!allList.length) return;
+      const minutes = reportStretchMinutes(occupiedStretches(allList));
+      totalMin += minutes;
+      dayTotals[di].minutes += minutes;
+      if (termList.length) termMin += termList.length === allList.length
+        ? minutes : reportStretchMinutes(occupiedStretches(termList));
     });
     const hours = totalMin / 60;
     const termHours = termMin / 60;
     const otherHours = Math.max(0, totalMin - termMin) / 60;
-    const extendedHours = extendedMin / 60;
-    daily.forEach((st, di) => {
-      dayTotals[di].minutes += st.total;
-      dayTotals[di].extendedMinutes += st.extended;
-    });
     rooms.push({
       code: room.code,
       type: room.type,
-      classes: classCountByRoom.get(room.code) || 0,
       allClasses: totalClasses,
       hours,
       termHours,
       otherHours,
-      extendedHours,
       percent: Math.round(hours / ROOM_WEEKLY_HOURS * 100)
     });
   }
@@ -340,13 +330,12 @@ function computeRoomUtilization(activeTerm, roomList) {
     return {
       day: d.day,
       hours,
-      extendedHours: d.extendedMinutes / 60,
       available,
       percent: available ? hours / available * 100 : 0
     };
   });
 
-  return { rooms, days, allByRoomDay, hasConcurrent: otherClasses.length > 0 };
+  return { rooms, days, allByRoomDay, peakByRoomDay, hasConcurrent: otherClasses.length > 0 };
 }
 
 function roomTargetBadge(hours, room = null) {

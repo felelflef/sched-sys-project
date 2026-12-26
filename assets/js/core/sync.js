@@ -10,6 +10,80 @@ let reloadTimer = null;
 let scheduleSaveTimer = null;
 let scheduleSaveInFlight = 0;
 let subjectSave = null;
+const selectionWrites = new Map();
+const selectionErrors = new Map();
+
+function showSelectionStatus() {
+  const node = document.getElementById('selectionSaveStatus');
+  if (!node) return;
+  const termId = getActiveAcademicContext().activeTerm?.id;
+  const pending = [...selectionWrites.values()].some(job => job.term.id === termId);
+  const failure = [...selectionErrors.values()].find(job => job.term.id === termId);
+  node.hidden = !pending && !failure;
+  node.querySelector('span').textContent = failure?.message || (pending ? 'Saving room and teacher selections…' : '');
+  node.querySelector('button').hidden = !failure || pending;
+}
+
+async function reloadSelections() {
+  try {
+    await flushTimetableWrites();
+    if (!await loadServerState()) alert('Could not reload the selections. Check your connection and try again.');
+  } catch (error) {
+    if (!error.reported) alert(error.message);
+  }
+}
+
+// Serialize each checklist independently. During a request, keep only the latest selection.
+function saveResourceSelection(term, rooms, nextIds) {
+  const prop = rooms ? 'excludedRooms' : 'excludedFaculty';
+  const key = term.id + ':' + prop;
+  const normalize = ids => [...new Set(ids.map(Number).filter(n => n > 0))].sort((a,b) => a-b);
+  const owner = CURRENT_USER;
+  const job = selectionWrites.get(key) || { term, saved: normalize(term[prop] || []) };
+  const requested = normalize(nextIds);
+  job.next = term[prop] = requested;
+  selectionErrors.delete(key);
+  saveRevision++;
+  selectionWrites.set(key, job);
+  refreshResourceSelection(term);
+  displaySaveStatus();
+  job.done ??= Promise.resolve().then(async () => {
+    while (owner === CURRENT_USER) {
+      const ids = job.next;
+      const res = await fetch('api/schedules.php', {
+        method: 'POST', quietFailure: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: rooms ? 'save_term_excluded_rooms' : 'save_term_excluded_faculty',
+          term_id: term.id, expected_ids: job.saved,
+          [rooms ? 'excluded_room_ids' : 'excluded_faculty_ids']: ids
+        })
+      });
+      const body = await res.json();
+      if (!res.ok || !body.success) throw new Error(body.error || body.message || 'Selection not saved.');
+      job.saved = ids;
+      if (ids === job.next) return true;
+    }
+    return false;
+  }).catch(error => {
+    if (owner === CURRENT_USER) {
+      term[prop] = job.saved;
+      const message = 'Could not confirm the ' + (rooms ? 'room' : 'teacher') + ' selection. ' +
+        (error instanceof TypeError || error instanceof SyntaxError ? 'Check your connection and reload Step 6.' : error.message);
+      selectionErrors.set(key, {term, message});
+      alert(message, 'error');
+    }
+    return false;
+  }).finally(() => {
+    if (selectionWrites.get(key) === job) selectionWrites.delete(key);
+    saveRevision++;
+    displaySaveStatus();
+    if (owner === CURRENT_USER) {
+      if (selectionErrors.has(key)) refreshResourceSelection(term);
+      else showSelectionStatus();
+    }
+  });
+  return job.done.then(ok => ok && job.next === requested && owner === CURRENT_USER);
+}
 const pendingScheduleSaves = new Map();
 const failedTimetables = new Map();
 let saveOwner, lastScheduleSave = '', saveRevision = 0;
@@ -17,20 +91,20 @@ let saveOwner, lastScheduleSave = '', saveRevision = 0;
 function displaySaveStatus() {
   const panel = document.getElementById('scheduleSaveState');
   if (!panel) return;
-  const failed = failedTimetables.entries().next().value;
+  const failed = [...failedTimetables].find(([,failure]) => failure.conflict) || failedTimetables.entries().next().value;
   const failure = failed?.[1];
-  const busy = subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size;
+  const busy = selectionWrites.size || subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size;
   panel.hidden = !failure && !busy && !lastScheduleSave;
   panel.classList.toggle('save-error', !!failure);
   panel.querySelector('span').textContent = failure
     ? 'Schedule not saved. ' + (typeof termLabelFor === 'function' ? termLabelFor(failed[0]) + ' · ' : '') + failure.message
-    : subjectSave ? 'Saving subjects and refreshing the timetable…' : busy ? 'Saving schedule…' : lastScheduleSave;
-  panel.querySelector('[data-retry]').hidden = !failure || !!busy || [...failedTimetables.values()].some(f=>f.conflict);
+    : subjectSave ? 'Saving subjects and refreshing the timetable…' : selectionWrites.size ? 'Saving room and teacher selections…' : busy ? 'Saving schedule…' : lastScheduleSave;
+  panel.querySelector('[data-retry]').hidden = !failure || !!busy || !!failure.conflict;
   panel.querySelector('[data-reload]').hidden = !failure || !!busy;
 }
 
 async function recoverSchedule(reload) {
-  if (saveOwner !== CURRENT_USER || subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size) return;
+  if (saveOwner !== CURRENT_USER || selectionWrites.size || subjectSave || scheduleSaveInFlight || pendingScheduleSaves.size) return;
   if (reload) {
     if (!await askConfirm('Replace unsaved timetable edits with the last saved copy?', {title:'Reload timetable?', confirmLabel:'Reload', danger:true})) return;
     if (await loadServerState(true)) {
@@ -45,7 +119,7 @@ async function recoverSchedule(reload) {
 }
 
 window.addEventListener('beforeunload', event => {
-  if (pendingScheduleSaves.size || scheduleSaveInFlight || failedTimetables.size) {
+  if (subjectSave || selectionWrites.size || pendingScheduleSaves.size || scheduleSaveInFlight || failedTimetables.size) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -345,6 +419,8 @@ async function loadServerState(discardEdits = false, subjectRefresh = false) {
   const user = CURRENT_USER;
   if (saveOwner !== user) {
     failedTimetables.clear();
+    selectionWrites.clear();
+    selectionErrors.clear();
     pendingScheduleSaves.clear();
     lastScheduleSave = '';
     saveOwner = user;
@@ -390,10 +466,12 @@ async function loadServerState(discardEdits = false, subjectRefresh = false) {
     if (body.data.csrf_token && typeof csrfToken !== 'undefined') csrfToken = body.data.csrf_token;
 
     if (body.data.initialized) {
-      if (revision !== saveRevision || scheduleSaveInFlight || pendingScheduleSaves.size ||
+      if (revision !== saveRevision || selectionWrites.size || scheduleSaveInFlight || pendingScheduleSaves.size ||
           (subjectSave && !subjectRefresh) ||
           (failedTimetables.size && discardEdits !== true)) return false;
+      selectionErrors.clear();
       applyServerState(body.data);
+      showSelectionStatus();
       const status = document.getElementById('schoolLoadStatus');
       const shell = document.getElementById('appShell');
       if (status || shell?.inert) {
@@ -428,7 +506,7 @@ async function loadServerState(discardEdits = false, subjectRefresh = false) {
 function queueServerReload() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => {
-    if (subjectSave || scheduleSaveTimer || scheduleSaveInFlight > 0) queueServerReload();
+    if (selectionWrites.size || subjectSave || scheduleSaveTimer || scheduleSaveInFlight > 0) queueServerReload();
     else loadServerState();
   }, 500);
 }
@@ -470,17 +548,17 @@ function saveTermSchedule(action, termId, schedules, extra = {}) {
       const res = await fetch('api/schedules.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        quietFailure: manual,
+        quietFailure: true,
         body: JSON.stringify({ action, term_id: termId, schedules: withFacultyEmails(schedules), expected_version: term ? term.scheduleVersion : undefined, ...extra })
       });
       if (owner !== CURRENT_USER) throw new Error('Session changed.');
       const body = await res.clone().json();
       if (!res.ok || body.success !== true) {
-        const conflict = res.status === 409;
+        const conflict = body.code === 'SCHEDULE_VERSION_CONFLICT';
         const message = body.error || body.message || 'Check your schedule and retry.';
-        throw Object.assign(new Error(manual && conflict
-          ? message + ' Note any unsaved edits, then choose Reload saved timetable to continue.'
-          : message), {conflict});
+        const advice = conflict ? ' Copy any unsaved changes before reloading the saved timetable.'
+          : manual && res.status < 500 ? ' Correct the affected class to save again.' : '';
+        throw Object.assign(new Error(message + advice), {conflict, reported: res.status === 401});
       }
       if (manual) failedTimetables.delete(termId);
       lastScheduleSave = 'Schedule saved at ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
@@ -490,8 +568,11 @@ function saveTermSchedule(action, termId, schedules, extra = {}) {
       updatePublishStatus();
       return res;
     } catch (error) {
-      if (owner === CURRENT_USER && manual) {
-        failedTimetables.set(termId, {classes:copyClasses(schedules), message:error.message, conflict:error.conflict});
+      if (owner === CURRENT_USER && !error.reported) {
+        const message = error instanceof TypeError || error instanceof SyntaxError
+          ? 'The server did not confirm the save. Check your connection and try again.' : error.message;
+        if (manual) failedTimetables.set(termId, {classes:copyClasses(schedules), message, conflict:error.conflict});
+        else alert(message, 'error');
         error.reported = true;
       }
       throw error;
@@ -583,7 +664,12 @@ function flushScheduleSave() {
     if (!saved) throw Object.assign(new Error('Subject changes could not be confirmed.'), {reported:true});
     return flushScheduleSave();
   });
-  return flushTimetableWrites();
+  return flushTimetableWrites().then(() => {
+    if (selectionErrors.size) {
+      alert('Review the unsaved room or teacher selection in Step 6 before continuing.', 'warning');
+      throw Object.assign(new Error('Unconfirmed selections.'), {reported:true});
+    }
+  });
 }
 
 function flushTimetableWrites() {
@@ -596,8 +682,8 @@ function flushTimetableWrites() {
       if (!e || !e.reported) alert("Couldn't reach the server, so this schedule change wasn't saved. Check your connection and try again.");
     });
   }
-  return scheduleSaveChain.then(() => {
-    if (pendingScheduleSaves.size || scheduleSaveInFlight) return flushTimetableWrites();
+  return Promise.all([scheduleSaveChain, ...[...selectionWrites.values()].map(job => job.done)]).then(() => {
+    if (pendingScheduleSaves.size || scheduleSaveInFlight || selectionWrites.size) return flushTimetableWrites();
     if (failedTimetables.size) {
       displaySaveStatus();
       throw Object.assign(new Error('Resolve unsaved timetable changes first.'), {reported:true});

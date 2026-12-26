@@ -244,6 +244,22 @@ select:focus, input:focus {
   color: var(--accent-primary);
 }
 
+.schedule-empty:not([hidden]), #selectionSaveStatus:not([hidden]) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  background: #f3f7fd;
+  border: 1px solid #d7dfed;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  color: #214573;
+  font-size: .9rem;
+}
+.schedule-empty > div { flex: 1 1 230px; }
+.schedule-empty strong { display: block; margin-bottom: 4px; }
+#selectionSaveStatus[hidden], #selectionSaveStatus button[hidden], #completeMissing[hidden], .schedule-empty[hidden] { display: none; }
 .unassigned-banner {
   background: #FFFBEB;
   border: 1.5px solid #F59E0B;
@@ -254,6 +270,7 @@ select:focus, input:focus {
   color: #92400E;
   display: none;
 }
+.missing-class-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .unassigned-banner.show {
   display: block;
 }
@@ -265,7 +282,8 @@ select:focus, input:focus {
   gap: 8px;
   flex-wrap: wrap;
 }
-.unassigned-title button { margin-left: auto; }
+.unassigned-title > span { margin-right: auto; }
+.unassigned-title button { white-space: normal; }
 .unassigned-list {
   margin: 10px 0 0;
   list-style: none;
@@ -575,12 +593,6 @@ select:focus, input:focus {
   font-size: 0.857rem;
   line-height: 1.25;
   overflow-wrap: anywhere;
-}
-.class-section {
-  font-size: 0.786rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  color: var(--block-accent, var(--accent-primary));
 }
 .class-subject {
   font-size: 0.9rem;

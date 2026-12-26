@@ -160,20 +160,15 @@ window.setSectionTeacher = function(id, subjectCode, email) {
   saveSectionPlan(sec);
 };
 
-async function saveTermExcludedRooms(term, nextExcludedIds) {
-  const prev = [...(term.excludedRooms || [])];
-  const clean = [...new Set(nextExcludedIds.map(Number).filter(n => n > 0))].sort((a, b) => a - b);
-  term.excludedRooms = clean;
+function refreshResourceSelection(term) {
+  if (getActiveAcademicContext().activeTerm?.id !== term.id) return;
   renderResourceValidation();
   if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
-  const res = await postScheduleAction({ action: 'save_term_excluded_rooms', term_id: term.id, excluded_room_ids: clean });
-  if (!res || !res.ok) {
-    term.excludedRooms = prev;
-    renderResourceValidation();
-    if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
-    return false;
-  }
-  return true;
+  if (ACTIVE_SCHEDULE_STEP === 3 && typeof renderSubjectOfferingTable === 'function') renderSubjectOfferingTable();
+}
+
+function saveTermExcludedRooms(term, nextExcludedIds) {
+  return saveResourceSelection(term, true, nextExcludedIds);
 }
 
 window.toggleTermRoomIncluded = async function(roomId, included) {
@@ -229,21 +224,8 @@ window.excludeUnusedTermRooms = async function() {
   }
 };
 
-async function saveTermExcludedFaculty(term, nextExcludedIds) {
-  const prev = [...(term.excludedFaculty || [])];
-  const clean = [...new Set(nextExcludedIds.map(Number).filter(n => n > 0))].sort((a, b) => a - b);
-  term.excludedFaculty = clean;
-  renderResourceValidation();
-  if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
-  if (ACTIVE_SCHEDULE_STEP === 3 && typeof renderSubjectOfferingTable === 'function') renderSubjectOfferingTable();
-  const res = await postScheduleAction({ action: 'save_term_excluded_faculty', term_id: term.id, excluded_faculty_ids: clean });
-  if (!res || !res.ok) {
-    term.excludedFaculty = prev;
-    renderResourceValidation();
-    if (ACTIVE_SCHEDULE_STEP === 5) renderRoomPlan();
-    return false;
-  }
-  return true;
+function saveTermExcludedFaculty(term, nextExcludedIds) {
+  return saveResourceSelection(term, false, nextExcludedIds);
 }
 
 window.toggleTermFacultyIncluded = async function(userId, included) {
@@ -323,17 +305,24 @@ function evaluateResourceReadiness() {
 
   const levelFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
   const eligibleFaculty = includedFacultyForTerm(activeTerm.id, termLevel);
-  const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) => sum + Math.max(0, facultyMaxUnits(f) - concurrentLoadUnits(f.name, activeTerm.id)), 0) * 10) / 10;
+  // Count current meetings once. Concurrent terms contribute only their busiest shared week.
+  const otherLoads = peakConcurrentUsage(concurrentClasses(activeTerm.id), 'instructor', classUnits);
+  const facultyLoads = new Map(levelFaculty.map(f => [f.name, { current: 0, booked: 0 }]));
+  for (const row of activeTermClasses()) {
+    const load = facultyLoads.get(row.instructor);
+    if (!load) continue;
+    load.current += classUnits(row);
+    load.booked++;
+  }
+  for (const [name, load] of facultyLoads) load.units = load.current + (otherLoads.get(name) || 0);
+  const totalMaxLoad = Math.round(eligibleFaculty.reduce((sum, f) =>
+    sum + Math.max(0, facultyMaxUnits(f) - (otherLoads.get(f.name) || 0)), 0) * 10) / 10;
   const totalRequiredUnits = includedSectionsForTerm(activeTerm.id)
     .reduce((sum, sec) => sum + includedSubjects.filter(s => s.program === sec.program && Number(s.year) === Number(sec.year))
       .reduce((units, s) => units + subjectLoadUnits(s, activeTerm.id), 0), 0);
 
-  function checkSubjectHasQualifiedFaculty(subj) {
-    return includedFacultyForTerm(activeTerm.id, termSchoolLevel(subj.termId)).some(f => isFacultyQualified(f, subj.code));
-  }
-
-  const unqualifiedSubjects = includedSubjects.filter(s => !checkSubjectHasQualifiedFaculty(s));
-  const overloadedTeachers = levelFaculty.filter(f => facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id) > facultyMaxUnits(f) + 0.001);
+  const unqualifiedSubjects = includedSubjects.filter(s => !eligibleFaculty.some(f => isFacultyQualified(f, s.code)));
+  const overloadedTeachers = levelFaculty.filter(f => facultyLoads.get(f.name).units > facultyMaxUnits(f) + 0.001);
 
   const checks = [];
   const criticalReasons = [];
@@ -468,22 +457,22 @@ function evaluateResourceReadiness() {
     hasWarning,
     checks,
     criticalReasons,
-    unqualifiedSubjects,
+    levelFaculty, eligibleFaculty, facultyLoads,
     lecRoomsCount: lecRooms.length,
     labRoomsCount: labRooms.length + specialRooms.length,
-    totalMaxLoad,
-    totalRequiredUnits
+    totalMaxLoad
   };
 }
 
-function renderResourceValidation() {
+function renderResourceValidation(readiness = evaluateResourceReadiness()) {
+  showSelectionStatus();
   const roomTbody = document.getElementById('valRoomTableBody');
   const facTbody = document.getElementById('valFacultyTableBody');
   const checkContainer = document.getElementById('readinessChecklistContainer');
   const badgeContainer = document.getElementById('readinessStatusBadge');
   const btnStep5 = document.getElementById('btnProceedFromValidate');
 
-  const readiness = evaluateResourceReadiness();
+  const { levelFaculty, eligibleFaculty: activeFaculty, facultyLoads } = readiness;
 
   const elLec = document.getElementById('valLecRoomsCount');
   if (elLec) elLec.textContent = `${readiness.lecRoomsCount} Lecture Room${readiness.lecRoomsCount === 1 ? '' : 's'}`;
@@ -492,11 +481,8 @@ function renderResourceValidation() {
   if (elLab) elLab.textContent = `${readiness.labRoomsCount} Labs`;
 
   const { activeTerm } = getActiveAcademicContext();
-  const termLevel = termSchoolLevel(activeTerm.id);
-  const levelFaculty = FACULTY.filter(f => facultyTeachesLevel(f, termLevel));
-  const activeFaculty = includedFacultyForTerm(activeTerm.id, termLevel);
   const excludedFacIds = termExcludedFacultyIds(activeTerm.id);
-  const totalCurrentLoad = levelFaculty.reduce((sum, f) => sum + facultyLoadUnits(f.name), 0);
+  const totalCurrentLoad = levelFaculty.reduce((sum, f) => sum + facultyLoads.get(f.name).current, 0);
   const elFac = document.getElementById('valFacultyCapacity');
   if (elFac) elFac.textContent = `${readiness.totalMaxLoad} Units Max (${formatUnits(totalCurrentLoad)} Assigned)`;
 
@@ -564,13 +550,9 @@ function renderResourceValidation() {
   }
 
   if (facTbody && typeof FACULTY !== 'undefined') {
-    const termClasses = activeTermClasses();
-    const facClassCount = new Map();
-    termClasses.forEach(c => facClassCount.set(c.instructor, (facClassCount.get(c.instructor) || 0) + 1));
     facTbody.innerHTML = levelFaculty.map(f => {
       const included = !excludedFacIds.has(Number(f.dbId));
-      const booked = facClassCount.get(f.name) || 0;
-      const units = facultyLoadUnits(f.name) + concurrentLoadUnits(f.name, activeTerm.id);
+      const { booked, units } = facultyLoads.get(f.name);
       const isOverloaded = units > facultyMaxUnits(f) + 0.001;
       const isUnder = included && units < facultyMinUnits(f);
       const loadCell = !included
@@ -635,5 +617,5 @@ function renderResourceValidation() {
     };
   }
 
-  updateStepLocks();
+  updateStepLocks(readiness);
 }

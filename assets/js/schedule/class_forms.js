@@ -227,6 +227,105 @@ function classTimeSlotOptions() {
   return list;
 }
 
+function findPairedCollegeClass(item) {
+  if (!item) return null;
+  const termId = item.termId || getActiveAcademicContext().activeTerm.id;
+  if (termSchoolLevel(termId) === 'shs') return null;
+  const sec = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code.toUpperCase() === (item.section || '').toUpperCase());
+  const subj = sec && curriculumSubjectFor(sec, item.subjectCode, termId);
+  const pairDay = collegePairDay(item.day);
+  if (!sec || !subj || !pairDay) return null;
+  const part = classPart(item, subj, sec.program);
+  return MASTER_SCHEDULE_DATA.find(c => c.id !== item.id && (c.termId || termId) === termId
+    && c.section === item.section && c.day === pairDay
+    && (c.subjectCode || '').toUpperCase() === item.subjectCode.toUpperCase()
+    && classPart(c, subj, sec.program) === part) || null;
+}
+
+function refreshEditClassPickers() {
+  const schedId = document.getElementById('editScheduleId')?.value;
+  const item = MASTER_SCHEDULE_DATA.find(c => c.id === schedId);
+  if (!item) return;
+  const termId = item.termId || getActiveAcademicContext().activeTerm.id;
+  const day = document.getElementById('editScheduleDay')?.value || item.day;
+  const startTime = document.getElementById('editScheduleStartTime')?.value || item.startTime;
+  const endTime = document.getElementById('editScheduleEndTime')?.value || item.endTime;
+  const subjCode = (document.getElementById('editScheduleSubject')?.value || item.subjectCode || '').trim().toUpperCase();
+  const secCode = (document.getElementById('editScheduleSection')?.value || item.section || '').trim();
+  const sec = ACADEMIC_SECTIONS.find(s => s.termId === termId && s.code.toUpperCase() === secCode.toUpperCase()) || null;
+  const subj = sec && subjCode ? curriculumSubjectFor(sec, subjCode, termId) : null;
+  const partner = findPairedCollegeClass(item);
+  const syncPartner = !!(partner && document.getElementById('editSyncPartner')?.checked
+    && secCode.toUpperCase() === item.section.toUpperCase()
+    && subjCode === (item.subjectCode || '').toUpperCase());
+  const ignoreIds = new Set(syncPartner ? [item.id, partner.id] : [item.id]);
+  const sMin = timeToMinutes(startTime), eMin = timeToMinutes(endTime);
+  const allBusy = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId && !ignoreIds.has(c.id))
+    .concat(concurrentClasses(termId));
+  const checkSlots = syncPartner
+    ? [{ day, sMin, eMin, startTime, endTime }, { day: partner.day, sMin: timeToMinutes(partner.startTime), eMin: timeToMinutes(partner.endTime), startTime: partner.startTime, endTime: partner.endTime }]
+    : [{ day, sMin, eMin, startTime, endTime }];
+  const busyOn = (field, val) => checkSlots.find(sl => allBusy.some(c =>
+    c.day === sl.day && c[field] === val && sl.sMin < timeToMinutes(c.endTime) && sl.eMin > timeToMinutes(c.startTime)));
+
+  const roomSel = document.getElementById('editScheduleRoom');
+  if (roomSel) {
+    const curRoom = roomSel.value || item.room;
+    const ready = [], other = [];
+    ROOMS.forEach(r => {
+      const excluded = !isRoomIncludedForTerm(r, termId);
+      const fitBad = sec && subj ? roomFitProblem(r, subj, sec) : (sec && r.cap < sec.studentCount ? 'Too small' : null);
+      const clashSlot = busyOn('room', r.code);
+      const reason = excluded ? 'Excluded this term' : fitBad ? 'Unsuitable' : clashSlot ? `Busy ${clashSlot.day}` : '';
+      (reason ? other : ready).push({ r, reason });
+    });
+    const opt = ({ r, reason }) => `<option value="${escapeHtml(r.code)}" ${r.code === curRoom ? 'selected' : ''}>${escapeHtml(r.code)} (${escapeHtml(r.type)} · ${r.cap} seats)${reason ? ` — ${escapeHtml(reason)}` : ''}</option>`;
+    const groups = [];
+    if (ready.length) groups.push(`<optgroup label="Available &amp; compatible (${ready.length})">${ready.map(opt).join('')}</optgroup>`);
+    if (other.length) groups.push(`<optgroup label="Other rooms (${other.length})">${other.map(opt).join('')}</optgroup>`);
+    roomSel.innerHTML = groups.join('');
+    roomSel.value = curRoom;
+  }
+
+  const instSel = document.getElementById('editScheduleInstructor');
+  if (instSel) {
+    const curInst = instSel.value || item.instructor;
+    const level = termSchoolLevel(termId);
+    const prepMap = new Map();
+    allBusy.forEach(c => {
+      if (!c.instructor || !c.subjectCode) return;
+      if (!prepMap.has(c.instructor)) prepMap.set(c.instructor, new Set());
+      prepMap.get(c.instructor).add(subjectPrepKey(c.subjectCode, c.subjectTitle));
+    });
+    const targetPrep = subj ? subjectPrepKey(subj.code, subj.name) : subjectPrepKey(subjCode);
+    const ready = [], other = [];
+    FACULTY.forEach(f => {
+      const levelBad = !facultyTeachesLevel(f, level);
+      const excludedBad = !isFacultyIncludedForTerm(f, termId);
+      const qualBad = subjCode && !isFacultyQualified(f, subjCode);
+      const clashSlot = busyOn('instructor', f.name);
+      const availBad = checkSlots.some(sl => facultyAvailabilityProblem(f.name, sl.day, sl.startTime, sl.endTime));
+      const preps = prepMap.get(f.name) || new Set();
+      const prepBad = f.status === 'Full-time' && targetPrep && !preps.has(targetPrep) && preps.size >= 4;
+      const breakBad = checkSlots.some(sl => teacherBreakProblem({ ...item, day: sl.day, startTime: sl.startTime, endTime: sl.endTime, instructor: f.name, termId }, ignoreIds));
+      const reason = levelBad ? 'Wrong level'
+        : excludedBad ? 'Excluded this term'
+        : qualBad ? 'Not qualified'
+        : clashSlot ? `Busy ${clashSlot.day}`
+        : availBad ? 'Unavailable'
+        : prepBad ? '4 preps max'
+        : breakBad ? '6h continuous max' : '';
+      (reason ? other : ready).push({ f, reason });
+    });
+    const opt = ({ f, reason }) => `<option value="${escapeHtml(f.name)}" ${f.name === curInst ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.dept || 'Faculty')})${reason ? ` — ${escapeHtml(reason)}` : ''}</option>`;
+    const groups = [];
+    if (ready.length) groups.push(`<optgroup label="Available &amp; qualified (${ready.length})">${ready.map(opt).join('')}</optgroup>`);
+    if (other.length) groups.push(`<optgroup label="Other teachers (${other.length})">${other.map(opt).join('')}</optgroup>`);
+    instSel.innerHTML = groups.join('');
+    instSel.value = curInst;
+  }
+}
+
 function openEditClassScheduleModal(classId) {
   const item = MASTER_SCHEDULE_DATA.find(c => c.id === classId);
   if (!item) return;
@@ -243,6 +342,7 @@ function openEditClassScheduleModal(classId) {
 
   const itemTermId = item.termId || getActiveAcademicContext().activeTerm.id;
   const itemSection = ACADEMIC_SECTIONS.find(s => s.termId === itemTermId && s.code.toUpperCase() === (item.section || '').toUpperCase());
+  const partner = findPairedCollegeClass(item);
   const editSubjects = (() => {
     const seen = new Set();
     const list = itemSection
@@ -282,19 +382,19 @@ function openEditClassScheduleModal(classId) {
     <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; margin-bottom:12px;">
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Day of Week</label>
-        <select id="editScheduleDay" class="form-input" style="width:100%;">
+        <select id="editScheduleDay" class="form-input" style="width:100%;" onchange="refreshEditClassPickers()">
           ${DAYS.map(d => `<option value="${d}" ${d === item.day ? 'selected' : ''}>${d}</option>`).join('')}
         </select>
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Start Time</label>
-        <select id="editScheduleStartTime" class="form-input" style="width:100%;">
+        <select id="editScheduleStartTime" class="form-input" style="width:100%;" onchange="refreshEditClassPickers()">
           ${timeOptions.map(t => `<option value="${t.value}" ${t.value === item.startTime ? 'selected' : ''}>${t.label}</option>`).join('')}
         </select>
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">End Time</label>
-        <select id="editScheduleEndTime" class="form-input" style="width:100%;">
+        <select id="editScheduleEndTime" class="form-input" style="width:100%;" onchange="refreshEditClassPickers()">
           ${timeOptions.map(t => `<option value="${t.value}" ${t.value === item.endTime ? 'selected' : ''}>${t.label}</option>`).join('')}
         </select>
       </div>
@@ -303,27 +403,29 @@ function openEditClassScheduleModal(classId) {
     <div class="form-row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Classroom / Room</label>
-        <select id="editScheduleRoom" class="form-input" style="width:100%;">
-          ${ROOMS.map(r => `<option value="${escapeHtml(r.code)}" ${r.code === item.room ? 'selected' : ''}>${escapeHtml(r.code)} (${r.type} · ${r.cap} seats${isRoomIncludedForTerm(r, item.termId) ? '' : ' · Excluded this term'})</option>`).join('')}
-        </select>
+        <select id="editScheduleRoom" class="form-input" style="width:100%;"></select>
       </div>
       <div class="form-group" style="margin-bottom:0;">
         <label class="form-label" style="font-weight:700; font-size:0.857rem;">Teacher</label>
-        <select id="editScheduleInstructor" class="form-input" style="width:100%;">
-          ${FACULTY.map(f => {
-            const qualTag = !facultyTeachesLevel(f, sectionSchoolLevel(item.section)) ? ' (Wrong Level)' : !isFacultyIncludedForTerm(f, item.termId) ? ' (Excluded this term)' : isFacultyQualified(f, item.subjectCode) ? ' (Certified)' : ' (Not Qualified)';
-            return `<option value="${escapeHtml(f.name)}" ${f.name === item.instructor ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.dept || 'Faculty')})${qualTag}</option>`;
-          }).join('')}
-        </select>
+        <select id="editScheduleInstructor" class="form-input" style="width:100%;"></select>
       </div>
     </div>
 
+    ${partner ? `
+      <label style="display:flex; align-items:center; gap:8px; margin-bottom:12px; font-size:0.857rem; color:var(--text-primary); background:#F8FAFD; border:1px solid var(--border-subtle); border-radius:6px; padding:8px 10px; cursor:${partner.locked ? 'not-allowed' : 'pointer'};">
+        <input type="checkbox" id="editSyncPartner" ${partner.locked ? 'disabled' : 'checked'} onchange="refreshEditClassPickers()" style="width:15px; height:15px;" />
+        <span>Also update paired <strong>${escapeHtml(partner.day)}</strong> meeting (${formatTime12(partner.startTime)}–${formatTime12(partner.endTime)}) to the same room &amp; teacher${partner.locked ? ' <em>(paired meeting is locked)</em>' : ''}</span>
+      </label>
+    ` : ''}
+
     <div class="form-group" style="margin-bottom:0;">
       <label class="form-label" style="font-weight:700; font-size:0.857rem;">Section</label>
-      <input type="text" id="editScheduleSection" class="form-input" value="${escapeHtml(item.section)}" style="width:100%; font-weight:700;" />
+      <input type="text" id="editScheduleSection" class="form-input" value="${escapeHtml(item.section)}" oninput="refreshEditClassPickers()" style="width:100%; font-weight:700;" />
     </div>
     ${typeof editRecommendationsHtml === 'function' ? editRecommendationsHtml(item) : ''}
   `;
+
+  refreshEditClassPickers();
 
   if (footer) {
     footer.innerHTML = classFooterHtml(item, `
@@ -339,15 +441,7 @@ function handleEditSubjectChange(code) {
   const match = subjectTitleForCode(code, section);
   const titleInput = document.getElementById('editScheduleSubjTitle');
   if (titleInput) titleInput.value = match ? match.title : '';
-  const instSelect = document.getElementById('editScheduleInstructor');
-  if (instSelect) {
-    const curVal = instSelect.value;
-    const targetCode = (code || '').toUpperCase();
-    instSelect.innerHTML = FACULTY.map(f => {
-      const qualTag = !facultyTeachesLevel(f, activeSchoolLevel()) ? ' (Wrong Level)' : isFacultyQualified(f, targetCode) ? ' (Certified)' : ' (Not Qualified)';
-      return `<option value="${escapeHtml(f.name)}" ${f.name === curVal ? 'selected' : ''}>${escapeHtml(f.name)} (${escapeHtml(f.dept || 'Faculty')})${qualTag}</option>`;
-    }).join('');
-  }
+  refreshEditClassPickers();
 }
 
 function submitEditClassSchedule() {
@@ -375,25 +469,54 @@ function submitEditClassSchedule() {
 
   if (timeToMinutes(startTime) >= timeToMinutes(endTime)) return fail('Start time must be earlier than end time.');
 
-  const edited = { ...item, subjectCode: subjCode, day, startTime, endTime, room, instructor, section };
-  const editPlacementProblem = placementProblem(edited, item.id);
-  if (editPlacementProblem) return fail(editPlacementProblem);
+  const editTermId = item.termId || getActiveAcademicContext().activeTerm.id;
+  const partner = findPairedCollegeClass(item);
+  const syncPartner = !!(partner && !partner.locked
+    && document.getElementById('editSyncPartner')?.checked
+    && section.toUpperCase() === item.section.toUpperCase()
+    && subjCode.toUpperCase() === item.subjectCode.toUpperCase()
+    && (room !== partner.room || instructor !== partner.instructor));
 
-  const booked = findDoubleBooking(edited);
-  if (booked) {
-    const { clash, other } = booked;
-    if (clash === 'room') return fail(`Room conflict: ${room} is already booked by ${other.section} (${other.subjectCode}) at this time.`);
-    if (clash === 'faculty') return fail(`Faculty conflict: ${instructor} is already teaching ${other.section} at this time.`);
-    return fail(`Section conflict: ${section} already has ${other.subjectCode} at this time.`);
+  const edited = { ...item, subjectCode: subjCode, subjectTitle: subjTitle || subjCode, day, startTime, endTime, room, instructor, section };
+  const editedPartner = syncPartner ? { ...partner, room, instructor } : null;
+
+  function validateEntry(candidate, ignoreIds, prefix = '') {
+    const p = placementProblem(candidate, ignoreIds);
+    if (p) return prefix + p;
+    const booked = findDoubleBooking(candidate);
+    if (booked && !(Array.isArray(ignoreIds) && ignoreIds.includes(booked.other.id))) {
+      const { clash, other } = booked;
+      if (clash === 'room') return `${prefix}Room conflict: ${candidate.room} is already booked by ${other.section} (${other.subjectCode}) on ${candidate.day} at this time.`;
+      if (clash === 'faculty') return `${prefix}Faculty conflict: ${candidate.instructor} is already teaching ${other.section} on ${candidate.day} at this time.`;
+      return `${prefix}Section conflict: ${candidate.section} already has ${other.subjectCode} on ${candidate.day} at this time.`;
+    }
+    const crossClash = overlappingTermClash({ ...candidate, termId: candidate.termId || editTermId });
+    if (crossClash) return prefix + crossClash;
+    const qualConflict = checkFacultySubjectConflict(candidate.instructor, candidate.subjectCode, candidate.section);
+    if (qualConflict) return prefix + qualConflict;
+    const availabilityProblem = facultyAvailabilityProblem(candidate.instructor, candidate.day, candidate.startTime, candidate.endTime);
+    if (availabilityProblem) return prefix + availabilityProblem;
+    return null;
   }
-  const crossClash = overlappingTermClash({ ...edited, termId: edited.termId || getActiveAcademicContext().activeTerm.id });
-  if (crossClash) return fail(crossClash);
 
-  const qualConflict = checkFacultySubjectConflict(instructor, subjCode, section);
-  if (qualConflict) return fail(qualConflict);
-
-  const availabilityProblem = facultyAvailabilityProblem(instructor, day, startTime, endTime);
-  if (availabilityProblem) return fail(availabilityProblem);
+  if (editedPartner) {
+    const saved = MASTER_SCHEDULE_DATA;
+    let combinedErr = null;
+    try {
+      MASTER_SCHEDULE_DATA = saved.filter(c => c.id !== partner.id);
+      combinedErr = validateEntry(edited, item.id);
+      if (!combinedErr) {
+        MASTER_SCHEDULE_DATA = saved.map(c => c.id === item.id ? edited : c);
+        combinedErr = validateEntry(editedPartner, partner.id, `Paired ${partner.day} meeting: `);
+      }
+    } finally {
+      MASTER_SCHEDULE_DATA = saved;
+    }
+    if (combinedErr) return fail(combinedErr);
+  } else {
+    const singleErr = validateEntry(edited, item.id);
+    if (singleErr) return fail(singleErr);
+  }
 
   item.subjectCode = subjCode;
   item.subjectTitle = subjTitle || subjCode;
@@ -403,8 +526,11 @@ function submitEditClassSchedule() {
   item.room = room;
   item.instructor = instructor;
   item.section = section;
+  if (editedPartner) {
+    partner.room = room;
+    partner.instructor = instructor;
+  }
 
-  const editTermId = item.termId || getActiveAcademicContext().activeTerm.id;
   const editedSection = ACADEMIC_SECTIONS.find(s => s.termId === editTermId && s.code.toUpperCase() === section.toUpperCase());
   const matchedSubj = editedSection
     ? curriculumSubjectFor(editedSection, subjCode, editTermId)
@@ -430,6 +556,9 @@ function submitEditClassSchedule() {
   updateScheduleStats();
 
   queueScheduleSave();
+  if (editedPartner) {
+    alert(`Updated ${item.subjectCode} (${item.day} & paired ${partner.day}) to ${room} with ${instructor}.`, 'success');
+  }
 }
 
 async function deleteClassSchedule(classId) {
@@ -580,7 +709,7 @@ function updateSlotPairRow(sec, subj, part) {
     const progress = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === subj.code.toUpperCase() && p.part === part);
     const remaining = progress ? Math.max(0, progress.requiredMinutes - progress.scheduledMinutes) : 0;
     const partReq = subjectPartMinutes(subj)[part] || 0;
-    if (partReq < 120 || remaining < duration * 2) {
+    if (progress?.scheduledMinutes > 0 || partReq < 120 || remaining < duration * 2) {
       row.hidden = true;
       check.checked = false;
       return false;
@@ -610,6 +739,11 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
   const sec = activeSlotSection();
   const subj = slotTargetSubject(sec);
   const part = slotEffectivePart(sec, subj);
+  const retained = retainedPair(sec, subj, part);
+  if (retained?.days) {
+    preferredRoom = retained.room;
+    preferredTeacher = retained.instructor;
+  }
   const paired = updateSlotPairRow(sec, subj, part);
   const pairDay = collegePairDay(day);
   const targetDays = paired && pairDay ? [day, pairDay] : [day];
@@ -626,6 +760,7 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
     const readyRooms = [];
     const otherRooms = [];
     ROOMS.forEach(r => {
+      if (retained?.days && r.code !== retained.room) return;
       const excluded = !isRoomIncludedForTerm(r, activeTerm.id);
       const busyDay = targetDays.find(d => isBusy('room', d, r.code));
       const tooSmall = sec && r.cap < sec.studentCount;
@@ -688,6 +823,7 @@ function refreshSlotPickers({ autoSelectRoom = false, autoSelectTeacher = false,
     const otherFac = [];
     const targetPrep = subj ? subjectPrepKey(subj.code, subj.name) : '';
     FACULTY.forEach(f => {
+      if (retained?.days && f.name !== retained.instructor) return;
       const load = facultyLoadUnits(f.name, termClasses) + concurrentLoadUnits(f.name, activeTerm.id);
       const maxLoad = facultyMaxUnits(f);
       const levelBad = !facultyTeachesLevel(f, level);
@@ -847,12 +983,14 @@ function pickSlotUnscheduled(code, part) {
   input.value = code;
 
   const sec = activeSlotSection();
-  const { activeTerm } = getActiveAcademicContext();
   if (sec && startSel && endSel) {
     const prog = sectionSubjectProgress(sec).find(p => p.subject.code.toUpperCase() === code.toUpperCase() && (!part || p.part === part));
     if (prog && prog.scheduledMinutes < prog.requiredMinutes) {
       const remaining = prog.requiredMinutes - prog.scheduledMinutes;
-      const meetings = termSchoolLevel(activeTerm.id) === 'shs' ? splitIntoMeetings(remaining) : splitIntoPairMeetings(remaining);
+      const plan = missingMeetingPlan(sec, prog);
+      if (plan.problem) return alert(plan.problem, 'warning');
+      const { meetings } = plan;
+      if (plan.onlyDays) document.getElementById('slotDaySelect').value = plan.onlyDays[0];
       const dur = Math.max(30, meetings[0] || remaining);
       let startMin = timeToMinutes(startSel.value);
       if (startMin + dur > CLASS_DAY_END) {
@@ -990,6 +1128,13 @@ function submitSlotAssignment() {
   };
   const stamp = Date.now();
   const classMin = timeToMinutes(endTime) - timeToMinutes(startTime);
+  const subject = matchedSection && curriculumSubjectFor(matchedSection, subjectCode, activeTermId);
+  const retained = retainedPair(matchedSection, subject, slotEffectivePart(matchedSection, subject));
+  if (retained?.problem) return showError(retained.problem);
+  if (retained?.days && (pairChecked || day !== retained.days[0][0] || classMin !== retained.lengths[0]
+      || room !== retained.room || instructor !== retained.instructor)) {
+    return showError(`Complete the pair on ${retained.days[0][0]} for ${retained.lengths[0]} minutes with ${retained.instructor} in ${retained.room}.`);
+  }
 
   for (let i = 0; i < targetDays.length; i++) {
     const targetDay = targetDays[i];

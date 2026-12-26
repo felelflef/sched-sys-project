@@ -47,7 +47,7 @@ $termHeaderText = "";
 try {
     $termParam = (int)($input['term_id'] ?? 0);
     $termStmt = $db->prepare("
-        SELECT t.term_id, t.term_name, t.level, y.year_code
+        SELECT t.term_id, t.term_name, t.level, t.excluded_rooms, t.excluded_faculty, y.year_code
         FROM school_terms t
         JOIN school_years y ON y.year_id = t.year_id
         WHERE t.term_id = COALESCE(NULLIF(?, 0), (SELECT term_id FROM school_terms WHERE is_active = 1 ORDER BY CASE WHEN level = 'tertiary' THEN 0 ELSE 1 END, term_id LIMIT 1))
@@ -57,6 +57,8 @@ try {
     $termRow = $termStmt->fetch();
     $resolvedTermId = (int)($termRow['term_id'] ?? $termParam);
     $termLevel = (($termRow['level'] ?? 'tertiary') === 'shs') ? 'shs' : 'tertiary';
+    $excludedRoomIds = array_fill_keys(array_map('intval', json_decode((string)($termRow['excluded_rooms'] ?? '[]'), true) ?: []), true);
+    $excludedFacultyIds = array_fill_keys(array_map('intval', json_decode((string)($termRow['excluded_faculty'] ?? '[]'), true) ?: []), true);
     if ($termRow) {
         $levelLabel = $termLevel === 'shs' ? 'Senior High School' : 'College';
         $termHeaderText = "{$termRow['term_name']} {$termRow['year_code']} ({$levelLabel})";
@@ -92,8 +94,14 @@ try {
     $stmtRooms = $db->query("SELECT room_id, room_name_number, room_type, capacity, floor_level FROM classrooms ORDER BY floor_level, room_name_number");
     $rooms = $stmtRooms->fetchAll();
     $roomById = [];
+    $excludedRoomNames = [];
     foreach ($rooms as $r) {
-        $roomById[(int)$r['room_id']] = $r;
+        $rid = (int)$r['room_id'];
+        $roomById[$rid] = $r;
+        if (isset($excludedRoomIds[$rid])) {
+            $excludedRoomNames[] = "{$r['room_name_number']} ({$r['room_type']})";
+            continue;
+        }
         $roomsText .= "{$r['room_name_number']}|F{$r['floor_level']}|{$r['room_type']}|{$r['capacity']} seats\n";
     }
 
@@ -190,17 +198,24 @@ try {
         $unusedRooms = [];
         $roomLines = [];
         foreach ($rooms as $r) {
+            $rid = (int)$r['room_id'];
+            $isExcluded = isset($excludedRoomIds[$rid]);
             $name = (string)$r['room_name_number'];
             $type = (string)$r['room_type'];
             $hrs = round(($roomMins[$name] ?? 0) / 60, 1);
+            if ($isExcluded && $hrs <= 0) continue;
             $pct = (int)round(($hrs / 75) * 100);
-            $bucket = $type === 'CompLab' ? 'CompLab' : ($type === 'Lecture' ? 'Lecture' : 'Special');
-            $groupTotals[$bucket][0]++;
-            $groupTotals[$bucket][1] += $hrs;
-            if ($hrs <= 0) {
-                $unusedRooms[] = "{$name} ({$type})";
+            if (!$isExcluded) {
+                $bucket = $type === 'CompLab' ? 'CompLab' : ($type === 'Lecture' ? 'Lecture' : 'Special');
+                $groupTotals[$bucket][0]++;
+                $groupTotals[$bucket][1] += $hrs;
+                if ($hrs <= 0) {
+                    $unusedRooms[] = "{$name} ({$type})";
+                }
             }
-            $status = $hrs <= 0 ? 'Unused' : ($hrs < 48 ? 'Below 48h' : ($hrs <= 60 ? 'On target' : 'Over 60h'));
+            $status = $isExcluded
+                ? 'Excluded in Step 6 (existing bookings only)'
+                : ($hrs <= 0 ? 'Unused' : ($hrs < 48 ? 'Below 48h' : ($hrs <= 60 ? 'On target' : 'Over 60h')));
             $roomLines[] = "{$name}|{$type}|F{$r['floor_level']}|{$hrs}/75h ({$pct}%)|{$status}";
         }
         $catLine = [];
@@ -212,7 +227,8 @@ try {
             }
         }
         $roomSummaryText = implode(" | ", $catLine) . "\n"
-            . "Unused rooms (" . count($unusedRooms) . "): " . ($unusedRooms ? implode(', ', $unusedRooms) : 'None') . "\n"
+            . "Unused included rooms (" . count($unusedRooms) . "): " . ($unusedRooms ? implode(', ', $unusedRooms) : 'None') . "\n"
+            . ($excludedRoomNames ? "Excluded rooms (unchecked in Step 6, do not suggest for new classes): " . implode(', ', $excludedRoomNames) . "\n" : '')
             . implode("\n", $roomLines);
 
         // Faculty loads, preps, and certificates
@@ -234,22 +250,32 @@ try {
             ORDER BY CASE WHEN employment_status = 'Full-time' THEN 0 ELSE 1 END, subject_role, name
         ")->fetchAll();
         $facLines = [];
+        $excludedFacNames = [];
         foreach ($facRows as $f) {
             $lvl = ($f['teaching_level'] ?: 'tertiary');
             if ($lvl !== 'mixed' && $lvl !== $termLevel) continue;
             $fid = (int)$f['user_id'];
+            $isExcluded = isset($excludedFacultyIds[$fid]);
             $isPtfl = $f['employment_status'] === 'Full-time';
             $u = round($facUnits[$fid] ?? 0.0, 1);
+            if ($isExcluded) {
+                $excludedFacNames[] = "{$f['name']} (" . ($isPtfl ? 'PTFL' : 'PT') . ")";
+                if ($u <= 0) continue;
+            }
             $minL = $isPtfl ? max($termLevel === 'shs' ? 30 : 24, (int)($f['min_load'] ?? 24)) : (int)($f['min_load'] ?? 0);
             $maxL = $isPtfl ? min(39, (int)($f['max_load'] ?? 39)) : (int)($f['max_load'] ?? 24);
             $preps = count($facPreps[$fid] ?? []);
             $prepCodes = $preps ? implode(', ', array_values($facPreps[$fid])) : 'none';
             $certs = implode(', ', $certsByUser[$fid] ?? []) ?: 'No cert';
-            $flag = $u <= 0 ? 'IDLE' : ($isPtfl && $u < $minL - 0.01 ? 'UNDER MIN' : ($u > $maxL + 0.01 ? 'OVER MAX' : 'OK'));
+            $flag = $isExcluded
+                ? 'EXCLUDED IN STEP 6'
+                : ($u <= 0 ? 'IDLE' : ($isPtfl && $u < $minL - 0.01 ? 'UNDER MIN' : ($u > $maxL + 0.01 ? 'OVER MAX' : 'OK')));
             $tag = $isPtfl ? "PTFL|{$preps}/4 preps" : "PT|{$preps} preps";
             $facLines[] = "{$f['name']}|{$tag}|{$f['subject_role']}|{$u}/{$minL}-{$maxL}u ({$flag})|Courses: {$prepCodes}|Certs: {$certs}";
         }
-        $facultySummaryText = implode("\n", $facLines);
+        $facultySummaryText = ($excludedFacNames
+            ? "Excluded teachers (unchecked in Step 6, do not suggest assigning new classes or flag as idle/underloaded): " . implode(', ', $excludedFacNames) . "\n"
+            : '') . implode("\n", $facLines);
 
         // Section completeness summary
         $missingLines = [];
@@ -304,6 +330,7 @@ STI SCHEDULING POLICIES:
 - Prioritize PTFL (Full-time) teachers (24-39 units, max 4 different courses/preparations) before assigning load to PT (Part-time) teachers.
 - Evaluate Lecture Room utilization separately from Computer Laboratory utilization.
 - Prefer packing rooms continuously (back-to-back) and keeping surplus rooms completely unused (0h) when possible.
+- Respect Step 6 term exclusions: never recommend excluded rooms or excluded teachers for new classes, and do not flag excluded teachers as idle or underloaded.
 {$extraContext}
 CAMPUS ROOMS (Room|Floor|Type|Capacity):
 " . (!empty($roomsText) ? $roomsText : "Lecture Rooms, Computer Labs, Kitchen Lab, Bar Lab, Tourism Lab.") . "

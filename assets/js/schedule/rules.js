@@ -161,6 +161,27 @@ function collegeMeetingRule(subj, part, kept, final = false) {
     start: timeToMinutes(fixed.startTime), instructor: fixed.instructor, room: fixed.room };
 }
 
+function retainedPair(sec, subject, part) {
+  if (!sec || !subject || !part || termSchoolLevel(sec.termId) === 'shs') return null;
+  const kept = activeTermClasses().filter(c => c.section === sec.code
+    && c.subjectCode.toUpperCase() === subject.code.toUpperCase() && classPart(c, subject, sec.program) === part);
+  return kept.length ? collegeMeetingRule(subject, part, kept) : null;
+}
+
+function missingMeetingPlan(sec, progress) {
+  const {subject, part} = progress;
+  const remaining = progress.requiredMinutes - progress.scheduledMinutes;
+  const pair = retainedPair(sec, subject, part);
+  if (pair?.problem) return pair;
+  if (pair?.days) {
+    if (!pair.instructor || !pair.room) return {problem: 'Set the room and teacher on the existing meeting first.'};
+    return {meetings: pair.lengths, onlyDays: pair.days[0], onlyTeacher: pair.instructor,
+      onlyRoom: pair.room, preferredStart: pair.start};
+  }
+  return {meetings: termSchoolLevel(sec.termId) === 'shs' ? splitIntoMeetings(remaining) : splitIntoPairMeetings(remaining),
+    preferTeacher: sectionChosenTeacher(sec, subject.code)?.name || ''};
+}
+
 function splitIntoPairMeetings(totalMinutes) {
   if (totalMinutes < 120) return [totalMinutes];
   if (totalMinutes > 480) return splitIntoMeetings(totalMinutes);
@@ -200,7 +221,7 @@ function concurrentClasses(termId) {
 }
 // Two shorter terms may each overlap the selected term without overlapping each other.
 // Count the busiest concurrent week, not the sum of separate semesters.
-function peakConcurrentUsage(classes, field, amount) {
+function peakConcurrentUsage(classes, field, amount, peakDates = null) {
   const terms = new Map(SCHOOL_TERMS.map(t => [t.id, t]));
   const events = new Map();
   for (const c of classes) {
@@ -215,9 +236,12 @@ function peakConcurrentUsage(classes, field, amount) {
     // Start events precede end events on the same date (inclusive term dates).
     changes.sort(([a, x], [b, y]) => a.localeCompare(b) || y - x);
     let total = 0, highest = 0;
-    for (const [, delta] of changes) {
+    for (const [date, delta] of changes) {
       total += delta;
-      highest = Math.max(highest, total);
+      if (total > highest) {
+        highest = total;
+        peakDates?.set(resource, date);
+      }
     }
     peak.set(resource, highest);
   }
@@ -421,11 +445,31 @@ function sectionGetsBreakIn(blocks, start, end) {
 
 function sectionBreakProblem(cls, ignoreId = null) {
   const termId = cls.termId || getActiveAcademicContext().activeTerm.id;
+  const ignored = ignoreId instanceof Set ? ignoreId : Array.isArray(ignoreId) ? new Set(ignoreId) : null;
   const blocks = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId
-      && (ignoreId === null || c.id !== ignoreId) && c.day === cls.day && c.section === cls.section)
+      && (ignored ? !ignored.has(c.id) : (ignoreId === null || c.id !== ignoreId)) && c.day === cls.day && c.section === cls.section)
     .map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime)]);
   if (sectionGetsBreakIn(blocks, timeToMinutes(cls.startTime), timeToMinutes(cls.endTime))) return null;
   return `${cls.section} on ${cls.day} needs a full 1-hour break before exceeding 6 hours.`;
+}
+
+function teacherBreakProblem(cls, ignoreId = null) {
+  if (!cls.instructor || ['TBA', 'Unassigned'].includes(cls.instructor)) return null;
+  const termId = cls.termId || getActiveAcademicContext().activeTerm.id;
+  const ignored = ignoreId instanceof Set ? ignoreId : Array.isArray(ignoreId) ? new Set(ignoreId) : null;
+  const concurrent = new Set(concurrentTermIds(termId));
+  const blocks = MASTER_SCHEDULE_DATA.filter(c => {
+      const cTerm = c.termId || termId;
+      return (cTerm === termId || concurrent.has(cTerm))
+        && (ignored ? !ignored.has(c.id) : (ignoreId === null || c.id !== ignoreId))
+        && c.day === cls.day && c.instructor === cls.instructor;
+    }).map(c => [timeToMinutes(c.startTime), timeToMinutes(c.endTime), c.termId || termId]);
+  const start = timeToMinutes(cls.startTime), end = timeToMinutes(cls.endTime);
+  const ok = typeof instructorRunFits === 'function'
+    ? instructorRunFits(blocks, start, end, termId)
+    : sectionGetsBreakIn(blocks, start, end);
+  if (ok) return null;
+  return `${cls.instructor} on ${cls.day} needs a full 1-hour break before exceeding 6 continuous hours.`;
 }
 
 function isHealthyTeacherDay(blocks, start, end, dayMinutes) {
@@ -532,9 +576,11 @@ function placementProblem(cls, ignoreId = null) {
   if (!room) return `Room ${cls.room} doesn't exist.`;
   const roomProblem = roomFitProblem(room, subj, sec);
   if (roomProblem) return roomProblem;
+  const ignored = ignoreId instanceof Set ? ignoreId : Array.isArray(ignoreId) ? new Set(ignoreId) : null;
+  const isIgnored = id => ignored ? ignored.has(id) : (ignoreId !== null && id === ignoreId);
   const part = classPart(cls, subj, sec.program);
   const partMinutes = MASTER_SCHEDULE_DATA
-    .filter(c => c.id !== ignoreId && c.section === sec.code && (c.termId || termId) === termId
+    .filter(c => !isIgnored(c.id) && c.section === sec.code && (c.termId || termId) === termId
       && (c.subjectCode || '').toUpperCase() === subj.code.toUpperCase() && classPart(c, subj, sec.program) === part)
     .reduce((sum, c) => sum + timeToMinutes(c.endTime) - timeToMinutes(c.startTime), 0) + (end - start);
   const credit = componentLoadUnits(subj, termId, part, end - start);
@@ -548,7 +594,7 @@ function placementProblem(cls, ignoreId = null) {
   const fac = FACULTY.find(f => f.name === cls.instructor);
   if (fac) {
     if (fac.status === 'Full-time') {
-      const all = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId && c.id !== ignoreId)
+      const all = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId && !isIgnored(c.id))
         .concat(concurrentClasses(termId)).filter(c => c.instructor === fac.name);
       const preps = new Set(all.map(c => subjectPrepKey(c.subjectCode, c.subjectTitle)));
       preps.add(subjectPrepKey(cls.subjectCode, cls.subjectTitle));
@@ -557,13 +603,13 @@ function placementProblem(cls, ignoreId = null) {
     const otherUnits = concurrentLoadUnits(fac.name, termId);
     const termClasses = MASTER_SCHEDULE_DATA.filter(c => (c.termId || termId) === termId);
     const currentUnits = facultyLoadUnits(fac.name, termClasses);
-    const units = facultyLoadUnits(fac.name, termClasses.filter(c => c.id !== ignoreId)) + classUnits({ ...cls, termId });
+    const units = facultyLoadUnits(fac.name, termClasses.filter(c => !isIgnored(c.id))) + classUnits({ ...cls, termId });
     const maxLoad = facultyMaxUnits(fac);
     if (units > currentUnits + 0.001 && units + otherUnits > maxLoad + 0.001) {
       return `${fac.name} would teach ${formatUnits(units + otherUnits)} units${otherUnits > 0 ? ' a week, counting their classes in overlapping terms' : ''}, over their ${maxLoad}-unit max load.`;
     }
   }
-  return sectionBreakProblem(cls, ignoreId);
+  return sectionBreakProblem(cls, ignoreId) || teacherBreakProblem(cls, ignoreId);
 }
 
 function facultyAvailabilityProblem(instructorName, day, startTime, endTime) {
